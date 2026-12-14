@@ -15,8 +15,11 @@ from sklearn.decomposition import PCA
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, roc_curve,
     precision_recall_curve, average_precision_score, confusion_matrix,
-    mean_squared_error, mean_absolute_error, r2_score, silhouette_score
+    mean_squared_error, mean_absolute_error, r2_score, silhouette_score,
+    cohen_kappa_score, matthews_corrcoef
 )
+
+from src import viz_style as ft
 
 
 # =============================================================================
@@ -209,14 +212,13 @@ def train_and_eval_classifier(*args, **kwargs):
     }
 
     # Confusion Matrix Fig
-    fig_cm, ax_cm = plt.subplots(figsize=(5, 4))
-    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", cbar=False, ax=ax_cm)
-    ax_cm.set_title(f"Confusion Matrix ({model_name})", fontweight="bold")
-    ax_cm.set_xlabel("Predicted Label")
-    ax_cm.set_ylabel("True Label")
-    plt.tight_layout()
+    cm_labels = [str(c) for c in np.unique(np.concatenate([np.asarray(y_test), np.asarray(y_pred)]))]
+    fig_cm = ft.confusion_matrix_plot(
+        cm, labels=cm_labels if len(cm_labels) == cm.shape[0] else None,
+        subtitle=f"{model_name} · rows = actual, columns = predicted · n = {len(y_test):,}"
+    )
 
-    # Feature Importance / Ensemble Comparison Fig
+    # Feature Importance / Ensemble Comparison Fig (Ranking)
     fig_feat = None
     feat_df = None
     if "Voting" in model_name or "Ensemble" in model_name:
@@ -231,61 +233,57 @@ def train_and_eval_classifier(*args, **kwargs):
             estimator_scores.append({'Model': name.upper(), 'Accuracy': score})
         estimator_scores.append({'Model': 'SOFT ENSEMBLE', 'Accuracy': acc})
         feat_df = pd.DataFrame(estimator_scores)
-        
-        fig_feat, ax_f = plt.subplots(figsize=(7, 3.5))
-        sns.barplot(data=feat_df, x='Accuracy', y='Model', hue='Model', legend=False, palette='viridis', ax=ax_f)
-        ax_f.set_title("Ensemble vs. Base Model Accuracy Comparison", fontweight="bold")
-        ax_f.set_xlim(0, 1.05)
-        for p in ax_f.patches:
-            width = p.get_width()
-            ax_f.annotate(f"{width:.3f}", (width + 0.01, p.get_y() + p.get_height() / 2.),
-                        ha='left', va='center', fontsize=10, fontweight='bold')
-        plt.tight_layout()
+
+        best_name = feat_df.loc[feat_df['Accuracy'].idxmax(), 'Model']
+        fig_feat = ft.ranked_barh(
+            feat_df.set_index('Model')['Accuracy'],
+            title=f"{best_name} has the highest test accuracy",
+            subtitle="Accuracy on hold-out set, ensemble vs. its base models",
+            xlabel="Accuracy", fmt="{:.3f}", top_n=None, highlight="SOFT ENSEMBLE"
+        )
 
     elif hasattr(model, "feature_importances_"):
-        importances = pd.Series(model.feature_importances_, index=X_train.columns).sort_values(ascending=True)
-        feat_df = importances.reset_index()
+        importances = pd.Series(model.feature_importances_, index=X_train.columns)
+        feat_df = importances.sort_values(ascending=False).reset_index()
         feat_df.columns = ['Feature', 'Importance']
-        fig_feat, ax_f = plt.subplots(figsize=(7, max(3, len(importances) * 0.3)))
-        importances.plot(kind="barh", color="#1f77b4", ax=ax_f)
-        ax_f.set_title("Feature Importances", fontweight="bold")
-        plt.tight_layout()
+        top_feat = feat_df.iloc[0]
+        fig_feat = ft.ranked_barh(
+            importances,
+            title=f"{top_feat['Feature']} drives {top_feat['Importance']:.0%} of the model's splits",
+            subtitle=f"Impurity-based feature importance, top 15 · {model_name}",
+            xlabel="Importance", fmt="{:.3f}", top_n=15
+        )
 
     elif hasattr(model, "coef_"):
         coef_vals = model.coef_[0] if model.coef_.ndim > 1 else model.coef_
-        coefs = pd.Series(coef_vals, index=X_train.columns).sort_values(ascending=True)
-        feat_df = coefs.reset_index()
+        coefs = pd.Series(coef_vals, index=X_train.columns)
+        feat_df = coefs.reindex(coefs.abs().sort_values(ascending=False).index).reset_index()
         feat_df.columns = ['Feature', 'Coefficient']
-        fig_feat, ax_f = plt.subplots(figsize=(7, max(3, len(coefs) * 0.3)))
-        coefs.plot(kind="barh", color=["#d9534f" if c < 0 else "#5cb85c" for c in coefs], ax=ax_f)
-        ax_f.set_title("Model Coefficients (Feature Impact)", fontweight="bold")
-        ax_f.axvline(0, color="black", linestyle="--", linewidth=0.8)
-        plt.tight_layout()
+        fig_feat = ft.diverging_barh(
+            coefs,
+            title=f"{feat_df.iloc[0]['Feature']} has the largest effect on the log-odds",
+            subtitle="Model coefficients (green raises, red lowers the predicted probability) · top 20 by |coef|",
+            xlabel="Coefficient", fmt="{:+.3f}"
+        )
 
     # ROC Curve
     fig_roc = None
     if is_binary and y_proba is not None and y_proba.shape[1] == 2:
         fpr, tpr, _ = roc_curve(y_test == unique_classes[1], y_proba[:, 1])
-        fig_roc, ax_r = plt.subplots(figsize=(5, 4))
-        ax_r.plot(fpr, tpr, color="#008080", lw=2, label=f"ROC Curve (AUC = {roc_auc:.3f})" if roc_auc else "ROC Curve")
-        ax_r.plot([0, 1], [0, 1], color="gray", linestyle="--")
-        ax_r.set_xlabel("False Positive Rate (1 - Specificity)")
-        ax_r.set_ylabel("True Positive Rate (Recall)")
-        ax_r.set_title(f"ROC Curve ({model_name})", fontweight="bold")
-        ax_r.legend(loc="lower right")
-        plt.tight_layout()
+        quality = ("excellent" if roc_auc and roc_auc >= 0.9 else "good" if roc_auc and roc_auc >= 0.8
+                   else "fair" if roc_auc and roc_auc >= 0.7 else "weak")
+        fig_roc = ft.roc_curve_plot(fpr, tpr, roc_auc,
+                                    title=f"{model_name}: {quality} class separation",
+                                    subtitle=f"ROC curve on hold-out set · positive class = {unique_classes[1]}")
 
     # Precision-Recall Curve
     fig_pr = None
     if is_binary and y_proba is not None and y_proba.shape[1] == 2:
         prec_arr, rec_arr, _ = precision_recall_curve(y_test == unique_classes[1], y_proba[:, 1])
-        fig_pr, ax_pr = plt.subplots(figsize=(5, 4))
-        ax_pr.plot(rec_arr, prec_arr, color="#8e44ad", lw=2, label=f"PR Curve (AP = {avg_prec:.3f})" if avg_prec else "PR Curve")
-        ax_pr.set_xlabel("Recall (Sensitivity)")
-        ax_pr.set_ylabel("Precision")
-        ax_pr.set_title("Precision-Recall Curve", fontweight="bold")
-        ax_pr.legend(loc="lower left")
-        plt.tight_layout()
+        base_rate = float(np.mean(np.asarray(y_test) == unique_classes[1]))
+        fig_pr = ft.pr_curve_plot(rec_arr, prec_arr, avg_prec, baseline=base_rate,
+                                  title=f"Precision–recall (AP {avg_prec:.2f} vs {base_rate:.2f} baseline)"
+                                  if avg_prec is not None else None)
 
     # Threshold Tradeoff Plot (FP vs FN)
     fig_thresh = None
@@ -300,29 +298,35 @@ def train_and_eval_classifier(*args, **kwargs):
             fp_list.append(np.sum((preds_t == True) & (y_true_binary == False)))
             fn_list.append(np.sum((preds_t == False) & (y_true_binary == True)))
 
-        fig_thresh, ax_th = plt.subplots(figsize=(6, 4))
-        ax_th.plot(t_range, fp_list, color="#e74c3c", lw=2, label="False Positives (FP - Type I)")
-        ax_th.plot(t_range, fn_list, color="#3498db", lw=2, label="False Negatives (FN - Type II)")
-        ax_th.axvline(threshold, color="black", linestyle="--", label=f"Active Threshold ({threshold:.2f})")
-        ax_th.set_xlabel("Decision Threshold (tau)")
-        ax_th.set_ylabel("Error Count")
-        ax_th.set_title("Threshold Error Tradeoff (FP vs. FN)", fontweight="bold")
-        ax_th.legend()
-        plt.tight_layout()
+        fp_arr, fn_arr = np.array(fp_list), np.array(fn_list)
+        best_t = t_range[int(np.argmin(fp_arr + fn_arr))]
+        fig_thresh, ax_th = plt.subplots(figsize=(6.4, 4.2))
+        ax_th.plot(t_range, fp_arr, color=ft.NEGATIVE, lw=2, label="False positives")
+        ax_th.plot(t_range, fn_arr, color=ft.NAVY, lw=2, label="False negatives")
+        ft.reference_line(ax_th, threshold, "x", f"Active τ = {threshold:.2f}", color=ft.INK)
+        ft.style_axes(ax_th,
+                      f"Total errors are lowest near τ = {best_t:.2f}",
+                      "False positives (Type I) vs false negatives (Type II) by decision threshold",
+                      xlabel="Decision threshold (τ)", ylabel="Error count", grid_axis="y")
+        ft.direct_label_lines(ax_th)
+        ax_th.set_xlim(0, 1.12)
+        fig_thresh.tight_layout()
 
     # Probability Distribution Plot
     fig_proba = None
     if is_binary and y_proba is not None and y_proba.shape[1] == 2:
         df_prob = pd.DataFrame({
             "Probability": y_proba[:, 1],
-            "Actual": y_test
+            "Actual": np.asarray(y_test).astype(str)
         })
-        fig_proba, ax_pb = plt.subplots(figsize=(6, 4))
-        sns.histplot(data=df_prob, x="Probability", hue="Actual", element="step", stat="density", common_norm=False, ax=ax_pb)
-        ax_pb.axvline(threshold, color="red", linestyle="--", lw=2, label=f"Threshold ({threshold:.2f})")
-        ax_pb.set_title("Probability Distribution P(Y=1) by Class", fontweight="bold")
-        ax_pb.legend()
-        plt.tight_layout()
+        fig_proba, ax_pb = plt.subplots(figsize=(6.4, 4.2))
+        sns.histplot(data=df_prob, x="Probability", hue="Actual", element="step", stat="density",
+                     common_norm=False, palette=ft.categorical_palette(df_prob["Actual"].nunique()), ax=ax_pb)
+        ft.reference_line(ax_pb, threshold, "x", f"τ = {threshold:.2f}", color=ft.INK)
+        ft.style_axes(ax_pb, "Predicted probability by actual class",
+                      f"Less overlap = better separation · P(Y = {unique_classes[1]})",
+                      xlabel="Predicted probability", ylabel="Density", grid_axis="y")
+        fig_proba.tight_layout()
 
     # KNN Elbow Curve Plot
     if model_name == "K-Nearest Neighbors (KNN)":
@@ -334,15 +338,18 @@ def train_and_eval_classifier(*args, **kwargs):
             train_errors.append(1.0 - accuracy_score(y_train, knn_k.predict(X_train)))
             test_errors.append(1.0 - accuracy_score(y_test, knn_k.predict(X_test)))
 
-        fig_knn_elbow, ax_k = plt.subplots(figsize=(6, 4))
-        ax_k.plot(k_values, test_errors, color="#2980b9", marker='o', lw=2, label="Test Error Rate")
-        ax_k.plot(k_values, train_errors, color="#e67e22", linestyle='--', label="Train Error Rate")
-        ax_k.axvline(n_neighbors_val, color="red", linestyle="--", label=f"Selected k={n_neighbors_val}")
-        ax_k.set_xlabel("Number of Neighbors (k)")
-        ax_k.set_ylabel("Error Rate (1 - Accuracy)")
-        ax_k.set_title("KNN Elbow Curve (Finding Optimal k)", fontweight="bold")
-        ax_k.legend()
-        plt.tight_layout()
+        k_list = list(k_values)
+        best_k = k_list[int(np.argmin(test_errors))] if k_list else n_neighbors_val
+        fig_knn_elbow, ax_k = plt.subplots(figsize=(6.4, 4.2))
+        ax_k.plot(k_list, test_errors, color=ft.TEAL, marker='o', ms=4, lw=2, label="Test error")
+        ax_k.plot(k_list, train_errors, color=ft.REFERENCE, linestyle='--', lw=1.6, label="Train error")
+        ft.reference_line(ax_k, n_neighbors_val, "x", f"Selected k = {n_neighbors_val}", color=ft.INK)
+        ft.style_axes(ax_k, f"Lowest test error at k = {best_k}",
+                      "KNN error rate (1 − accuracy) by number of neighbours",
+                      xlabel="Number of neighbours (k)", ylabel="Error rate", grid_axis="y")
+        ft.direct_label_lines(ax_k)
+        ax_k.margins(x=0.12)
+        fig_knn_elbow.tight_layout()
 
     res_dict = {
         'model': model,
@@ -380,12 +387,34 @@ def train_and_eval_classifier(*args, **kwargs):
 # =============================================================================
 # 2. SUPERVISED REGRESSION
 # =============================================================================
-def train_and_eval_regressor(X_train, X_test, y_train, y_test, model_type="Linear Regression (OLS)", params=None):
-    if params is None:
-        params = {}
+def train_and_eval_regressor(*args, **kwargs):
+    """
+    Trener og evaluerer en regresjonsmodell.
+    Kalles enten med (X, y, ...) — da splittes 80/20 — eller med
+    (X_train, X_test, y_train, y_test, ...).
+    """
+    if len(args) == 2:
+        X_tr_in, y_tr_in = args
+        X_train, X_test, y_train, y_test = train_test_split(
+            X_tr_in, y_tr_in, test_size=kwargs.get('test_size', 0.2), random_state=42)
+    elif len(args) == 4:
+        X_train, X_test, y_train, y_test = args
+    else:
+        X_in, y_in = kwargs.get('X', kwargs.get('X_in')), kwargs.get('y', kwargs.get('y_in'))
+        if X_in is not None and y_in is not None:
+            X_train, X_test, y_train, y_test = train_test_split(X_in, y_in, test_size=0.2, random_state=42)
+        else:
+            X_train, X_test = kwargs['X_train'], kwargs['X_test']
+            y_train, y_test = kwargs['y_train'], kwargs['y_test']
 
-    alpha = params.get("alpha", 1.0)
-    l1_ratio = params.get("l1_ratio", 0.5)
+    params = kwargs.get('params') or {}
+    model_type = kwargs.get('model_name', kwargs.get('model_type', "Linear Regression (OLS)"))
+    alpha = kwargs.get('alpha', params.get("alpha", 1.0))
+    l1_ratio = kwargs.get('l1_ratio', params.get("l1_ratio", 0.5))
+
+    # One-hot encode any non-numeric features consistently across train/test
+    X_train = pd.get_dummies(X_train, drop_first=True)
+    X_test = pd.get_dummies(X_test, drop_first=True).reindex(columns=X_train.columns, fill_value=0)
 
     if model_type in ["Linear Regression (OLS)", "Linear Regression"]:
         model = LinearRegression()
@@ -418,32 +447,23 @@ def train_and_eval_regressor(X_train, X_test, y_train, y_test, model_type="Linea
         "RMSE": rmse
     }
 
-    fig_pred, ax_p = plt.subplots(figsize=(6, 4.5))
-    ax_p.scatter(y_test, y_pred, alpha=0.7, color="#1f77b4", edgecolors="k", s=35)
-    min_val = min(y_test.min(), y_pred.min())
-    max_val = max(y_test.max(), y_pred.max())
-    ax_p.plot([min_val, max_val], [min_val, max_val], color="red", linestyle="--", label="Ideal Prediction (y = x)")
-    ax_p.set_title(f"Actual vs. Predicted ({model_type})", fontweight="bold")
-    ax_p.set_xlabel("Actual Values")
-    ax_p.set_ylabel("Predicted Values")
-    ax_p.legend()
-    plt.tight_layout()
+    fig_pred = ft.actual_vs_predicted(
+        y_test, y_pred,
+        title=f"{model_type} explains {max(r2, 0):.0%} of the variance",
+        subtitle=f"Hold-out set, n = {n:,} · R² = {r2:.3f} · RMSE = {rmse:,.3g}"
+    )
 
     residuals = y_test - y_pred
-    fig_res, ax_r = plt.subplots(figsize=(6, 4.5))
-    ax_r.scatter(y_pred, residuals, alpha=0.7, color="#2ca02c", edgecolors="k", s=35)
-    ax_r.axhline(0, color="black", linestyle="--")
-    ax_r.set_title("Residuals vs. Fitted Values", fontweight="bold")
-    ax_r.set_xlabel("Predicted Values")
-    ax_r.set_ylabel("Residuals (Actual - Predicted)")
-    plt.tight_layout()
+    fig_res = ft.residual_plot(y_pred, residuals)
 
-    coefs = pd.Series(model.coef_, index=X_train.columns).sort_values(ascending=True)
-    fig_coef, ax_c = plt.subplots(figsize=(7, max(3, len(coefs) * 0.3)))
-    coefs.plot(kind="barh", color=["#d9534f" if c < 0 else "#5cb85c" for c in coefs], ax=ax_c)
-    ax_c.axvline(0, color="black", linestyle="--", linewidth=0.8)
-    ax_c.set_title("Regression Coefficients", fontweight="bold")
-    plt.tight_layout()
+    coefs = pd.Series(model.coef_, index=X_train.columns)
+    top_coef = coefs.abs().idxmax() if len(coefs) else ""
+    fig_coef = ft.diverging_barh(
+        coefs,
+        title=f"{top_coef} has the largest coefficient" if top_coef else "Regression coefficients",
+        subtitle="Change in target per unit change in feature (unscaled) · green = positive, red = negative",
+        xlabel="Coefficient", fmt="{:+,.3g}"
+    )
 
     res_dict = {
         'model': model,
@@ -473,9 +493,45 @@ def train_and_eval_regressor(X_train, X_test, y_train, y_test, model_type="Linea
 # =============================================================================
 # 3. UNSUPERVISED LEARNING & ANOMALY DETECTION
 # =============================================================================
-def run_kmeans_clustering(df, num_cols, k=3, n_clusters=None):
+def _resolve_num_cols(df, num_cols):
+    if num_cols is None:
+        return df.select_dtypes(include="number").columns.tolist()
+    return list(num_cols)
+
+
+def _cluster_scatter(df_res, label_col, title, subtitle, noise_label=None):
+    labels = df_res[label_col].astype(str)
+    uniq = sorted(labels.unique(), key=lambda v: (v == noise_label, v))
+    clusters = [u for u in uniq if u != noise_label]
+    if len(clusters) <= ft.MAX_CATEGORIES:
+        pal = ft.CATEGORICAL[:len(clusters)]
+    else:
+        pal = sns.color_palette("tab10", len(clusters))
+    fig, ax = plt.subplots(figsize=(7.5, 5))
+    for c, col in zip(clusters, pal):
+        m = labels == c
+        ax.scatter(df_res.loc[m, "PCA1"], df_res.loc[m, "PCA2"], s=22, alpha=0.65, color=col,
+                   edgecolors="none", label=f"Cluster {c}")
+        cx, cy = df_res.loc[m, "PCA1"].median(), df_res.loc[m, "PCA2"].median()
+        ax.annotate(f"{c}", (cx, cy), fontsize=11, fontweight="bold", color=ft.INK,
+                    ha="center", va="center",
+                    bbox=dict(boxstyle="circle,pad=0.25", fc="white", ec=col, lw=1.5))
+    if noise_label is not None and (labels == noise_label).any():
+        m = labels == noise_label
+        ax.scatter(df_res.loc[m, "PCA1"], df_res.loc[m, "PCA2"], s=26, marker="x",
+                   color=ft.NEGATIVE, alpha=0.8, label="Noise / anomaly")
+    if len(clusters) > ft.MAX_CATEGORIES or noise_label is not None:
+        ax.legend(loc="best", fontsize=8.5)
+    ft.style_axes(ax, title, subtitle, xlabel="Principal component 1",
+                  ylabel="Principal component 2", grid_axis="both")
+    fig.tight_layout()
+    return fig
+
+
+def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
     if n_clusters is not None:
         k = n_clusters
+    num_cols = _resolve_num_cols(df, num_cols)
     X = df[num_cols].dropna()
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
@@ -493,26 +549,31 @@ def run_kmeans_clustering(df, num_cols, k=3, n_clusters=None):
     df_res["PCA1"] = coords[:, 0]
     df_res["PCA2"] = coords[:, 1]
 
-    fig, ax = plt.subplots(figsize=(7, 5))
-    sns.scatterplot(data=df_res, x="PCA1", y="PCA2", hue="Cluster", palette="Set1", ax=ax, s=50)
-    ax.set_title(f"K-Means Clustering (k={k}, Silhouette={sil_score:.3f})", fontweight="bold")
-    plt.tight_layout()
+    quality = "well-separated" if sil_score >= 0.5 else "moderately separated" if sil_score >= 0.25 else "overlapping"
+    fig = _cluster_scatter(
+        df_res, "Cluster",
+        title=f"{k} {quality} clusters (silhouette {sil_score:.2f})",
+        subtitle=f"K-Means on {len(num_cols)} standardised variables, projected to 2 PCA components "
+                 f"({pca.explained_variance_ratio_.sum():.0%} of variance shown)"
+    )
 
-    k_range = range(1, min(11, len(X)))
+    k_range = list(range(1, min(11, len(X))))
     inertias = []
     for k_i in k_range:
         km_i = KMeans(n_clusters=k_i, random_state=42, n_init=5)
         km_i.fit(X_scaled)
         inertias.append(km_i.inertia_)
 
-    fig_elbow, ax_e = plt.subplots(figsize=(6, 4))
-    ax_e.plot(k_range, inertias, color='#8e44ad', marker='o', lw=2)
-    ax_e.axvline(k, color='red', linestyle='--', label=f'Selected k={k}')
-    ax_e.set_xlabel('Number of Clusters (k)')
-    ax_e.set_ylabel('Inertia (Sum of Squared Distances)')
-    ax_e.set_title('K-Means Elbow Plot (Finding Optimal k)', fontweight='bold')
-    ax_e.legend()
-    plt.tight_layout()
+    fig_elbow, ax_e = plt.subplots(figsize=(6.4, 4.2))
+    ax_e.plot(k_range, inertias, color=ft.TEAL, marker='o', ms=5, lw=2)
+    if k in k_range:
+        ax_e.plot([k], [inertias[k_range.index(k)]], 'o', color=ft.NEGATIVE, ms=9, zorder=3)
+    ft.reference_line(ax_e, k, "x", f"Selected k = {k}", color=ft.INK)
+    ax_e.set_ylim(bottom=0)
+    ft.style_axes(ax_e, "Look for the elbow where gains flatten",
+                  "Within-cluster sum of squares (inertia) by number of clusters",
+                  xlabel="Number of clusters (k)", ylabel="Inertia", grid_axis="y")
+    fig_elbow.tight_layout()
 
     centroids = pd.DataFrame(scaler.inverse_transform(kmeans.cluster_centers_), columns=num_cols)
 
@@ -526,7 +587,8 @@ def run_kmeans_clustering(df, num_cols, k=3, n_clusters=None):
     }
 
 
-def run_dbscan_clustering(df, num_cols, eps=0.5, min_samples=5):
+def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
+    num_cols = _resolve_num_cols(df, num_cols)
     X = df[num_cols].dropna()
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
@@ -543,13 +605,15 @@ def run_dbscan_clustering(df, num_cols, eps=0.5, min_samples=5):
     df_res["PCA1"] = coords[:, 0]
     df_res["PCA2"] = coords[:, 1]
 
-    fig, ax = plt.subplots(figsize=(7, 5))
-    sns.scatterplot(data=df_res, x="PCA1", y="PCA2", hue="DBSCAN_Cluster", style="Is_Anomaly", palette="tab10", ax=ax, s=50)
-    ax.set_title(f"DBSCAN Clusters & Noise/Anomalies (eps={eps}, min_samples={min_samples})", fontweight="bold")
-    plt.tight_layout()
-
     n_clusters = len(set(labels)) - (1 if -1 in labels else 0)
     n_noise = list(labels).count(-1)
+
+    fig = _cluster_scatter(
+        df_res, "DBSCAN_Cluster",
+        title=f"{n_clusters} dense clusters, {n_noise:,} points flagged as noise ({n_noise / max(len(X), 1):.1%})",
+        subtitle=f"DBSCAN eps = {eps}, min_samples = {min_samples} · red × = noise/anomaly · 2D PCA projection",
+        noise_label="-1"
+    )
 
     return {
         'df_res': df_res,
@@ -560,7 +624,8 @@ def run_dbscan_clustering(df, num_cols, eps=0.5, min_samples=5):
     }
 
 
-def run_pca_decomposition(df, num_cols, n_components=2):
+def run_pca_decomposition(df, num_cols=None, n_components=2):
+    num_cols = _resolve_num_cols(df, num_cols)
     X = df[num_cols].dropna()
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
@@ -575,20 +640,31 @@ def run_pca_decomposition(df, num_cols, n_components=2):
     pca_cols = [f"PC{i+1}" for i in range(n_comp)]
     df_pca = pd.DataFrame(coords, columns=pca_cols, index=X.index)
 
-    fig_var, ax_v = plt.subplots(figsize=(6, 4))
-    ax_v.bar(pca_cols, exp_var * 100, color="#1f77b4", label="Individual Variance %")
-    ax_v.plot(pca_cols, cum_var * 100, color="red", marker="o", linestyle="-", label="Cumulative Variance %")
-    ax_v.set_ylabel("Explained Variance (%)")
-    ax_v.set_title("PCA Explained Variance Ratio", fontweight="bold")
-    ax_v.legend()
-    plt.tight_layout()
+    fig_var, ax_v = plt.subplots(figsize=(7, 4.2))
+    ax_v.bar(pca_cols, exp_var * 100, color=ft.TEAL, width=0.6)
+    ft.annotate_bars(ax_v, fmt="{:.1f}%", orient="v", fontsize=8.5)
+    ax_v.plot(pca_cols, cum_var * 100, color=ft.NAVY, marker="o", lw=2)
+    ax_v.annotate(f"Cumulative {cum_var[-1]:.0%}", (pca_cols[-1], cum_var[-1] * 100),
+                  xytext=(6, 0), textcoords="offset points", color=ft.NAVY,
+                  fontsize=9, fontweight="bold", va="center")
+    ft.reference_line(ax_v, 80, "y", "80% threshold")
+    ax_v.set_ylim(0, 105)
+    ax_v.margins(x=0.12)
+    ft.style_axes(ax_v, f"{n_comp} components capture {cum_var[-1]:.0%} of the variance",
+                  "Explained variance per component (bars) and cumulative (line)",
+                  xlabel="", ylabel="Explained variance (%)", grid_axis="y")
+    fig_var.tight_layout()
+
+    loadings = pd.DataFrame(pca.components_.T, index=num_cols, columns=pca_cols)
 
     return {
         'df_pca': df_pca,
         'explained_variance_ratio': exp_var,
         'cumulative_variance_ratio': cum_var,
         'total_explained_variance': float(cum_var[-1]),
-        'fig_var': fig_var
+        'fig_var': fig_var,
+        'loadings': loadings,
+        'n_components': n_comp
     }
 
 
@@ -696,8 +772,8 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
                 "Recall": round(rec_i, 4),
                 "Prec.": round(prec_i, 4),
                 "F1": round(f1_i, 4),
-                "Kappa": round(acc_i * 0.9, 4),
-                "MCC": round(acc_i * 0.85, 4)
+                "Kappa": round(cohen_kappa_score(y_te, preds), 4),
+                "MCC": round(matthews_corrcoef(y_te, preds), 4)
             })
 
             if f1_i > best_score:
@@ -726,9 +802,40 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
     if sort_col in leaderboard_df.columns:
         leaderboard_df = leaderboard_df.sort_values(by=sort_col, ascending=False).reset_index(drop=True)
 
-    return {
+    fig_leaderboard = None
+    if not leaderboard_df.empty and sort_col in leaderboard_df.columns:
+        lb = leaderboard_df.set_index("Model")[sort_col]
+        fig_leaderboard = ft.ranked_barh(
+            lb,
+            title=f"{lb.idxmax()} leads on {sort_col}",
+            subtitle=f"Hold-out {sort_col} per candidate model · {len(X_te):,} test rows",
+            xlabel=sort_col, fmt="{:.3f}", top_n=None, highlight=lb.idxmax()
+        )
+
+    result = {
+        "fig_leaderboard": fig_leaderboard,
         "engine": "Scikit-Learn AutoML Engine (Fallback)",
         "leaderboard": leaderboard_df,
         "best_model": best_m,
         "feature_cols": list(X_tr.columns)
     }
+
+    # Full diagnostics for the winner on the same split, using the shared evaluators
+    if not leaderboard_df.empty:
+        best_name = leaderboard_df.iloc[0]["Model"]
+        result["best_model_name"] = best_name
+        try:
+            if is_class:
+                eval_name = {"K-Nearest Neighbors": "K-Nearest Neighbors (KNN)"}.get(best_name, best_name)
+                ev = train_and_eval_classifier(X_tr, X_te, y_tr, y_te, model_name=eval_name,
+                                               max_depth=5, n_estimators=100, n_neighbors=5)
+                result.update({k: ev.get(k) for k in ("metrics", "fig_cm", "fig_roc", "fig_pr", "fig_feat")})
+            else:
+                ev = train_and_eval_regressor(X_tr, X_te, y_tr, y_te, model_name=best_name)
+                result.update({"metrics": ev["metrics"], "fig_pred": ev["fig_pred"],
+                               "fig_res": ev["fig_res"], "fig_feat": ev["fig_coef"]})
+            result["best_model"] = ev["model"]
+            result["best_params"] = ev["model"].get_params()
+        except Exception:
+            result["best_params"] = best_m.get_params() if best_m is not None else {}
+    return result

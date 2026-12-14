@@ -5,7 +5,7 @@ from sklearn.ensemble import IsolationForest
 
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
 
@@ -233,6 +233,127 @@ def generate_executive_pdf_report_bytes(df: pd.DataFrame, file_name: str, dup_co
         ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
     ]))
     story.append(matrix_table)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+_METRIC_BANDS = {
+    # metric: (good_at_or_above, fair_at_or_above) for higher-is-better scores
+    "Accuracy": (0.85, 0.70), "Precision": (0.80, 0.60), "Recall": (0.80, 0.60),
+    "Recall (Sens.)": (0.80, 0.60), "Specificity": (0.80, 0.60), "F1-Score": (0.80, 0.60),
+    "ROC-AUC": (0.85, 0.70), "Average Precision": (0.80, 0.60),
+    "R-squared (R2)": (0.70, 0.40), "Adjusted R2": (0.70, 0.40),
+}
+
+
+def _metric_status(name, value) -> str:
+    """Indicative status for a metric (Good / Fair / Weak), or '-' when no band applies."""
+    band = _METRIC_BANDS.get(str(name))
+    if band is None or not isinstance(value, (int, float, np.integer, np.floating)):
+        return "-"
+    good, fair = band
+    if value >= good:
+        return '<font color="#2e7d32"><b>Good</b></font>'
+    if value >= fair:
+        return '<font color="#b26a00"><b>Fair</b></font>'
+    return '<font color="#c62828"><b>Weak</b></font>'
+
+
+def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=None, fig_feat=None) -> io.BytesIO:
+    """Genererer en komplett Executive FT Model Audit PDF med ReportLab og FT-styled figurer."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=36,
+        bottomMargin=36
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle('DocTitle', fontName='Helvetica-Bold', fontSize=18, leading=22, textColor=colors.HexColor('#1b365d'))
+    subtitle_style = ParagraphStyle('SubTitle', fontName='Helvetica', fontSize=9.5, leading=13, textColor=colors.HexColor('#475569'))
+    h2_style = ParagraphStyle('H2', fontName='Helvetica-Bold', fontSize=11.5, leading=15, textColor=colors.HexColor('#1b365d'), spaceBefore=8, spaceAfter=4)
+    body_style = ParagraphStyle('Body', fontName='Helvetica', fontSize=8.5, leading=12, textColor=colors.HexColor('#334155'))
+    th_style = ParagraphStyle('TH', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white)
+    tb_style = ParagraphStyle('TB', fontName='Helvetica', fontSize=8, leading=10.5, textColor=colors.HexColor('#1e293b'))
+
+    story = []
+    story.append(Paragraph(f"Executive Model Audit & FT Visual Report", title_style))
+    story.append(Paragraph(f"Active Model: <b>{model_name}</b> | Charts follow the FT visual vocabulary guide", subtitle_style))
+    story.append(Spacer(1, 6))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#008080'), spaceBefore=2, spaceAfter=8))
+
+    story.append(Paragraph("<b>Audit Summary:</b> Hold-out performance of the trained model. Status bands are indicative rules of thumb, not a substitute for domain review.", body_style))
+    story.append(Spacer(1, 8))
+
+    # Metrics Table
+    story.append(Paragraph("1. Model Performance & Metric Evaluation", h2_style))
+    
+    rows = [
+        [Paragraph("<b>Metric</b>", th_style), Paragraph("<b>Score</b>", th_style), Paragraph("<b>Audit Status</b>", th_style)]
+    ]
+    for k, v in metrics.items():
+        if v is None:
+            continue
+        if isinstance(v, (float, np.floating)):
+            v_str = f"{v:.4f}"
+        else:
+            v_str = str(v)
+        rows.append([Paragraph(str(k), tb_style), Paragraph(v_str, tb_style),
+                     Paragraph(_metric_status(k, v), tb_style)])
+
+    t_m = Table(rows, colWidths=[200, 140, 200])
+    t_m.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#1b365d')),
+        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
+        ('TOPPADDING', (0,0), (-1,-1), 4),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+    ]))
+    story.append(t_m)
+    story.append(Spacer(1, 10))
+
+    # Save Matplotlib figures to temp BytesIO and embed as ReportLab Images
+    img_roc_flow = None
+    img_feat_flow = None
+
+    if fig_roc is not None:
+        b_roc = io.BytesIO()
+        fig_roc.savefig(b_roc, format='png', dpi=180, bbox_inches='tight')
+        b_roc.seek(0)
+        img_roc_flow = Image(b_roc, width=260, height=185)
+
+    if fig_feat is not None:
+        b_feat = io.BytesIO()
+        fig_feat.savefig(b_feat, format='png', dpi=180, bbox_inches='tight')
+        b_feat.seek(0)
+        img_feat_flow = Image(b_feat, width=260, height=185)
+
+    if img_roc_flow or img_feat_flow:
+        story.append(Paragraph("2. Diagnostic Charts & FT Visual Hierarchy", h2_style))
+        cells = []
+        if img_roc_flow and img_feat_flow:
+            cells = [[img_roc_flow, img_feat_flow]]
+            w = [270, 270]
+        elif img_roc_flow:
+            cells = [[img_roc_flow]]
+            w = [540]
+        else:
+            cells = [[img_feat_flow]]
+            w = [540]
+
+        t_figs = Table(cells, colWidths=w)
+        t_figs.setStyle(TableStyle([
+            ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+            ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+        ]))
+        story.append(t_figs)
+
+    story.append(Spacer(1, 10))
+    story.append(HRFlowable(width="100%", thickness=0.8, color=colors.HexColor('#cbd5e1'), spaceBefore=6, spaceAfter=4))
+    story.append(Paragraph("Generated automatically by Enterprise Data Profiling & Machine Learning Suite", subtitle_style))
 
     doc.build(story)
     buffer.seek(0)

@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+
+from src import viz_style as ft
 from statsmodels.tsa.stattools import adfuller, acf, pacf
 from statsmodels.tsa.seasonal import seasonal_decompose
 from statsmodels.tsa.statespace.sarimax import SARIMAX
@@ -49,20 +51,15 @@ def compute_acf_pacf(series: pd.Series, nlags: int = 20):
     acf_vals = acf(clean_s, nlags=max_lags)
     pacf_vals = pacf(clean_s, nlags=max_lags)
     
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.5))
-    lags_range = np.arange(len(acf_vals))
-    
-    ax1.stem(lags_range, acf_vals)
-    ax1.axhline(0, color='black', linewidth=0.8, linestyle='--')
-    ax1.set_title("Autocorrelation Function (ACF)", fontsize=11, fontweight='bold')
-    ax1.set_xlabel("Lags")
-    
-    ax2.stem(lags_range, pacf_vals)
-    ax2.axhline(0, color='black', linewidth=0.8, linestyle='--')
-    ax2.set_title("Partial Autocorrelation (PACF)", fontsize=11, fontweight='bold')
-    ax2.set_xlabel("Lags")
-    
-    plt.tight_layout()
+    conf = 1.96 / np.sqrt(len(clean_s))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+    n_sig_acf = int((np.abs(acf_vals[1:]) > conf).sum())
+    n_sig_pacf = int((np.abs(pacf_vals[1:]) > conf).sum())
+    ft.autocorrelation_bars(acf_vals, conf, f"ACF: {n_sig_acf} significant lags",
+                            "Teal = outside 95% band (shaded)", ax=ax1)
+    ft.autocorrelation_bars(pacf_vals, conf, f"PACF: {n_sig_pacf} significant lags",
+                            "Partial autocorrelation, direct effect per lag", ax=ax2)
+    fig.tight_layout()
     return fig, acf_vals, pacf_vals
 
 

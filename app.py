@@ -25,8 +25,10 @@ from src.analytics import (
     run_isolation_forest,
     benford_first_digit_test,
     generate_data_quality_report,
-    generate_executive_pdf_report_bytes
+    generate_executive_pdf_report_bytes,
+    generate_ft_model_audit_pdf_bytes
 )
+from src import viz_style as ft
 from src.machine_learning import (
     train_and_eval_classifier,
     train_and_eval_regressor,
@@ -60,6 +62,8 @@ from src.time_series import (
 # App Configuration
 # -----------------------------------------------------------------------------
 st.set_page_config(page_title="Enterprise Data Profiling & EDA Suite", layout="wide")
+ft.apply_ft_theme()
+ft.close_all()  # free figures rendered on the previous rerun
 st.title("⚡ Enterprise Data Profiling & Exploratory Analysis Suite")
 
 DATA_DIR = "data"
@@ -81,6 +85,23 @@ if st.sidebar.button("🧹 Clear Parquet Cache", key="btn_clear_cache"):
         os.makedirs(cache_dir, exist_ok=True)
         st.sidebar.success("✅ Cache slettet!")
         st.rerun()
+
+with st.sidebar.expander("📐 Chart Guide (FT Visual Vocabulary)"):
+    st.caption("Pick the chart from the relationship you want to show. "
+               "Rules applied throughout: zero baselines on bars, ≤ 4 semantic colours, "
+               "takeaway titles, subtle value-axis grid, direct labels.")
+    for objective, info in ft.CHART_CATALOG.items():
+        st.markdown(f"**{objective}**: {info['when']}  \n"
+                    f"*Charts:* {', '.join(info['charts'])}  \n"
+                    f"*In this app:* {info['in_app']}")
+    st.markdown(
+        f"<span style='color:{ft.TEAL}'>■</span> primary &nbsp; "
+        f"<span style='color:{ft.POSITIVE}'>■</span> positive &nbsp; "
+        f"<span style='color:{ft.NEGATIVE}'>■</span> negative/alert &nbsp; "
+        f"<span style='color:{ft.WARNING}'>■</span> warning &nbsp; "
+        f"<span style='color:{ft.REFERENCE}'>■</span> reference",
+        unsafe_allow_html=True
+    )
 
 active_file_path = None
 if uploaded_file:
@@ -186,24 +207,15 @@ if active_file_path:
 
                     # Visualisering av Skjevhet og Kurtose med fargekoding
                     st.write("#### 📊 Visualisering av Skjevhet (Skewness) og Kurtose (Kurtosis)")
-                    fig_sk, (ax_sk, ax_kt) = plt.subplots(1, 2, figsize=(10, max(3.5, len(num_cols) * 0.45)))
-                    sns.set_theme(style="whitegrid")
-
-                    # Color Palette for Skewness
-                    colors_skew = ['#d9534f' if abs(x) > 1 else '#f0ad4e' if abs(x) > 0.5 else '#5cb85c' for x in skew_s]
-                    ax_sk.barh(num_cols, skew_s, color=colors_skew)
-                    ax_sk.axvline(0, color='black', linewidth=0.8, linestyle='--')
-                    ax_sk.set_title("Skjevhet (Skewness)", fontsize=11, fontweight='bold')
-                    ax_sk.set_xlabel("Verdi (Rød: |verdi| > 1, Gul: |verdi| > 0.5, Grønn: Symmetrisk)")
-
-                    # Color Palette for Kurtosis
-                    colors_kurt = ['#d9534f' if x > 3 else '#f0ad4e' if x > 1 else '#5cb85c' for x in kurt_s]
-                    ax_kt.barh(num_cols, kurt_s, color=colors_kurt)
-                    ax_kt.axvline(0, color='black', linewidth=0.8, linestyle='--')
-                    ax_kt.set_title("Kurtose (Kurtosis)", fontsize=11, fontweight='bold')
-                    ax_kt.set_xlabel("Verdi (Rød: > 3 tunge haler, Gul: > 1, Grønn: Normal)")
-
-                    plt.tight_layout()
+                    n_skewed = int((skew_s.abs() > 1).sum())
+                    fig_sk = ft.severity_barh_pair(
+                        skew_s, kurt_s,
+                        "Skewness (red: |x| > 1, orange: > 0.5)",
+                        "Excess kurtosis (red: |x| > 3, orange: > 1)",
+                        left_thr=(0.5, 1), right_thr=(1, 3),
+                        suptitle=f"{n_skewed} of {len(num_cols)} numeric columns are highly skewed",
+                        subtitle="Deviation from a symmetric, normal-tailed distribution (0 = normal)"
+                    )
                     st.pyplot(fig_sk)
                 else:
                     st.warning("Ingen numeriske kolonner funnet i dette datasettet.")
@@ -254,9 +266,6 @@ if active_file_path:
             st.subheader("2. Univariate Profiling (Single Variable Distributions)")
             
             sub_type = st.radio("Select Column Type to Profile", ["Numeric Variables", "Categorical Variables"], horizontal=True, key="radio_uni_type")
-            fig, ax = plt.subplots(figsize=(8, 4))
-            sns.set_theme(style="whitegrid")
-
             if sub_type == "Numeric Variables":
                 if not num_cols:
                     st.warning("No numeric columns available for univariate profiling.")
@@ -271,12 +280,21 @@ if active_file_path:
                     col_m4.metric("Median (Q2)", f"{valid_data.median():.2f}")
                     col_m5.metric("Max", f"{valid_data.max():.2f}")
 
-                    chart_choice = st.radio("Distribution Plot Type", ["Histogram + KDE", "Boxplot"], horizontal=True, key="radio_uni_plot")
-                    if chart_choice == "Histogram + KDE":
-                        use_kde = valid_data.nunique() > 1
-                        sns.histplot(df_clean, x=selected_num, kde=use_kde, ax=ax, color="#1f77b4")
-                    else:
-                        sns.boxplot(df_clean, x=selected_num, ax=ax, color="#2ca02c")
+                    chart_choice = st.radio(
+                        "Distribution Plot Type",
+                        ["Histogram", "Box Plot", "Violin Plot", "Cumulative (ECDF)"],
+                        horizontal=True, key="radio_uni_plot",
+                        help="FT Visual Vocabulary · Distribution: histogram for shape, box plot for outliers, "
+                             "violin for shape + quartiles, ECDF for percentile thresholds."
+                    )
+                    skew_v = valid_data.skew() if len(valid_data) > 2 else 0.0
+                    shape = "right-skewed" if skew_v > 0.5 else "left-skewed" if skew_v < -0.5 else "roughly symmetric"
+                    fig = ft.distribution_plot(
+                        valid_data, kind=chart_choice,
+                        title=f"{selected_num} is {shape}" if chart_choice == "Histogram" else None,
+                        subtitle=f"n = {len(valid_data):,} non-missing values · skewness {skew_v:+.2f}",
+                        xlabel=selected_num
+                    )
                     st.pyplot(fig)
 
             else:
@@ -285,9 +303,15 @@ if active_file_path:
                 else:
                     selected_cat = st.selectbox("Select Categorical Variable", cat_cols, key="select_uni_cat")
                     st.write("### Frequency Counts")
-                    st.dataframe(df_clean[selected_cat].value_counts().reset_index())
-                    
-                    sns.countplot(df_clean, y=selected_cat, order=df_clean[selected_cat].value_counts().index[:15], ax=ax)
+                    vc = df_clean[selected_cat].value_counts()
+                    st.dataframe(vc.reset_index())
+
+                    top_share = vc.iloc[0] / vc.sum() if len(vc) else 0
+                    fig = ft.ranked_barh(
+                        vc, title=f"“{vc.index[0]}” accounts for {top_share:.0%} of records" if len(vc) else selected_cat,
+                        subtitle=f"Record count per category, top 15 of {len(vc):,} · {selected_cat}",
+                        xlabel="Records", fmt="{:,.0f}", top_n=15
+                    )
                     st.pyplot(fig)
 
         # ---------------------------------------------------------------------
@@ -302,16 +326,12 @@ if active_file_path:
                 key="select_multi_mode"
             )
 
-            fig, ax = plt.subplots(figsize=(8, 4))
-            sns.set_theme(style="whitegrid")
-
             if multi_mode == "Correlation Matrix":
                 if len(num_cols) < 2:
                     st.warning("Requires at least 2 numeric columns.")
                 else:
                     corr = df_clean[num_cols].corr()
-                    sns.heatmap(corr, annot=True, cmap="coolwarm", fmt=".2f", ax=ax)
-                    st.pyplot(fig)
+                    st.pyplot(ft.correlation_heatmap(corr))
 
             elif multi_mode == "Grouped Box / Violin Plot":
                 if not num_cols or not cat_cols:
@@ -321,12 +341,7 @@ if active_file_path:
                     cat_v = st.selectbox("Category Column (X-Axis)", hue_options if hue_options else cat_cols, key="select_multi_box_cat")
                     plot_kind = st.radio("Type", ["Boxplot", "Violin Plot"], horizontal=True, key="radio_multi_box_kind")
                     
-                    if plot_kind == "Boxplot":
-                        sns.boxplot(df_clean, x=cat_v, y=num_v, ax=ax)
-                    else:
-                        sns.violinplot(df_clean, x=cat_v, y=num_v, ax=ax)
-                    plt.xticks(rotation=45)
-                    st.pyplot(fig)
+                    st.pyplot(ft.grouped_distribution(df_clean, cat_v, num_v, kind=plot_kind))
 
             elif multi_mode == "Scatter Plot":
                 if len(num_cols) < 2:
@@ -335,8 +350,9 @@ if active_file_path:
                     x_v = st.selectbox("X-Axis Variable", num_cols, index=0, key="select_scatter_x")
                     y_v = st.selectbox("Y-Axis Variable", num_cols, index=min(1, len(num_cols)-1), key="select_scatter_y")
                     hue_v = st.selectbox("Hue (Color Grouping)", [None] + hue_options, key="select_scatter_hue")
-                    sns.scatterplot(df_clean, x=x_v, y=y_v, hue=hue_v, ax=ax)
-                    st.pyplot(fig)
+                    st.caption("FT Visual Vocabulary · Correlation. Hue is capped at 4 colours (3 largest groups + 'Other'); "
+                               "without hue, > 5,000 points switch to a density hexbin.")
+                    st.pyplot(ft.scatter_relationship(df_clean, x_v, y_v, hue=hue_v))
 
             elif multi_mode == "Seaborn Pair Plot":
                 if len(num_cols) < 2:
@@ -372,8 +388,17 @@ if active_file_path:
                                 if pair_hue and format_binary_hue:
                                     df_pair_plot[pair_hue] = df_pair_plot[pair_hue].astype(str)
 
-                                pair_grid = sns.pairplot(df_pair_plot, vars=selected_pair_cols, hue=pair_hue, corner=True)
-                                st.pyplot(pair_grid.fig)
+                                pair_kws = {}
+                                if pair_hue:
+                                    pair_kws["palette"] = ft.categorical_palette(df_pair_plot[pair_hue].nunique())
+                                else:
+                                    pair_kws["plot_kws"] = {"color": ft.TEAL, "alpha": 0.5, "s": 14}
+                                    pair_kws["diag_kws"] = {"color": ft.TEAL}
+                                pair_grid = sns.pairplot(df_pair_plot, vars=selected_pair_cols, hue=pair_hue,
+                                                         corner=True, **pair_kws)
+                                pair_grid.figure.suptitle("Pairwise relationships", x=0.01, ha="left",
+                                                          fontweight="bold", fontsize=14, y=1.01)
+                                st.pyplot(pair_grid.figure)
                             except Exception as e:
                                 st.error(f"Kunne ikke generere Pair Plot: {e}")
 
@@ -429,18 +454,31 @@ if active_file_path:
                     else:
                         x_group_col = group_cols[0]
 
-                    fig_agg, ax_agg = plt.subplots(figsize=(9, max(4, len(plot_data) * 0.35)))
-                    sns.set_theme(style="whitegrid")
-
+                    metric_label = f"{selected_chart_metric} of {target_num_col}"
                     if chart_type == "Bar Chart":
-                        sns.barplot(data=plot_data, y=x_group_col, x=selected_chart_metric, palette="crest", ax=ax_agg)
-                        ax_agg.set_title(f"{selected_chart_metric.capitalize()} av {target_num_col} per {', '.join(group_cols)}", fontweight='bold')
+                        # FT Ranking: ordered horizontal bars, zero baseline, direct labels
+                        vals = plot_data.set_index(x_group_col)[selected_chart_metric]
+                        top_grp = vals.idxmax() if len(vals) else ""
+                        fig_agg = ft.ranked_barh(
+                            vals,
+                            title=f"{top_grp} has the highest {metric_label}",
+                            subtitle=f"{metric_label.capitalize()} per {', '.join(group_cols)} · top 25 groups, ordered",
+                            xlabel=metric_label, fmt="{:,.2f}", top_n=25
+                        )
                     else:
-                        sns.lineplot(data=plot_data, x=x_group_col, y=selected_chart_metric, marker='o', color='#008080', lw=2, ax=ax_agg)
-                        plt.xticks(rotation=45)
-                        ax_agg.set_title(f"Trend: {selected_chart_metric.capitalize()} av {target_num_col}", fontweight='bold')
+                        # FT Change over time: line keeps original group order
+                        vals = plot_data.set_index(x_group_col)[selected_chart_metric]
+                        fig_agg = ft.time_series_line(
+                            [str(i) for i in vals.index], {metric_label: vals.values},
+                            title=f"{metric_label.capitalize()} across {', '.join(group_cols)}",
+                            subtitle="Groups in their natural sort order; y-axis may not start at 0",
+                            ylabel=metric_label
+                        )
+                        ax_agg = fig_agg.axes[0]
+                        if len(vals) > 8:
+                            ax_agg.tick_params(axis="x", rotation=45)
+                        fig_agg.tight_layout()
 
-                    plt.tight_layout()
                     st.pyplot(fig_agg)
 
         # ---------------------------------------------------------------------
@@ -548,20 +586,89 @@ if active_file_path:
                     a_col = col2.selectbox("Actual Column", num_cols, index=min(1, len(num_cols)-1), key="select_audit_actual")
                     res_df = calculate_variances(df_clean, b_col, a_col)
                     st.dataframe(res_df[['variance', 'variance_pct', 'status', 'exception_flag']].head(20))
+
+                    # FT Deviation: diverging bars around the zero baseline
+                    col_v1, col_v2 = st.columns(2)
+                    label_opts = ["(row index)"] + [c for c in df_clean.columns if c not in (b_col, a_col)]
+                    var_label = col_v1.selectbox("Label / group column", label_opts, key="select_var_label")
+                    var_view = col_v2.radio("Chart", ["Diverging bars (top 20 rows/groups)", "Waterfall (net variance by group)"],
+                                            horizontal=False, key="radio_var_view")
+                    if var_label == "(row index)":
+                        var_series = res_df['variance']
+                    elif res_df[var_label].nunique() < len(res_df):
+                        var_series = res_df.groupby(res_df[var_label].astype(str))['variance'].sum()
+                    else:
+                        var_series = res_df.set_index(res_df[var_label].astype(str))['variance']
+                    n_exc = int(res_df['exception_flag'].sum())
+                    net = float(res_df['variance'].sum())
+                    net_word = "over" if net > 0 else "under"
+                    if var_view.startswith("Diverging"):
+                        st.pyplot(ft.diverging_barh(
+                            var_series,
+                            title=f"Net {abs(net):,.0f} {net_word} budget; {n_exc:,} rows beyond ±15%",
+                            subtitle=f"Variance = {a_col} − {b_col} · red = over budget (unfavourable), green = under · largest 20 by |variance|",
+                            xlabel="Variance", fmt="{:+,.0f}", positive_is_good=False
+                        ))
+                    else:
+                        wf = var_series.reindex(var_series.abs().sort_values(ascending=False).index)
+                        if len(wf) > 12:
+                            wf = pd.concat([wf.iloc[:11], pd.Series({"All other": wf.iloc[11:].sum()})])
+                        st.pyplot(ft.waterfall_chart(
+                            wf,
+                            title=f"Net variance: {net:+,.0f} ({net_word} budget)",
+                            subtitle=f"Contribution per {var_label}, largest first · red = over budget, green = under",
+                            positive_is_good=False
+                        ))
                 else:
                     st.warning("Requires at least 2 numeric columns.")
 
             elif prep_mode == "Isolation Forest Outliers":
                 if num_cols:
                     scored_df = run_isolation_forest(df_clean, num_cols)
+                    n_anom = int(scored_df['is_anomaly'].sum())
                     st.write("Top Anomaly Candidates (Ranked by Isolation Forest):")
                     st.dataframe(scored_df.head(10))
+                    if len(num_cols) >= 2:
+                        col_if1, col_if2 = st.columns(2)
+                        if_x = col_if1.selectbox("X-axis", num_cols, index=0, key="select_if_x")
+                        if_y = col_if2.selectbox("Y-axis", num_cols, index=1, key="select_if_y")
+                        plot_if = scored_df.copy()
+                        plot_if['Flag'] = np.where(plot_if['is_anomaly'], 'Anomaly', 'Normal')
+                        fig_if = ft.scatter_relationship(
+                            plot_if, if_x, if_y, hue='Flag', trend=False,
+                            title=f"{n_anom:,} records flagged as anomalies ({n_anom / max(len(plot_if), 1):.1%})",
+                            subtitle=f"Isolation Forest on {len(num_cols)} numeric columns, contamination 5%",
+                            palette={'Normal': ft.REFERENCE, 'Anomaly': ft.NEGATIVE}
+                        )
+                        st.pyplot(fig_if)
 
             elif prep_mode == "Benford's Law Test":
                 if num_cols:
                     target = st.selectbox("Select Amount Column", num_cols, key="select_benford_target")
                     mad, counts, expected = benford_first_digit_test(df_clean[target])
-                    st.metric("Mean Absolute Deviation (MAD)", f"{mad:.4f}")
+                    # Nigrini (2012) first-digit MAD conformity bands
+                    if mad < 0.006:
+                        conformity = "Close conformity"
+                    elif mad < 0.012:
+                        conformity = "Acceptable conformity"
+                    elif mad < 0.015:
+                        conformity = "Marginal conformity"
+                    else:
+                        conformity = "Nonconformity"
+                    col_bf1, col_bf2 = st.columns(2)
+                    col_bf1.metric("Mean Absolute Deviation (MAD)", f"{mad:.4f}")
+                    col_bf2.metric("Conformity (Nigrini)", conformity)
+                    # FT Magnitude: observed columns vs expected reference markers
+                    dev = (counts - expected)
+                    worst = int(dev.abs().idxmax())
+                    st.pyplot(ft.column_chart(
+                        counts * 100,
+                        title=f"{conformity}: digit {worst} deviates most ({dev[worst] * 100:+.1f} pp)",
+                        subtitle=f"First-digit frequency of {target} (%) · bars = observed, black ticks = Benford expected",
+                        ylabel="Share of values (%)", reference=expected * 100,
+                        reference_label="Benford expected",
+                        colors=[ft.NEGATIVE if abs(d) > 0.02 else ft.TEAL for d in dev.values]
+                    ))
 
             # -----------------------------------------------------------------
             # Interactive Feature Engineering & Train/Test Split
@@ -1183,7 +1290,10 @@ if active_file_path:
 
                             with t_thresh:
                                 if res.get('fig_thresh') is not None:
-                                    st.pyplot(res.get('fig_thresh'))
+                                    col_th1, col_th2 = st.columns(2)
+                                    col_th1.pyplot(res.get('fig_thresh'))
+                                    if res.get('fig_proba') is not None:
+                                        col_th2.pyplot(res.get('fig_proba'))
                                 else:
                                     st.info("Threshold tradeoff diagram krever binært mål og sannsynlighetsmodell.")
 
@@ -1201,6 +1311,25 @@ if active_file_path:
                                     st.dataframe(res['feature_importance'], use_container_width=True)
                                 else:
                                     st.info("Ingen eksplisitte featurer eller koeffisienter tilgjengelig for denne modellen.")
+
+                            # Executive model audit PDF (FT-styled charts embedded)
+                            try:
+                                audit_metrics = {k: v for k, v in res['metrics'].items()
+                                                 if k in ("Accuracy", "Precision", "Recall", "Specificity", "F1-Score",
+                                                          "ROC-AUC", "Average Precision", "Threshold",
+                                                          "TP", "TN", "FP", "FN")}
+                                audit_pdf = generate_ft_model_audit_pdf_bytes(
+                                    cls_algo, audit_metrics,
+                                    fig_roc=res.get('fig_roc') or res.get('fig_cm'),
+                                    fig_feat=res.get('fig_feat')
+                                )
+                                st.download_button(
+                                    "📄 Last ned Model Audit PDF", data=audit_pdf,
+                                    file_name=f"model_audit_{cls_algo.replace(' ', '_')}.pdf",
+                                    mime="application/pdf", key="btn_download_cls_audit"
+                                )
+                            except Exception as pdf_err:
+                                st.warning(f"Kunne ikke generere audit-PDF: {pdf_err}")
 
                         except Exception as e:
                             st.error(f"Feil under modelltrening: {e}")
@@ -1272,30 +1401,24 @@ if active_file_path:
                             col_rm4.metric("MSE", f"{rm['MSE']:.4f}")
                             col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}")
 
-                            # Actual vs Predicted & Residual Plots
+                            # Actual vs Predicted & Residual Plots (FT Correlation / Deviation)
                             col_rp1, col_rp2 = st.columns(2)
+                            col_rp1.pyplot(res_r['fig_pred'])
+                            col_rp2.pyplot(res_r['fig_res'])
+                            st.pyplot(res_r['fig_coef'])
 
-                            with col_rp1:
-                                st.write("#### 🎯 Actual vs. Predicted")
-                                fig_act, ax_act = plt.subplots(figsize=(4.5, 3.5))
-                                ax_act.scatter(res_r['y_test'], res_r['y_pred'], alpha=0.6, color='#1f77b4')
-                                min_val = min(res_r['y_test'].min(), res_r['y_pred'].min())
-                                max_val = max(res_r['y_test'].max(), res_r['y_pred'].max())
-                                ax_act.plot([min_val, max_val], [min_val, max_val], 'r--', label='Perfect Fit')
-                                ax_act.set_xlabel("Actual Values")
-                                ax_act.set_ylabel("Predicted Values")
-                                ax_act.legend()
-                                st.pyplot(fig_act)
-
-                            with col_rp2:
-                                st.write("#### 📉 Residual Plot")
-                                fig_res, ax_res = plt.subplots(figsize=(4.5, 3.5))
-                                residuals = res_r['y_test'] - res_r['y_pred']
-                                ax_res.scatter(res_r['y_pred'], residuals, alpha=0.6, color='#2ca02c')
-                                ax_res.axhline(0, color='red', linestyle='--')
-                                ax_res.set_xlabel("Predicted Values")
-                                ax_res.set_ylabel("Residuals")
-                                st.pyplot(fig_res)
+                            try:
+                                audit_pdf_r = generate_ft_model_audit_pdf_bytes(
+                                    reg_algo, res_r['metrics'],
+                                    fig_roc=res_r['fig_pred'], fig_feat=res_r['fig_coef']
+                                )
+                                st.download_button(
+                                    "📄 Last ned Model Audit PDF", data=audit_pdf_r,
+                                    file_name=f"model_audit_{reg_algo.replace(' ', '_')}.pdf",
+                                    mime="application/pdf", key="btn_download_reg_audit"
+                                )
+                            except Exception as pdf_err:
+                                st.warning(f"Kunne ikke generere audit-PDF: {pdf_err}")
 
                         except Exception as e:
                             st.error(f"Feil under regresjonstrening: {e}")
@@ -1317,7 +1440,7 @@ if active_file_path:
                         st.error("Velg minst 2 variabler.")
                     else:
                         df_k = df_clean[uns_features].dropna()
-                        res_k = run_kmeans_clustering(df_k, k=k_val)
+                        res_k = run_kmeans_clustering(df_k, uns_features, k=k_val)
                         st.success(f"K-Means fullført! Silhouette Score: {res_k['silhouette_score']:.4f}")
                         
                         col_kp1, col_kp2 = st.columns(2)
@@ -1346,8 +1469,9 @@ if active_file_path:
                         st.error("Velg minst 2 variabler.")
                     else:
                         df_db = df_clean[uns_features].dropna()
-                        res_db = run_dbscan_clustering(df_db, eps=eps_val, min_samples=min_samples_val)
+                        res_db = run_dbscan_clustering(df_db, uns_features, eps=eps_val, min_samples=min_samples_val)
                         st.success(f"DBSCAN fullført! Antall klynger: {res_db['n_clusters']} | Outliers/Støy: {res_db['n_noise']}")
+                        st.pyplot(res_db['fig'])
                         st.write("#### 📊 Fordeling av Klynger & Støy (-1)")
                         st.dataframe(pd.Series(res_db['labels']).value_counts().reset_index())
 
@@ -1358,9 +1482,15 @@ if active_file_path:
                         st.error("Velg minst 2 variabler.")
                     else:
                         df_pca = df_clean[uns_features].dropna()
-                        res_p = run_pca_decomposition(df_pca, n_components=n_comp)
+                        res_p = run_pca_decomposition(df_pca, uns_features, n_components=n_comp)
+                        n_comp = res_p['n_components']
                         st.success(f"PCA fullført! Totalt forklart varians: {res_p['total_explained_variance']*100:.2f}%")
-                        
+                        st.pyplot(res_p['fig_var'])
+
+                        st.write("#### 🧭 Komponentladninger (Loadings)")
+                        st.dataframe(res_p['loadings'].style.background_gradient(cmap=ft.DIVERGING_CMAP, vmin=-1, vmax=1),
+                                     use_container_width=True)
+
                         st.write("#### 📊 Forklart Variansandel per Komponent")
                         st.dataframe(pd.DataFrame({
                             "Komponent": [f"PC{i+1}" for i in range(n_comp)],
@@ -1507,6 +1637,8 @@ if active_file_path:
 
                                 st.write("#### 🏆 AutoML Model Comparison Leaderboard")
                                 st.dataframe(res_auto['leaderboard'], use_container_width=True)
+                                if res_auto.get('fig_leaderboard') is not None:
+                                    st.pyplot(res_auto['fig_leaderboard'])
 
                                 if res_auto.get('best_model') is not None:
                                     best_m = res_auto['best_model']
@@ -1539,7 +1671,9 @@ if active_file_path:
 
                                     # 2. Display Evaluation & Metrics Reporting
                                     st.write("#### 📊 Winning Model Evaluation & Diagnostics")
-                                    if py_task_type == "Classification":
+                                    if res_auto.get('metrics') is None:
+                                        st.info("Detaljert evaluering av vinnermodellen er ikke tilgjengelig.")
+                                    elif py_task_type == "Classification":
                                         m = res_auto['metrics']
                                         col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
                                         col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}")
@@ -1863,15 +1997,26 @@ if active_file_path:
                     key="ts_roll_window"
                 )
 
-                fig_ts, ax_ts = plt.subplots(figsize=(10, 4))
-                sns.set_theme(style="whitegrid")
-
-                ax_ts.plot(series_y.index, series_y.values, label="Faktiske Verdier", color="#1f77b4", alpha=0.75, linewidth=1.2)
-                ax_ts.plot(series_y.index, series_y.rolling(roll_window).mean(), label=f"Rullende Snitt ({roll_window})", color="#ff7f0e", linewidth=2)
-                ax_ts.plot(series_y.index, series_y.rolling(roll_window).std(), label=f"Rullende Std Dev ({roll_window})", color="#2ca02c", linestyle="--", linewidth=1.5)
-                ax_ts.set_title(f"Tidsserie for {ts_target} med Rullende Statistikk", fontsize=11, fontweight="bold")
-                ax_ts.legend(loc="upper left")
-                plt.tight_layout()
+                roll_mean = series_y.rolling(roll_window).mean()
+                roll_std = series_y.rolling(roll_window).std()
+                rm_valid = roll_mean.dropna()
+                chg = np.nan
+                if len(rm_valid) >= 2 and rm_valid.iloc[0] != 0:
+                    chg = rm_valid.iloc[-1] / rm_valid.iloc[0] - 1
+                trend_word = ("rose" if chg > 0.02 else "fell" if chg < -0.02 else "was flat") if np.isfinite(chg) else "over time"
+                ts_title = f"{ts_target} {trend_word}" + (f" {abs(chg):.0%} over the period" if np.isfinite(chg) and abs(chg) > 0.02 else "")
+                fig_ts = ft.time_series_line(
+                    series_y.index,
+                    {"Actual": series_y.values,
+                     f"{roll_window}-pt mean": roll_mean.values,
+                     f"{roll_window}-pt std": roll_std.values},
+                    title=ts_title,
+                    subtitle=f"{ts_target} with rolling mean and rolling standard deviation · {len(series_y):,} observations",
+                    ylabel=ts_target, colors=[ft.REFERENCE, ft.NAVY, ft.WARNING]
+                )
+                ax_ts = fig_ts.axes[0]
+                ax_ts.get_lines()[0].set_alpha(0.6)
+                ax_ts.get_lines()[0].set_linewidth(1.0)
                 st.pyplot(fig_ts)
 
                 # Stationarity Test (ADF)
@@ -1908,18 +2053,12 @@ if active_file_path:
 
                 try:
                     decomp, used_p = get_seasonal_decomposition(series_y, model_type=dec_model, period=dec_period)
-                    fig_dec, (ax_t, ax_s, ax_r) = plt.subplots(3, 1, figsize=(10, 6))
-
-                    ax_t.plot(decomp.trend, color="#1f77b4", linewidth=1.5)
-                    ax_t.set_title("Trend Component", fontsize=10, fontweight="bold")
-
-                    ax_s.plot(decomp.seasonal, color="#2ca02c", linewidth=1.2)
-                    ax_s.set_title("Seasonal Component", fontsize=10, fontweight="bold")
-
-                    ax_r.plot(decomp.resid, color="#d9534f", linewidth=1.0)
-                    ax_r.set_title("Residual / Noise Component", fontsize=10, fontweight="bold")
-
-                    plt.tight_layout()
+                    seas_amp = float(np.nanmax(decomp.seasonal) - np.nanmin(decomp.seasonal))
+                    fig_dec = ft.decomposition_plot(
+                        decomp,
+                        title=f"{dec_model.capitalize()} decomposition of {ts_target} (period {used_p})",
+                        subtitle=f"Seasonal swing {seas_amp:,.2f} · red dots = residuals beyond ±2σ"
+                    )
                     st.pyplot(fig_dec)
                 except Exception as e:
                     st.error(f"Kunne ikke dekomponere tidsserien: {e}")
@@ -1985,29 +2124,14 @@ if active_file_path:
 
                         # Forecast Plot
                         st.write("#### 📊 Prognosediagram (Inkl. 95% Konfidensintervall)")
-                        fig_f_u, ax_f_u = plt.subplots(figsize=(10, 4.5))
-                        sns.set_theme(style="whitegrid")
-
-                        hist_x = np.arange(len(series_u))
-                        future_x = np.arange(len(series_u), len(series_u) + forecast_horizon)
-
-                        ax_f_u.plot(hist_x, series_u.values, label="Historisk Data", color="#1f77b4", linewidth=1.5)
-                        ax_f_u.plot(hist_x, in_pred_u.values, label="In-Sample Fit", color="#ff7f0e", linestyle="--", alpha=0.8)
-                        ax_f_u.plot(future_x, forecast_df_u['forecast'].values, label=f"Prognose ({forecast_horizon} steg)", color="#d9534f", linewidth=2, marker='o', markersize=4)
-
-                        ax_f_u.fill_between(
-                            future_x,
-                            forecast_df_u['lower_ci'].values,
-                            forecast_df_u['upper_ci'].values,
-                            color='#d9534f',
-                            alpha=0.2,
-                            label="95% Konfidensintervall"
+                        fc_last = float(forecast_df_u['forecast'].values[-1])
+                        fig_f_u = ft.forecast_plot(
+                            series_u.values, in_pred_u.values, forecast_df_u['forecast'].values,
+                            forecast_df_u['lower_ci'].values, forecast_df_u['upper_ci'].values,
+                            title=f"{ts_u_target} forecast to reach {fc_last:,.2f} in {forecast_horizon} steps",
+                            subtitle=f"SARIMA({p_val},{d_val},{q_val}) · shaded band = 95% confidence interval",
+                            ylabel=ts_u_target
                         )
-
-                        ax_f_u.axvline(len(series_u) - 1, color='gray', linestyle=':', linewidth=1.2)
-                        ax_f_u.set_title(f"Univariat SARIMA ({p_val},{d_val},{q_val}) Prognose for {ts_u_target}", fontsize=11, fontweight="bold")
-                        ax_f_u.legend(loc="upper left")
-                        plt.tight_layout()
                         st.pyplot(fig_f_u)
 
                         # Forecast Table & Download
@@ -2099,29 +2223,13 @@ if active_file_path:
 
                             # Forecast Plot
                             st.write("#### 📊 Multivariat Prognosediagram")
-                            fig_f_m, ax_f_m = plt.subplots(figsize=(10, 4.5))
-                            sns.set_theme(style="whitegrid")
-
-                            hist_x_m = np.arange(len(series_m))
-                            future_x_m = np.arange(len(series_m), len(series_m) + forecast_horizon_m)
-
-                            ax_f_m.plot(hist_x_m, series_m.values, label="Historisk Data (y)", color="#1f77b4", linewidth=1.5)
-                            ax_f_m.plot(hist_x_m, in_pred_m.values, label="In-Sample Fit", color="#ff7f0e", linestyle="--", alpha=0.8)
-                            ax_f_m.plot(future_x_m, forecast_df_m['forecast'].values, label=f"Multivariat Prognose ({forecast_horizon_m} steg)", color="#2ca02c", linewidth=2, marker='s', markersize=4)
-
-                            ax_f_m.fill_between(
-                                future_x_m,
-                                forecast_df_m['lower_ci'].values,
-                                forecast_df_m['upper_ci'].values,
-                                color='#2ca02c',
-                                alpha=0.2,
-                                label="95% Konfidensintervall"
+                            fc_last_m = float(forecast_df_m['forecast'].values[-1])
+                            fig_f_m = ft.forecast_plot(
+                                series_m.values, in_pred_m.values, forecast_df_m['forecast'].values,
+                                forecast_df_m['lower_ci'].values, forecast_df_m['upper_ci'].values,
+                                title=f"Forecast reaches {fc_last_m:,.2f} in {forecast_horizon_m} steps",
+                                subtitle=f"SARIMAX({p_m},{d_m},{q_m}) with exogenous drivers · shaded band = 95% confidence interval"
                             )
-
-                            ax_f_m.axvline(len(series_m) - 1, color='gray', linestyle=':', linewidth=1.2)
-                            ax_f_m.set_title(f"Multivariat SARIMAX ({p_m},{d_m},{q_m}) Prognose med Eksoogene Faktorer", fontsize=11, fontweight="bold")
-                            ax_f_m.legend(loc="upper left")
-                            plt.tight_layout()
                             st.pyplot(fig_f_m)
 
                             # Download
