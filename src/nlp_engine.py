@@ -4,6 +4,8 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import re
 
+from src import viz_style as ft
+
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.decomposition import NMF
 
@@ -31,12 +33,14 @@ def build_dtm_matrix(series: pd.Series, method="tfidf", max_features=30, ngram_r
     # Calculate term frequency sum / average TF-IDF
     term_sums = dtm_df.sum(axis=0).sort_values(ascending=True)
 
-    fig_terms, ax = plt.subplots(figsize=(8, max(4, len(term_sums) * 0.25)))
-    term_sums.plot(kind="barh", color="#008080", ax=ax)
-    title_label = "Word Frequency (Count)" if method == "word_count" else "Average TF-IDF Importance"
-    ax.set_title(f"Top {len(term_sums)} Terms ({title_label})", fontweight="bold")
-    ax.set_xlabel("Score / Count")
-    plt.tight_layout()
+    title_label = "word count" if method == "word_count" else "summed TF-IDF weight"
+    fig_terms = ft.ranked_barh(
+        term_sums,
+        title=f"“{term_sums.idxmax()}” is the most prominent term" if len(term_sums) else "Top terms",
+        subtitle=f"Top {len(term_sums)} terms by {title_label} across {len(clean_series):,} documents",
+        xlabel="Count" if method == "word_count" else "TF-IDF", fmt="{:,.0f}" if method == "word_count" else "{:.2f}",
+        top_n=None
+    )
 
     return dtm_df, vectorizer, fig_terms
 
@@ -97,27 +101,34 @@ def analyze_lexicon_sentiment(series: pd.Series):
     df_res = pd.DataFrame(results, index=clean_series.index)
 
     # Visualisering av Sentimentfordeling
-    fig_sent, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
-    sns.set_theme(style="whitegrid")
+    counts = df_res["Sentiment"].value_counts().reindex(["Negative", "Neutral", "Positive"]).fillna(0).astype(int)
+    total = max(int(counts.sum()), 1)
+    dominant = counts.idxmax()
 
-    # Histogram av compound scores
-    sns.histplot(df_res["Compound"], kde=True, ax=ax1, color="#1f77b4", bins=15)
-    ax1.axvline(0.05, color="green", linestyle="--", label="Positive (> 0.05)")
-    ax1.axvline(-0.05, color="red", linestyle="--", label="Negative (< -0.05)")
-    ax1.set_title("Polarity Score Distribution (-1 to +1)", fontweight="bold")
-    ax1.legend()
+    fig_sent, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [1.4, 1]})
 
-    # Pie/Bar chart av sentiment-klasser
-    counts = df_res["Sentiment"].value_counts()
-    colors_map = {"Positive": "#5cb85c", "Neutral": "#f0ad4e", "Negative": "#d9534f"}
-    bar_colors = [colors_map.get(cat, "#333333") for cat in counts.index]
+    # Distribution of compound scores
+    sns.histplot(df_res["Compound"], kde=df_res["Compound"].nunique() > 1, ax=ax1,
+                 color=ft.TEAL, edgecolor="white", bins=15)
+    ax1.axvspan(-1, -0.05, color=ft.NEGATIVE, alpha=0.06)
+    ax1.axvspan(0.05, 1, color=ft.POSITIVE, alpha=0.06)
+    ft.reference_line(ax1, 0, "x", "Neutral", color=ft.REFERENCE)
+    ax1.set_xlim(-1.05, 1.05)
+    ft.style_axes(ax1, f"Mean polarity {df_res['Compound'].mean():+.2f}",
+                  "Compound score per document (−1 negative … +1 positive)",
+                  xlabel="Compound score", ylabel="Documents", grid_axis="y")
 
-    counts.plot(kind="bar", color=bar_colors, ax=ax2)
-    ax2.set_title("Sentiment Classification Counts", fontweight="bold")
-    ax2.set_ylabel("Count")
-    plt.xticks(rotation=0)
+    # Part-to-whole: sentiment class counts, zero-baseline, direct labels
+    colors_map = {"Positive": ft.POSITIVE, "Neutral": ft.WARNING, "Negative": ft.NEGATIVE}
+    ax2.bar(counts.index, counts.values, color=[colors_map[c] for c in counts.index], width=0.6)
+    for i, v in enumerate(counts.values):
+        ax2.annotate(f"{v:,}\n{v / total:.0%}", (i, v), xytext=(0, 3), textcoords="offset points",
+                     ha="center", va="bottom", fontsize=9)
+    ft.ensure_zero_baseline(ax2, "y", pad=0.2)
+    ft.style_axes(ax2, f"{counts[dominant] / total:.0%} of documents are {dominant.lower()}",
+                  "Documents per sentiment class", xlabel="", ylabel="", grid_axis="y")
 
-    plt.tight_layout()
+    fig_sent.tight_layout()
 
     return df_res, fig_sent
 
