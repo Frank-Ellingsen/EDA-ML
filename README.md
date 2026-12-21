@@ -13,6 +13,11 @@ En produksjonsklar Streamlit-applikasjon for datakvalitetskontroll (QA), eksplor
 - `data/`: Mappe for rådata og cache (`data/cache/`).
 - `outputs/`: Mappe for genererte HTML-rapporter.
 
+## 🗂️ Datakilder
+
+- `simulated_erp_oppvekst_2026.csv`: simulert ERP-uttrekk for oppvekstsektoren.
+- `credit_train_clean.csv`: bearbeidet fra Kaggle-datasettet [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). `Name` og `SSN` følger med datasettet.
+
 ## 🚀 Hurtigstart
 
 ### 1. Aktiver miljøet og installer avhengigheter
