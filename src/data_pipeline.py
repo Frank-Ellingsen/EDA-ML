@@ -1,7 +1,19 @@
 import os
 import shutil
+import duckdb
 import pandas as pd
 import numpy as np
+
+def run_sql(df: pd.DataFrame, query: str) -> pd.DataFrame:
+    """Runs a query against `df` as the table df_clean, without access to files, network or extensions."""
+    con = duckdb.connect(config={"enable_external_access": "false"})
+    try:
+        con.register("df_clean", df)
+        con.execute("SET lock_configuration = true")
+        return con.execute(query).df()
+    finally:
+        con.close()
+
 
 def run_cleaning_pipeline(file_path: str):
     """

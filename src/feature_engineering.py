@@ -1,6 +1,28 @@
 import numpy as np
 import pandas as pd
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from typing import List, Tuple, Dict, Optional
+
+
+def scale_frames(
+    fit_on: pd.DataFrame,
+    cols: List[str],
+    method: str,
+    frames: List[Optional[pd.DataFrame]]
+) -> List[Optional[pd.DataFrame]]:
+    """
+    Fits the scaler on `fit_on` (the training rows) only and applies it to every frame.
+    Returns scaled copies; None stays None.
+    """
+    scaler = StandardScaler() if method.startswith("StandardScaler") else MinMaxScaler()
+    scaler.fit(fit_on[cols])
+    out = []
+    for frame in frames:
+        if frame is not None:
+            scaled = pd.DataFrame(scaler.transform(frame[cols]), columns=cols, index=frame.index)
+            frame = frame.assign(**{c: scaled[c] for c in cols})
+        out.append(frame)
+    return out
 
 
 def apply_math_calculation(

@@ -6,7 +6,6 @@ import pandas as pd
 import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
-import duckdb
 
 try:
     from pygwalker.api.streamlit import StreamlitRenderer
@@ -15,10 +14,9 @@ try:
 except ImportError:
     HAS_PYGWALKER = False
 
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.model_selection import train_test_split
 
-from src.data_pipeline import run_cleaning_pipeline
+from src.data_pipeline import run_cleaning_pipeline, run_sql
 from src.automated_eda import generate_ydata_report, generate_sweetviz_report
 from src.analytics import (
     calculate_variances,
@@ -48,7 +46,8 @@ from src.feature_engineering import (
     apply_curve_transformation,
     apply_datetime_features,
     apply_group_aggregation_features,
-    apply_category_mapping
+    apply_category_mapping,
+    scale_frames
 )
 from src.time_series import (
     run_adf_test,
@@ -887,15 +886,14 @@ if active_file_path:
 
             with col_fe2:
                 st.write("#### 2. Feature Scaling (X matrix)")
+                cols_to_scale = []
                 scaling_choice = st.selectbox("Select Scaling Method", ["None", "StandardScaler (Z-score)", "MinMaxScaler (0-1)"], key="select_scaling_method")
 
                 num_cols_in_x = df_x.select_dtypes(include=['number']).columns.tolist()
                 if scaling_choice != "None" and num_cols_in_x:
                     cols_to_scale = st.multiselect("Select Numeric Columns to Scale", num_cols_in_x, default=num_cols_in_x, key="mselect_scale_cols")
                     if cols_to_scale:
-                        scaler = StandardScaler() if scaling_choice == "StandardScaler (Z-score)" else MinMaxScaler()
-                        df_x[cols_to_scale] = scaler.fit_transform(df_x[cols_to_scale])
-                        st.caption(f"✅ Brukte {scaling_choice} på {len(cols_to_scale)} numeriske felt i X.")
+                        st.caption(f"✅ {scaling_choice} brukes på {len(cols_to_scale)} numeriske felt i X, etter splitten og tilpasset kun på treningsdata.")
 
             # Combine X and y for ML preview
             if df_y is not None and not df_x.empty:
@@ -974,6 +972,13 @@ if active_file_path:
 
             else:
                 train_df = df_ml
+
+            # Skaleres etter splitten: skaleringen lærer bare av treningsdata, så test og validering ikke lekker inn
+            if cols_to_scale:
+                X_train, X_val, X_test, train_df, val_df, test_df, df_ml = scale_frames(
+                    X_train if X_train is not None else df_x, cols_to_scale, scaling_choice,
+                    [X_train, X_val, X_test, train_df, val_df, test_df, df_ml]
+                )
 
             st.write("#### 📊 Preview of Final ML Matrix (X & y)")
             st.dataframe(df_ml.head(10), use_container_width=True)
@@ -1105,7 +1110,7 @@ if active_file_path:
             user_query = st.text_area("SQL Query (Table name: 'df_clean')", value="SELECT * FROM df_clean LIMIT 10", key="txt_duckdb_query")
             if st.button("Run SQL Query", key="btn_run_duckdb"):
                 try:
-                    res = duckdb.query(user_query).df()
+                    res = run_sql(df_clean, user_query)
                     st.dataframe(res)
                 except Exception as e:
                     st.error(f"SQL Error: {e}")
