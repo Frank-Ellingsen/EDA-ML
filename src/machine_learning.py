@@ -15,7 +15,8 @@ from sklearn.decomposition import PCA
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, roc_curve,
     precision_recall_curve, average_precision_score, confusion_matrix,
-    mean_squared_error, mean_absolute_error, r2_score, silhouette_score
+    mean_squared_error, mean_absolute_error, r2_score, silhouette_score,
+    cohen_kappa_score, matthews_corrcoef
 )
 
 
@@ -635,6 +636,10 @@ def predict_on_unseen_data(model, expected_feature_cols, unseen_df, target_col=N
 # =============================================================================
 # 5. PYCARET AUTOMATED MACHINE LEARNING (AutoML) EXPERIMENT ENGINE
 # =============================================================================
+AUTOML_MAX_ROWS = 100_000
+AUTOML_MAX_CATEGORY_LEVELS = 50
+
+
 def run_pycaret_automl_experiment(df, target_col, task_type="Classification", selected_features=None, session_id=42, fold=5):
     if selected_features:
         use_cols = [c for c in selected_features if c in df.columns]
@@ -644,7 +649,21 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
     else:
         df_exp = df.dropna()
 
-    X_in = pd.get_dummies(df_exp.drop(columns=[target_col]), drop_first=True)
+    # Memory guards (16 GB, CPU-only): cap rows and drop one-hot explosions
+    if len(df_exp) > AUTOML_MAX_ROWS:
+        df_exp = df_exp.sample(n=AUTOML_MAX_ROWS, random_state=session_id)
+    feat_frame = df_exp.drop(columns=[target_col])
+    cat_card = feat_frame.select_dtypes(include=["object", "category"]).nunique()
+    wide = cat_card[cat_card > AUTOML_MAX_CATEGORY_LEVELS]
+    dropped_features = [f"{c} ({n} levels)" for c, n in wide.items()]
+    feat_frame = feat_frame.drop(columns=list(wide.index))
+    if feat_frame.shape[1] == 0:
+        raise ValueError(
+            "No usable features left: all selected categorical features exceed "
+            f"{AUTOML_MAX_CATEGORY_LEVELS} levels ({', '.join(dropped_features)})."
+        )
+
+    X_in = pd.get_dummies(feat_frame, drop_first=True)
     y_in = df_exp[target_col]
     X_tr, X_te, y_tr, y_te = train_test_split(X_in, y_in, test_size=0.2, random_state=session_id)
 
@@ -668,6 +687,7 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
 
     leaderboard_rows = []
     best_m = None
+    best_name = None
     best_score = -999.0
 
     for name, m in models_to_test:
@@ -696,13 +716,14 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
                 "Recall": round(rec_i, 4),
                 "Prec.": round(prec_i, 4),
                 "F1": round(f1_i, 4),
-                "Kappa": round(acc_i * 0.9, 4),
-                "MCC": round(acc_i * 0.85, 4)
+                "Kappa": round(cohen_kappa_score(y_te, preds), 4),
+                "MCC": round(matthews_corrcoef(y_te, preds), 4)
             })
 
             if f1_i > best_score:
                 best_score = f1_i
                 best_m = m
+                best_name = name
         else:
             r2_i = r2_score(y_te, preds)
             mae_i = mean_absolute_error(y_te, preds)
@@ -720,15 +741,38 @@ def run_pycaret_automl_experiment(df, target_col, task_type="Classification", se
             if r2_i > best_score:
                 best_score = r2_i
                 best_m = m
+                best_name = name
 
     leaderboard_df = pd.DataFrame(leaderboard_rows)
     sort_col = "F1" if is_class else "R2"
     if sort_col in leaderboard_df.columns:
         leaderboard_df = leaderboard_df.sort_values(by=sort_col, ascending=False).reset_index(drop=True)
 
-    return {
+    result = {
         "engine": "Scikit-Learn AutoML Engine (Fallback)",
         "leaderboard": leaderboard_df,
         "best_model": best_m,
-        "feature_cols": list(X_tr.columns)
+        "best_model_name": best_name,
+        "best_params": best_m.get_params() if best_m is not None else None,
+        "feature_cols": list(X_tr.columns),
+        "dropped_features": dropped_features,
+        "metrics": None,
     }
+
+    # Re-evaluate the winner with the full diagnostics pipeline (same split,
+    # same default hyperparameters as the leaderboard) to get metrics + figures.
+    if best_m is not None:
+        if is_class:
+            factory_name = {"K-Nearest Neighbors": "K-Nearest Neighbors (KNN)"}.get(best_name, best_name)
+            diag = train_and_eval_classifier(X_tr, X_te, y_tr, y_te, model_name=factory_name)
+            fig_keys = ("fig_cm", "fig_roc", "fig_pr", "fig_feat")
+        else:
+            diag = train_and_eval_regressor(X_tr, X_te, y_tr, y_te, model_type=best_name)
+            diag["fig_feat"] = diag.get("fig_coef")
+            fig_keys = ("fig_pred", "fig_res", "fig_feat")
+        result["metrics"] = diag["metrics"]
+        result["best_model"] = diag["model"]
+        for k in fig_keys:
+            result[k] = diag.get(k)
+
+    return result

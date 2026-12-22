@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Logs (PyCaret / app runtime)
+*.log
+
+# Generated artefacts
+outputs/
+data/cache/
+catboost_info/
+mlruns/
+
+# Data: only curated demo datasets are versioned. Uploads and real extracts stay local.
+data/*
+!data/Diamonds Prices2022.csv
+!data/Loan_Default.csv
+!data/Social_Network_Ads.csv
+!data/credit_train_clean.csv
+!data/financial_test_data.csv
+!data/income.csv
+!data/income_model_ready.csv
+!data/erp_budget_actuals_synthetic.csv
+
+# Streamlit secrets
+.streamlit/secrets.toml

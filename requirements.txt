@@ -1,5 +1,5 @@
-# EDA-ML Streamlit Cloud - Python 3.11
-# Direct dependencies and selected compatibility pins
+# EDA-ML — Python 3.11 ONLY (pandas 2.1 / numpy 1.26 have no wheels for 3.13+).
+# Local:  conda env create -f environment.yml   (or: python3.11 -m venv .venv)
 streamlit==1.66.1
 pandas==2.1.4
 numpy==1.26.4
@@ -22,8 +22,9 @@ reportlab==5.1.0
 nltk==3.10.4
 textblob==0.20.1
 
-# Requested PyCaret; currently not imported by src/machine_learning.py
-pycaret==3.3.2
-
-# PyCaret build compatibility
+# ydata-profiling and sweetviz import pkg_resources, which setuptools >=70 dropped.
 setuptools==69.5.1
+
+# PyCaret is NOT a dependency: the "AutoML" tab is a scikit-learn leaderboard
+# (src/machine_learning.py::run_pycaret_automl_experiment). Installing pycaret
+# pulls ~1 GB and pins old sklearn/pandas; add it back only if you import it.
