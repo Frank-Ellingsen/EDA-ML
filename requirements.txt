@@ -6,12 +6,12 @@ numpy==1.26.4
 scipy==1.11.4
 matplotlib==3.7.5
 seaborn==0.13.2
-scikit-learn==1.4.2
+scikit-learn==1.5.2
 statsmodels==0.14.4
 plotly==6.9.0
 
 duckdb==1.5.6
-pyarrow==17.0.0
+pyarrow==23.0.1
 openpyxl==3.1.5
 
 pygwalker==0.5.0.4
@@ -22,8 +22,5 @@ reportlab==5.1.0
 nltk==3.10.4
 textblob==0.20.1
 
-# Requested PyCaret; currently not imported by src/machine_learning.py
-pycaret==3.3.2
-
-# PyCaret build compatibility
-setuptools==69.5.1
+# ydata-profiling 4.18.4 imports pkg_resources, which setuptools removed in 82.0
+setuptools==81.0.0
