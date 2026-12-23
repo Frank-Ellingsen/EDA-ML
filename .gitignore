@@ -14,3 +14,25 @@ outputs/
 
 # ERP extracts: never publish
 data/vk_erp_*
+
+# Baseline: secrets, databases, vector stores, media, environments, OS/Office files
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+credentials*.json
+secrets.toml
+.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+chroma*/
+*.mp4
+*.mov
+.claude/settings.local.json
+~$*
+Thumbs.db
+desktop.ini
