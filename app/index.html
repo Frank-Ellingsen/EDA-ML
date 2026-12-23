@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Dataprofil: kvalitet, fordeling og avvik</title>
+<style>
+  :root { --bunn: #f7f8f8; --flate: #fff; --blekk: #1c2a30; --dempet: #55646b; --strek: #d6dddf; --data: #008080; --lys: #e0f0ef; --rod: #c0392f; --gronn: #2f7d3b; --gul: #8a5a00; --ref: #6b6b6b; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bunn); color: var(--blekk); font: 1rem/1.5 "Segoe UI", system-ui, sans-serif; }
+  .bredde { max-width: 1200px; margin: 0 auto; padding: 0 1.25rem; }
+  header { background: var(--flate); border-bottom: 1px solid var(--strek); padding: 1.25rem 0; }
+  header .bredde { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; align-items: center; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0; }
+  h2 { font-size: 1.2rem; line-height: 1.3; margin: 0; }
+  header p { margin: .3rem 0 0; }
+  .dempet { color: var(--dempet); font-size: .9rem; margin: .25rem 0 0; }
+  .rad { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+  button { font: inherit; font-weight: 600; min-height: 42px; padding: .4rem .9rem; border-radius: 6px; border: 1px solid var(--data); background: #fff; color: #006464; cursor: pointer; }
+  button:hover { background: var(--lys); }
+  button.hoved { background: #007272; color: #fff; }
+  button.hoved:hover { background: #005a5a; }
+  label { font-size: .875rem; font-weight: 600; }
+  select { display: block; margin-top: .25rem; min-height: 42px; max-width: 100%; padding: .4rem .6rem; font: inherit; font-weight: 400; color: inherit; background: #fff; border: 1px solid #87949a; border-radius: 6px; }
+  :focus-visible { outline: 3px solid #69b5b3; outline-offset: 2px; }
+  [role=tablist] { display: flex; gap: .25rem; overflow-x: auto; border-bottom: 1px solid var(--strek); margin-top: 1rem; }
+  [role=tab] { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--dempet); white-space: nowrap; }
+  [role=tab][aria-selected=true] { color: var(--blekk); border-bottom-color: var(--data); }
+  [role=tab]:focus-visible { outline-offset: -3px; }
+  main { padding-top: 1.25rem; padding-bottom: 3rem; }
+  [role=tabpanel] { display: grid; gap: 1.25rem; }
+  .kort { background: var(--flate); border: 1px solid var(--strek); border-radius: 8px; padding: 1.25rem; min-width: 0; }
+  .to { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+  .tall { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+  .tall div > span { display: block; font-size: .875rem; color: var(--dempet); }
+  .tall div strong { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .rull { overflow: auto; max-height: 30rem; margin-top: .75rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: .4rem .75rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--strek); }
+  th { color: var(--dempet); font-size: .8125rem; position: sticky; top: 0; background: var(--flate); }
+  th:first-child, td:first-child, td.v, th.v { text-align: left; }
+  .korr td:not(:first-child) { text-align: center; }
+  .ok { color: var(--gronn); } .adv { color: var(--gul); } .feil { color: var(--rod); }
+  .ok, .adv, .feil { font-weight: 600; }
+  svg { display: block; width: 100%; max-width: 760px; height: auto; margin-top: .75rem; }
+  svg text { font: 12px "Segoe UI", system-ui, sans-serif; fill: var(--dempet); }
+  svg .verdi { fill: var(--blekk); font-weight: 600; }
+  #melding { margin: 1rem 0 0; padding: .7rem 1rem; border-radius: 6px; background: #fbeae7; color: #8f2b22; }
+  #tips { position: fixed; z-index: 9; pointer-events: none; background: var(--blekk); color: #fff; font-size: .8125rem; padding: .4rem .6rem; border-radius: 4px; white-space: pre-line; max-width: 280px; }
+  body.dra { outline: 4px dashed var(--data); outline-offset: -8px; }
+  @media (max-width: 800px) { .to { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header><div class="bredde">
+  <div><h1>Dataprofil</h1><p id="filinfo" class="dempet"></p></div>
+  <div class="rad"><button class="hoved" id="velgfil" type="button">Åpne CSV-fil</button><button id="eksempel" type="button">Vis eksempeldata</button><input id="fil" type="file" accept=".csv,.txt,.tsv" hidden aria-label="Velg CSV-fil"></div>
+</div></header>
+<main class="bredde">
+  <p class="dempet">Filen leses i nettleseren og sendes ikke noe sted. Du kan også slippe den på siden. Excel, Parquet, maskinlæring, tekstanalyse og prognoser krever Streamlit-appen.</p>
+  <p id="melding" role="alert" hidden></p>
+  <div role="tablist" aria-label="Analyser" id="faner"></div>
+  <div id="sider" style="margin-top:1.25rem"></div>
+</main>
+<div id="tips" role="tooltip" hidden></div>
+<script type="text/csv" id="eksempeldata">
+Date,Department,Vendor,Budget,Actual,Spend,Quantity
+2026-01-01,HR,Consulting Group,35735.3,45731.87,21626.65,28
+2026-01-02,Finance,Ad Agency Ltd,8203.49,7460.59,49937.49,15
+2026-01-03,Sales,Consulting Group,19353.9,17347.800000000003,8960.73,30
+2026-01-04,Finance,Ad Agency Ltd,43019.39,34750.869999999995,2270.26,37
+2026-01-05,Finance,Office Depot,6047.24,9952.85,3824.52,29
+2026-01-06,Marketing,Ad Agency Ltd,41651.08,38199.340000000004,232.74,22
+2026-01-07,Sales,Ad Agency Ltd,17683.46,18297.94,29492.66,4
+2026-01-08,Sales,Consulting Group,10317.42,14691.91,1513.37,20
+2026-01-09,Sales,Consulting Group,36353.17,32964.1,10320.89,32
+2026-01-10,Finance,Cloud Services AS,33302.43,34120.36,3853.38,36
+2026-01-11,HR,Cloud Services AS,44486.24,51081.39,9704.03,4
+2026-01-12,Sales,Office Depot,38078.2,28751.21,12656.66,27
+2026-01-13,Operations,Cloud Services AS,41156.64,38414.62,21255.27,17
+2026-01-14,Finance,Ad Agency Ltd,17691.56,14573.390000000001,2784.43,12
+2026-01-15,Marketing,Consulting Group,12984.78,12737.16,142.68,22
+2026-01-16,HR,Cloud Services AS,38777.66,185000.0,1776.5,17
+2026-01-17,Operations,Cloud Services AS,41307.56,37562.509999999995,27643.26,10
+2026-01-18,Operations,Office Depot,49572.73,47455.240000000005,24857.22,1
+2026-01-19,Marketing,Office Depot,23567.8,20974.899999999998,10928.13,22
+2026-01-20,HR,Ad Agency Ltd,21740.81,20837.65,11021.0,26
+2026-01-21,Finance,Consulting Group,39938.58,41311.47,13134.81,18
+2026-01-22,IT,Office Depot,20336.16,24478.42,2323.86,14
+2026-01-23,HR,Cloud Services AS,46884.08,51605.4,29508.51,47
+2026-01-24,Marketing,Consulting Group,43628.57,46743.11,6521.32,29
+2026-01-25,Operations,Consulting Group,24304.73,21308.829999999998,5807.33,12
+2026-01-26,Finance,Cloud Services AS,38789.2,39276.02,8790.6,36
+2026-01-27,HR,Office Depot,38954.43,48951.75,587.26,35
+2026-01-28,IT,Cloud Services AS,9640.57,14198.7,2192.34,12
+2026-01-29,IT,Consulting Group,45614.88,44352.86,16084.47,7
+2026-01-30,Sales,Hardware Inc,27736.36,34564.51,1047.14,29
+2026-01-31,Sales,Hardware Inc,42190.59,41138.31,11100.43,11
+2026-02-01,Marketing,Ad Agency Ltd,19402.23,17228.62,3388.0,33
+2026-02-02,HR,Cloud Services AS,45298.55,51381.48,5927.71,6
+2026-02-03,HR,Cloud Services AS,22514.08,17775.480000000003,4097.83,47
+2026-02-04,Operations,Ad Agency Ltd,5487.69,1000.0,5284.58,15
+2026-02-05,Operations,Ad Agency Ltd,45742.19,50007.33,15244.77,32
+2026-02-06,Operations,Ad Agency Ltd,9107.9,9718.66,4240.86,11
+2026-02-07,Sales,Consulting Group,19369.11,20378.57,10037.72,23
+2026-02-08,HR,Cloud Services AS,47752.79,46807.1,7766.32,26
+2026-02-09,HR,Consulting Group,47777.32,47323.35,13085.99,34
+2026-02-10,IT,Ad Agency Ltd,30804.7,29472.260000000002,33153.06,46
+2026-02-11,Sales,Cloud Services AS,33432.67,31428.699999999997,15836.86,34
+2026-02-12,Finance,Consulting Group,25180.05,24152.41,2913.95,29
+2026-02-13,Sales,Consulting Group,18194.48,17040.68,390.16,4
+2026-02-14,Finance,Ad Agency Ltd,19789.9,16975.56,3660.03,17
+2026-02-15,IT,Cloud Services AS,35263.33,33582.65,10858.73,35
+2026-02-16,Marketing,Ad Agency Ltd,38856.85,29345.809999999998,643.54,13
+2026-02-17,HR,Cloud Services AS,40621.06,43859.63,8240.87,41
+2026-02-18,IT,Hardware Inc,40532.82,42593.83,10911.15,39
+2026-02-19,HR,Office Depot,9104.27,9264.630000000001,4891.98,15
+2026-02-20,Operations,Office Depot,27248.91,28698.21,17693.8,29
+2026-02-21,Marketing,Office Depot,7590.14,9184.45,1362.63,29
+2026-02-22,Marketing,Ad Agency Ltd,29728.8,27332.79,947.33,11
+2026-02-23,IT,Hardware Inc,24868.87,23238.55,15641.77,32
+2026-02-24,Marketing,Cloud Services AS,44946.69,47559.96,8220.04,2
+2026-02-25,Finance,Consulting Group,20791.18,22121.19,14002.51,47
+2026-02-26,Marketing,Cloud Services AS,10268.02,18941.300000000003,6857.49,14
+2026-02-27,HR,Consulting Group,11434.63,18413.079999999998,3404.76,20
+2026-02-28,HR,Cloud Services AS,39267.98,43500.030000000006,20527.88,22
+2026-03-01,HR,Hardware Inc,32819.81,30272.87,19288.26,11
+2026-03-02,HR,Consulting Group,9550.52,7792.290000000001,14247.39,27
+2026-03-03,Finance,Ad Agency Ltd,8784.81,5276.619999999999,3821.84,3
+2026-03-04,Sales,Cloud Services AS,36543.61,38162.64,10715.93,17
+2026-03-05,Operations,Cloud Services AS,8274.34,1000.0,5383.72,44
+2026-03-06,IT,Consulting Group,41983.7,40649.219999999994,1162.61,28
+2026-03-07,HR,Ad Agency Ltd,36780.9,36054.03,29922.4,29
+2026-03-08,Marketing,Ad Agency Ltd,8660.7,3063.540000000001,1775.57,21
+2026-03-09,HR,Hardware Inc,8817.7,12508.650000000001,36015.89,47
+2026-03-10,Marketing,Ad Agency Ltd,49398.78,45342.21,7097.21,16
+2026-03-11,Operations,Ad Agency Ltd,21842.19,23413.16,2466.76,37
+2026-03-12,Operations,Ad Agency Ltd,21678.9,33314.01,9378.04,20
+2026-03-13,Operations,Office Depot,41575.98,35631.96000000001,24767.7,6
+2026-03-14,Marketing,Hardware Inc,47626.19,47531.98,15821.29,19
+2026-03-15,HR,Cloud Services AS,49370.05,48240.21000000001,19723.53,5
+2026-03-16,Operations,Consulting Group,38902.02,36994.149999999994,12912.85,3
+2026-03-17,Finance,Cloud Services AS,21931.68,25472.68,14152.65,1
+2026-03-18,Marketing,Hardware Inc,8757.53,13682.85,22711.26,38
+2026-03-19,Marketing,Consulting Group,39971.61,43558.16,3456.87,15
+2026-03-20,HR,Hardware Inc,30128.19,27734.829999999998,8076.61,34
+2026-03-21,Marketing,Ad Agency Ltd,24089.99,34325.380000000005,3010.16,35
+2026-03-22,Marketing,Consulting Group,45785.95,39204.979999999996,52756.7,49
+2026-03-23,Operations,Ad Agency Ltd,10003.89,6373.369999999999,34611.57,25
+2026-03-24,HR,Cloud Services AS,27168.13,240000.0,492.7,24
+2026-03-25,Operations,Cloud Services AS,5510.91,6368.49,14682.78,12
+2026-03-26,Operations,Consulting Group,26089.73,28541.91,31133.0,18
+2026-03-27,HR,Consulting Group,7533.65,14354.189999999999,2399.83,15
+2026-03-28,IT,Hardware Inc,10346.81,10367.41,10080.44,44
+2026-03-29,Operations,Hardware Inc,10288.68,11243.6,29660.38,16
+2026-03-30,Finance,Ad Agency Ltd,34214.46,32336.399999999998,424.43,27
+2026-03-31,Finance,Consulting Group,38572.02,41425.329999999994,14354.93,8
+2026-04-01,Marketing,Cloud Services AS,31251.59,30477.68,4244.74,46
+2026-04-02,Finance,Hardware Inc,48297.76,47521.53,30996.98,25
+2026-04-03,Marketing,Hardware Inc,21869.18,24543.11,42519.64,17
+2026-04-04,IT,Cloud Services AS,17857.04,22496.72,34656.08,29
+2026-04-05,HR,Hardware Inc,44086.96,35754.53,7724.34,8
+2026-04-06,HR,Ad Agency Ltd,15061.81,17004.92,23779.73,15
+2026-04-07,HR,Consulting Group,48345.01,47764.200000000004,22347.13,27
+2026-04-08,Finance,Cloud Services AS,5546.95,9837.42,4622.09,46
+2026-04-09,IT,Consulting Group,48644.55,48144.060000000005,21197.17,7
+2026-04-10,Finance,Hardware Inc,6942.2,12646.41,462.52,3
+2026-04-11,Finance,Hardware Inc,45101.44,42895.79,10894.1,29
+2026-04-12,IT,Cloud Services AS,28746.55,20325.23,3146.51,44
+2026-04-13,IT,Ad Agency Ltd,49683.42,54389.79,1551.73,24
+2026-04-14,IT,Office Depot,8320.85,5446.67,970.9,3
+2026-04-15,IT,Cloud Services AS,29923.44,24102.43,14310.14,20
+2026-04-16,HR,Office Depot,48618.61,49182.82,4993.91,46
+2026-04-17,Sales,Office Depot,28539.4,28082.690000000002,15491.64,15
+2026-04-18,Sales,Ad Agency Ltd,33322.94,37115.36,821.08,25
+2026-04-19,IT,Office Depot,36308.69,40378.33,4555.12,30
+2026-04-20,Sales,Office Depot,25454.35,26336.829999999998,9315.08,14
+2026-04-21,Sales,Ad Agency Ltd,33240.11,30200.85,18779.17,7
+2026-04-22,IT,Office Depot,31294.14,32941.909999999996,4615.96,17
+2026-04-23,Sales,Office Depot,45552.11,46712.89,11808.51,44
+2026-04-24,Finance,Office Depot,7045.09,9820.84,26066.34,20
+2026-04-25,Marketing,Cloud Services AS,17643.34,14644.11,11491.08,36
+2026-04-26,Marketing,Cloud Services AS,47768.52,46667.03,3192.59,9
+2026-04-27,IT,Cloud Services AS,45061.87,47599.380000000005,306.44,38
+2026-04-28,HR,Ad Agency Ltd,25504.55,30993.86,24501.78,48
+2026-04-29,IT,Hardware Inc,32905.97,37269.66,267.99,22
+2026-04-30,HR,Office Depot,17482.15,18310.370000000003,24934.69,2
+2026-05-01,Marketing,Office Depot,13465.45,12015.87,9043.16,24
+2026-05-02,IT,Ad Agency Ltd,25866.43,27981.71,33585.9,8
+2026-05-03,Operations,Office Depot,20900.85,17035.289999999997,19250.47,11
+2026-05-04,Finance,Cloud Services AS,31264.53,28496.519999999997,74196.33,13
+2026-05-05,Sales,Hardware Inc,8498.06,15037.15,5192.54,17
+2026-05-06,HR,Consulting Group,48847.77,50955.909999999996,17500.3,8
+2026-05-07,Operations,Office Depot,49379.48,48489.37,6178.59,21
+2026-05-08,Sales,Cloud Services AS,36417.28,40233.83,7854.25,18
+2026-05-09,Sales,Consulting Group,29124.34,34772.24,11860.39,30
+2026-05-10,IT,Hardware Inc,18928.74,17650.190000000002,24836.97,18
+2026-05-11,Sales,Consulting Group,41620.78,40411.15,49694.76,46
+2026-05-12,Finance,Cloud Services AS,35812.9,34102.32,17556.37,47
+2026-05-13,Operations,Consulting Group,12317.76,16673.16,6500.61,31
+2026-05-14,Sales,Ad Agency Ltd,45991.72,50385.95,6574.83,38
+2026-05-15,IT,Consulting Group,42014.18,48057.79,16063.81,32
+2026-05-16,Finance,Office Depot,47741.0,52275.41,3283.95,11
+2026-05-17,Marketing,Office Depot,37657.38,31628.51,1414.8,45
+2026-05-18,Operations,Ad Agency Ltd,32603.68,34227.54,5265.03,25
+2026-05-19,Sales,Cloud Services AS,23820.94,20087.399999999998,4073.31,33
+2026-05-20,IT,Office Depot,46972.78,45421.119999999995,4226.98,38
+2026-05-21,Marketing,Hardware Inc,43972.88,45155.259999999995,3202.73,41
+2026-05-22,Marketing,Office Depot,7034.84,10877.1,526.06,8
+2026-05-23,HR,Office Depot,6186.51,3123.1400000000003,226.43,11
+2026-05-24,Finance,Cloud Services AS,21940.85,13141.97,52809.74,22
+2026-05-25,Sales,Consulting Group,41474.9,42697.020000000004,6708.64,24
+2026-05-26,IT,Office Depot,49427.43,60501.72,5830.46,41
+2026-05-27,HR,Ad Agency Ltd,11768.76,11457.380000000001,13669.99,17
+2026-05-28,Finance,Consulting Group,31735.88,32423.54,2964.7,12
+2026-05-29,HR,Hardware Inc,22140.09,29768.739999999998,35949.48,46
+2026-05-30,Operations,Cloud Services AS,48646.15,51507.25,18530.71,32
+2026-05-31,Finance,Hardware Inc,42895.35,44262.79,1133.96,15
+2026-06-01,Finance,Consulting Group,42724.79,44993.26,6496.78,16
+2026-06-02,Sales,Consulting Group,26091.19,27592.17,25365.32,22
+2026-06-03,Finance,Consulting Group,23666.88,19607.86,34756.74,28
+2026-06-04,HR,Hardware Inc,17303.32,12437.54,7569.85,20
+2026-06-05,Finance,Consulting Group,7536.9,15584.21,11414.73,33
+2026-06-06,Sales,Hardware Inc,43912.51,45148.04,2203.15,10
+2026-06-07,Sales,Consulting Group,41580.55,42480.93,56763.34,40
+2026-06-08,Operations,Ad Agency Ltd,49987.3,50126.39,3172.46,32
+2026-06-09,HR,Consulting Group,49848.66,53472.950000000004,34330.11,33
+2026-06-10,Marketing,Hardware Inc,29994.43,40649.19,12595.76,2
+2026-06-11,Marketing,Office Depot,39604.43,42200.24,11239.87,33
+2026-06-12,Finance,Consulting Group,47514.46,45662.11,8636.22,33
+2026-06-13,Operations,Office Depot,43234.13,43200.53,3156.82,41
+2026-06-14,IT,Ad Agency Ltd,16130.66,20914.65,2340.71,13
+2026-06-15,Finance,Cloud Services AS,25274.49,23443.29,2999.02,30
+2026-06-16,Operations,Ad Agency Ltd,10812.17,14721.16,2486.0,33
+2026-06-17,HR,Consulting Group,47932.3,39149.350000000006,18156.89,13
+2026-06-18,HR,Office Depot,32277.86,31858.34,5181.71,26
+2026-06-19,HR,Office Depot,15288.93,18301.49,725.0,22
+2026-06-20,HR,Hardware Inc,35226.53,40807.03,41735.01,39
+2026-06-21,HR,Office Depot,32815.77,30041.869999999995,25837.85,2
+2026-06-22,Operations,Hardware Inc,21117.32,15606.259999999998,31541.85,38
+2026-06-23,Operations,Cloud Services AS,10110.09,9567.15,63370.6,39
+2026-06-24,Sales,Consulting Group,35220.79,31219.11,2302.4,26
+2026-06-25,Marketing,Hardware Inc,28413.85,28317.699999999997,6064.98,46
+2026-06-26,HR,Cloud Services AS,39754.33,40227.72,17047.64,15
+2026-06-27,IT,Office Depot,28407.36,23630.78,14299.54,34
+2026-06-28,Operations,Office Depot,43348.17,47065.93,2015.35,42
+2026-06-29,IT,Cloud Services AS,29835.81,29706.95,20312.96,44
+2026-06-30,IT,Office Depot,30242.21,35064.05,3060.05,49
+2026-07-01,IT,Cloud Services AS,44449.41,37569.79,3050.41,40
+2026-07-02,Sales,Hardware Inc,23156.73,19587.96,9249.68,11
+2026-07-03,Operations,Hardware Inc,11030.69,13597.37,10795.53,3
+2026-07-04,IT,Cloud Services AS,6295.22,3598.78,10422.47,6
+2026-07-05,HR,Hardware Inc,38981.18,38823.04,1161.35,9
+2026-07-06,Finance,Hardware Inc,32913.93,33416.73,25201.9,6
+2026-07-07,IT,Hardware Inc,36683.59,37816.60999999999,3714.42,9
+2026-07-08,Sales,Ad Agency Ltd,14583.39,12373.13,1674.46,39
+2026-07-09,Operations,Consulting Group,11136.72,12233.869999999999,26361.5,31
+2026-07-10,Sales,Office Depot,5654.51,3024.34,37398.12,32
+2026-07-11,IT,Ad Agency Ltd,20776.44,23973.559999999998,23787.12,41
+2026-07-12,Operations,Hardware Inc,31546.3,31586.92,19908.25,12
+2026-07-13,Finance,Cloud Services AS,22650.98,23771.13,12788.95,8
+2026-07-14,IT,Hardware Inc,24686.37,35466.08,9614.98,8
+2026-07-15,Sales,Consulting Group,45687.14,41758.72,1102.06,28
+2026-07-16,Marketing,Hardware Inc,20671.5,26725.83,6310.17,20
+2026-07-17,HR,Cloud Services AS,28129.53,17992.12,5605.74,47
+2026-07-18,Sales,Consulting Group,40264.39,32450.879999999997,3619.27,7
+2026-07-19,Operations,Hardware Inc,22844.43,18381.87,15433.07,11
+2026-07-20,IT,Consulting Group,32993.9,28783.79,8229.19,20
+2026-07-21,HR,Office Depot,43806.37,45121.18,1024.23,16
+2026-07-22,IT,Office Depot,47728.43,49387.8,2994.36,4
+2026-07-23,Operations,Hardware Inc,11618.31,11099.02,13806.04,6
+2026-07-24,IT,Consulting Group,46696.44,46596.93,960.22,22
+2026-07-25,Marketing,Cloud Services AS,27145.23,29756.29,22872.38,26
+2026-07-26,HR,Hardware Inc,16621.0,20453.9,8211.84,3
+2026-07-27,HR,Office Depot,25661.11,20854.95,7870.66,41
+2026-07-28,Operations,Office Depot,49101.47,48153.91,10779.86,42
+2026-07-29,Marketing,Hardware Inc,27167.81,27389.45,20903.77,14
+2026-07-30,Sales,Consulting Group,19793.82,22235.08,5139.02,11
+2026-07-31,IT,Office Depot,33503.04,30912.370000000003,13609.05,18
+2026-08-01,Finance,Consulting Group,15806.55,15949.67,10019.12,12
+2026-08-02,IT,Office Depot,8413.85,9033.78,3737.78,23
+2026-08-03,IT,Office Depot,10799.59,8481.71,25316.94,12
+2026-08-04,Sales,Ad Agency Ltd,10762.06,8348.8,19169.8,13
+2026-08-05,IT,Office Depot,11835.62,12730.6,12901.2,25
+2026-08-06,Marketing,Cloud Services AS,11247.22,11225.84,22822.07,45
+2026-08-07,Marketing,Hardware Inc,33839.36,36341.270000000004,24245.45,19
+2026-08-08,HR,Hardware Inc,13184.6,9471.57,14796.94,46
+2026-08-09,Operations,Consulting Group,20555.03,19652.3,21779.04,36
+2026-08-10,Finance,Office Depot,45355.48,44938.62,14356.96,45
+2026-08-11,IT,Cloud Services AS,26328.27,30083.73,13688.49,8
+2026-08-12,IT,Consulting Group,35040.1,31778.44,11577.24,29
+2026-08-13,Sales,Ad Agency Ltd,12754.39,14193.0,16776.64,32
+2026-08-14,Operations,Consulting Group,13653.01,15164.03,2082.33,44
+2026-08-15,Marketing,Consulting Group,6839.09,13924.68,25540.56,18
+2026-08-16,Finance,Office Depot,12602.08,9073.72,24664.04,6
+2026-08-17,HR,Ad Agency Ltd,17536.57,15407.64,366.2,18
+2026-08-18,Marketing,Consulting Group,12965.47,9716.05,20981.77,19
+2026-08-19,Operations,Cloud Services AS,8991.61,2812.4900000000007,1665.57,22
+2026-08-20,HR,Cloud Services AS,10428.61,17987.36,4907.76,37
+2026-08-21,Sales,Hardware Inc,25735.04,21269.04,16337.91,32
+2026-08-22,Sales,Ad Agency Ltd,14285.02,11519.800000000001,2113.1,41
+2026-08-23,IT,Ad Agency Ltd,21392.14,27155.21,20452.81,3
+2026-08-24,Operations,Hardware Inc,27653.78,21141.35,21425.08,28
+2026-08-25,Finance,Consulting Group,36067.77,39593.17999999999,8508.34,10
+2026-08-26,HR,Ad Agency Ltd,6769.05,1616.9499999999998,86.88,35
+2026-08-27,Marketing,Cloud Services AS,40973.47,46460.25,4069.93,29
+2026-08-28,Operations,Cloud Services AS,33255.52,25076.009999999995,11524.35,15
+2026-08-29,Operations,Office Depot,8679.16,2165.2799999999997,47687.96,33
+2026-08-30,Sales,Ad Agency Ltd,44311.04,42631.35,11999.99,7
+2026-08-31,IT,Consulting Group,46439.26,50826.55,3620.08,12
+2026-09-01,IT,Hardware Inc,7748.51,8124.68,12071.65,49
+2026-09-02,HR,Hardware Inc,17459.49,16616.63,9327.96,30
+2026-09-03,Sales,Consulting Group,41279.06,47163.24,18171.1,21
+2026-09-04,Operations,Office Depot,38671.69,47792.65,1367.76,31
+2026-09-05,Finance,Hardware Inc,13303.45,16492.48,17186.9,24
+2026-09-06,Sales,Ad Agency Ltd,14420.72,12429.3,9361.43,20
+2026-09-07,HR,Office Depot,21671.24,20498.670000000002,39569.46,37
+</script>
+<script>
+"use strict";
+/* ---- Beregninger. Samme regler som src/data_pipeline.py og src/analytics.py. ---- */
+const TOM = new Set(["", "NA", "N/A", "n/a", "NaN", "nan", "-nan", "-NaN", "NULL", "null", "None", "<NA>", "#N/A", "#NA"]);
+function skilletegn(tekst) {
+  const linjer = tekst.slice(0, 20000).split(/\r?\n/).filter(Boolean).slice(0, 10);
+  const antall = (l, t) => { let n = 0, s = false; for (const c of l) { if (c === '"') s = !s; else if (c === t && !s) n++; } return n; };
+  // Tegnet som deler hver linje i like mange felt. Hele prøven kan være kuttet midt i siste linje
+  const prove = linjer.length > 2 ? linjer.slice(0, -1) : linjer;
+  return [";", "\t", ",", "|"].map((t) => { const n = prove.map((l) => antall(l, t)); return [t, n[0] && n.every((x) => x === n[0]) ? 1000 + n[0] : n[0] || 0]; }).sort((a, b) => b[1] - a[1])[0][0];
+}
+function lesCsv(tekst) {
+  if (tekst.charCodeAt(0) === 0xfeff) tekst = tekst.slice(1);
+  const t = skilletegn(tekst), rader = [];
+  let felt = "", rad = [], sitat = false;
+  for (let i = 0; i < tekst.length; i++) {
+    const c = tekst[i];
+    if (sitat) { if (c === '"') { if (tekst[i + 1] === '"') { felt += '"'; i++; } else sitat = false; } else felt += c; }
+    else if (c === '"' && felt === "") sitat = true;
+    else if (c === t) { rad.push(felt); felt = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && tekst[i + 1] === "\n") i++; rad.push(felt); felt = ""; if (rad.length > 1 || rad[0] !== "") rader.push(rad); rad = []; }
+    else felt += c;
+  }
+  if (sitat) throw new Error("Filen har et anførselstegn som ikke er lukket.");
+  if (felt !== "" || rad.length) { rad.push(felt); rader.push(rad); }
+  if (rader.length < 2) throw new Error("Filen må ha en overskriftsrad og minst én rad med data.");
+  return { rader, t };
+}
+const TALL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i, NORSK = /^-?(\d{1,3}(?:[.\s\u00a0]\d{3})+|\d+)(,\d+)?$/;
+const DATO = [[/^(\d{4})-(\d\d)-(\d\d)(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?)?$/, 1, 2, 3], [/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/, 3, 2, 1]];
+function tilDato(v) {
+  for (const [re, a, m, d] of DATO) { const x = v.match(re); if (x) { const n = Date.UTC(+x[a], x[m] - 1, +x[d]), y = new Date(n); return y.getUTCMonth() === x[m] - 1 && y.getUTCDate() === +x[d] ? n : null; } }
+  return null;
+}
+function byggTabell(tekst) {
+  const { rader } = lesCsv(tekst), sett = {};
+  const navn = rader[0].map((n, i) => { n = n.trim() || `Kolonne ${i + 1}`; sett[n] = (sett[n] || 0) + 1; return sett[n] > 1 ? `${n}.${sett[n] - 1}` : n; });
+  const ujevne = rader.slice(1).filter((r) => r.length !== navn.length).length;
+  const sette = new Set(), unike = [];
+  for (const r of rader.slice(1)) {
+    const x = navn.map((_, i) => { const v = (r[i] ?? "").trim(); return TOM.has(v) ? null : v; }), k = JSON.stringify(x);
+    if (!sette.has(k)) { sette.add(k); unike.push(x); }
+  }
+  const kolonner = navn.map((n, i) => {
+    const raa = unike.map((r) => r[i]), fylt = raa.filter((v) => v !== null);
+    let type = "tekst", v = raa;
+    // Ledende nuller er koder, ikke tall
+    const kode = fylt.some((x) => /^0\d/.test(x));
+    if (fylt.length && !kode && fylt.every((x) => TALL.test(x))) { type = "tall"; v = raa.map((x) => (x === null ? null : Number(x))); }
+    else if (fylt.length && !kode && fylt.every((x) => NORSK.test(x) || TALL.test(x)) && fylt.some((x) => x.includes(","))) {
+      type = "tall"; v = raa.map((x) => (x === null ? null : Number(x.replace(/[.\s\u00a0]/g, "").replace(",", "."))));
+    } else if (fylt.length && fylt.every((x) => tilDato(x) !== null)) { type = "dato"; v = raa.map((x) => (x === null ? null : tilDato(x))); }
+    return { navn: n, type, v, tomme: raa.length - fylt.length, unike: new Set(v.filter((x) => x !== null)).size };
+  });
+  return { kolonner, n: unike.length, dubletter: rader.length - 1 - unike.length, ujevne };
+}
+const kvantil = (s, q) => { const p = (s.length - 1) * q, i = Math.floor(p); return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (p - i); };
+function statistikk(v) {
+  const s = v.filter((x) => x !== null).sort((a, b) => a - b), n = s.length;
+  if (!n) return null;
+  const snitt = s.reduce((a, b) => a + b, 0) / n, std = n > 1 ? Math.sqrt(s.reduce((a, b) => a + (b - snitt) ** 2, 0) / (n - 1)) : null;
+  const q1 = kvantil(s, 0.25), q3 = kvantil(s, 0.75), lav = q1 - 1.5 * (q3 - q1), hoy = q3 + 1.5 * (q3 - q1);
+  return { n, snitt, std, min: s[0], q1, median: kvantil(s, 0.5), q3, maks: s[n - 1], lav, hoy, utenfor: s.filter((x) => x < lav || x > hoy).length, s };
+}
+function korrelasjon(a, b) {
+  let n = 0, sa = 0, sb = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== null && b[i] !== null) { n++; sa += a[i]; sb += b[i]; }
+  if (n < 2) return null;
+  const ma = sa / n, mb = sb / n; let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== null && b[i] !== null) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : null;
+}
+function benford(v) {
+  const t = Array(9).fill(0); let n = 0;
+  for (const x of v) if (x !== null && x > 0) { const m = String(x).match(/[1-9]/); if (m) { t[m[0] - 1]++; n++; } }
+  const andel = t.map((x) => (n ? x / n : 0)), ventet = t.map((_, i) => Math.log10(1 + 1 / (i + 1)));
+  return { n, andel, ventet, mad: andel.reduce((s, x, i) => s + Math.abs(x - ventet[i]), 0) / 9 };
+}
+// Avvik = regnskap - budsjett. Positivt er merforbruk. Linjer over 15 % flagges, som i calculate_variances
+function budsjettavvik(b, r) {
+  return b.map((x, i) => { if (x === null || r[i] === null) return null; const avvik = r[i] - x, pst = x !== 0 ? (avvik / x) * 100 : 0; return { i, budsjett: x, regnskap: r[i], avvik, pst, flagg: Math.abs(pst) > 15 }; });
+}
+function grupper(nokler, v, hvordan) {
+  const g = new Map();
+  nokler.forEach((k, i) => { if (k === null || v[i] === null) return; if (!g.has(k)) g.set(k, []); g.get(k).push(v[i]); });
+  const f = { sum: (x) => x.reduce((a, b) => a + b, 0), snitt: (x) => x.reduce((a, b) => a + b, 0) / x.length, median: (x) => kvantil([...x].sort((a, b) => a - b), 0.5), antall: (x) => x.length }[hvordan];
+  return [...g].map(([k, x]) => ({ navn: k, verdi: f(x), n: x.length })).sort((a, b) => b.verdi - a.verdi);
+}
+/* ---- slutt på beregninger ---- */
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const tall = (v, d) => { if (v == null) return "–"; const a = Math.abs(v); return v.toLocaleString("nb-NO", { maximumFractionDigits: d ?? (a >= 1000 || Number.isInteger(v) ? 0 : a >= 1 ? 2 : 4) }); };
+const pst = (v, d = 1) => `${v.toLocaleString("nb-NO", { minimumFractionDigits: d, maximumFractionDigits: d })} %`;
+const dag = (n) => new Date(n).toLocaleDateString("nb-NO", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+const vis = (k, v) => (v === null ? "" : k.type === "dato" ? dag(v) : k.type === "tall" ? tall(v) : v);
+let T = null, filnavn = "";
+const av = (...typer) => T.kolonner.filter((k) => typer.includes(k.type)), kol = (navn) => T.kolonner.find((k) => k.navn === navn);
+const valg = (id, tekst, liste, valgt) => `<label>${tekst}<select id="${id}">${liste.map((x) => { const [v, n] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}"${v === valgt ? " selected" : ""}>${esc(n)}</option>`; }).join("")}</select></label>`;
+const hode = (tittel, under) => `<h2>${esc(tittel)}</h2><p class="dempet">${esc(under)}</p>`;
+const mangler = (hva) => `<div class="kort"><p style="margin:0">Datasettet har ikke ${hva}.</p></div>`;
+
+/* Diagrammer */
+function akse(maks, min = 0) { const r = (maks - min) / 4 || 1, m = 10 ** Math.floor(Math.log10(r)), s = [1, 2, 2.5, 5, 10].map((x) => x * m).find((x) => x >= r - 1e-12), ut = []; for (let t = Math.ceil(min / s - 1e-9) * s; t <= maks + s * 1e-6; t += s) ut.push(Math.abs(t) < s * 1e-9 ? 0 : t); return ut; }
+const kort = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${tall(v / 1e6, 1)} mill.` : a >= 1e4 ? `${tall(v / 1e3, 1)}k` : tall(v, a < 1 ? 3 : 1); };
+function histogram(s) {
+  const { min, maks, n } = s, antall = min === maks ? 1 : Math.min(40, Math.max(5, Math.ceil(Math.log2(n) + 1) * 2)), b = (maks - min) / antall || 1, t = Array(antall).fill(0);
+  for (const x of s.s) t[Math.min(antall - 1, Math.floor((x - min) / b))]++;
+  const B = 640, H = 270, v = 50, o = 22, u = 28, topp = Math.max(...t), y = (k) => H - u - (k / topp) * (H - u - o), bredde = (B - v - 10) / antall, x = (k) => v + ((k - min) / (maks - min || 1)) * (B - v - 10);
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Histogram">${akse(topp).map((k) => `<line x1="${v}" x2="${B - 10}" y1="${y(k)}" y2="${y(k)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(k) + 4}" text-anchor="end">${tall(k)}</text>`).join("")}
+    ${t.map((k, i) => `<rect x="${v + i * bredde + 1}" y="${y(k)}" width="${Math.max(1, bredde - 2)}" height="${H - u - y(k)}" fill="#008080" data-tips="${tall(min + i * b)} til ${tall(min + (i + 1) * b)}\n${tall(k)} rader"/>`).join("")}
+    ${min === maks ? `<text x="${v + 4}" y="${H - 8}">${kort(min)}</text>` : akse(maks, min).map((k) => `<text x="${x(k)}" y="${H - 8}" text-anchor="middle">${kort(k)}</text>`).join("")}
+    <line x1="${x(s.median)}" x2="${x(s.median)}" y1="${o - 4}" y2="${H - u}" stroke="#1c2a30" stroke-dasharray="4 3"/><text class="verdi" x="${x(s.median) + (x(s.median) > B - 120 ? -6 : 6)}" y="${o - 8}" text-anchor="${x(s.median) > B - 120 ? "end" : "start"}">Median ${tall(s.median)}</text></svg>`;
+}
+function boks(s) {
+  const B = 640, H = 90, v = 14, x = (k) => v + ((k - s.min) / (s.maks - s.min || 1)) * (B - 2 * v), inne = s.s.filter((k) => k >= s.lav && k <= s.hoy), ute = s.s.filter((k) => k < s.lav || k > s.hoy);
+  const vist = ute.length > 400 ? ute.filter((_, i) => i % Math.ceil(ute.length / 400) === 0) : ute;
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Boksplott"><line x1="${x(inne[0])}" x2="${x(inne.at(-1))}" y1="40" y2="40" stroke="#1c2a30" stroke-width="2"/><rect x="${x(s.q1)}" y="22" width="${Math.max(2, x(s.q3) - x(s.q1))}" height="36" fill="#9fd0ce" stroke="#008080" data-tips="Nedre kvartil: ${tall(s.q1)}\nMedian: ${tall(s.median)}\nØvre kvartil: ${tall(s.q3)}"/><line x1="${x(s.median)}" x2="${x(s.median)}" y1="22" y2="58" stroke="#1c2a30" stroke-width="3"/>${vist.map((k) => `<circle cx="${x(k)}" cy="40" r="4" fill="#c0392f" fill-opacity=".7" data-tips="Ekstremverdi: ${tall(k)}"/>`).join("")}<text x="${v}" y="${H - 6}">${tall(s.min)}</text><text x="${B - v}" y="${H - 6}" text-anchor="end">${tall(s.maks)}</text></svg>`;
+}
+// Liggende søyler fra null. Med avvik = true er positivt rødt (merforbruk) og negativt grønt
+function soyler(rader, avvik = false, format = tall) {
+  const B = 640, h = 28, v = 190, r = 90, min = Math.min(0, ...rader.map((x) => x.verdi)), maks = Math.max(0, ...rader.map((x) => x.verdi)), venstre = min < 0 ? v + 80 : v;
+  const x = (k) => venstre + ((k - min) / (maks - min || 1)) * (B - venstre - r), H = rader.length * h + 8;
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Søylediagram">${rader.map((q, i) => { const a = x(Math.min(0, q.verdi)), b = x(Math.max(0, q.verdi)), y = i * h + 4, n = String(q.navn);
+    return `<text x="0" y="${y + 15}" style="fill:#1c2a30">${esc(n.length > 28 ? `${n.slice(0, 27)}…` : n)}</text><rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="${h - 7}" rx="2" fill="${!avvik ? "#008080" : q.verdi > 0 ? "#c0392f" : "#2f7d3b"}" data-tips="${esc(q.tips || `${n}\n${format(q.verdi)}`)}"/><text class="verdi" x="${q.verdi < 0 ? a - 6 : b + 6}" y="${y + 15}" text-anchor="${q.verdi < 0 ? "end" : "start"}">${avvik && q.verdi > 0 ? "+" : ""}${format(q.verdi)}</text>`; }).join("")}<line x1="${x(0)}" x2="${x(0)}" y1="0" y2="${H}" stroke="#6b6b6b"/></svg>`;
+}
+function spredning(a, b) {
+  let p = []; for (let i = 0; i < T.n; i++) if (a.v[i] !== null && b.v[i] !== null) p.push([a.v[i], b.v[i]]);
+  const alle = p.length; if (!alle) return "<p>Ingen rader har begge verdiene.</p>";
+  if (alle > 2000) p = p.filter((_, i) => i % Math.ceil(alle / 2000) === 0);
+  const grense = (j) => { let lo = Infinity, hi = -Infinity; for (const q of p) { lo = Math.min(lo, q[j]); hi = Math.max(hi, q[j]); } return lo === hi ? [lo - 1, hi + 1] : [lo, hi]; };
+  const B = 640, H = 340, v = 64, u = 44, [x0, x1] = grense(0), [y0, y1] = grense(1), x = (k) => v + ((k - x0) / (x1 - x0)) * (B - v - 16), y = (k) => H - u - ((k - y0) / (y1 - y0)) * (H - u - 24);
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Spredningsdiagram">${akse(y1, y0).map((k) => `<line x1="${v}" x2="${B - 16}" y1="${y(k)}" y2="${y(k)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(k) + 4}" text-anchor="end">${kort(k)}</text>`).join("")}${akse(x1, x0).map((k) => `<text x="${x(k)}" y="${H - u + 18}" text-anchor="middle">${kort(k)}</text>`).join("")}<text x="0" y="12">${esc(b.navn)}</text><text x="${B - 16}" y="${H - 6}" text-anchor="end">${esc(a.navn)}</text>${p.map((q) => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="4" fill="#008080" fill-opacity=".5" data-tips="${esc(a.navn)}: ${tall(q[0])}\n${esc(b.navn)}: ${tall(q[1])}"/>`).join("")}</svg>${p.length < alle ? `<p class="dempet">Viser ${tall(p.length)} av ${tall(alle)} punkter, jevnt fordelt i filen.</p>` : ""}`;
+}
+
+/* Sider */
+const andelTom = (k) => (k.tomme / T.n) * 100, status = (k) => (!k.tomme ? ["ok", "OK"] : andelTom(k) < 20 ? ["adv", "Har tomme"] : ["feil", "Mange tomme"]);
+const SIDER = {
+  kvalitet: ["Kvalitet", (s) => {
+    const tomme = T.kolonner.reduce((a, k) => a + k.tomme, 0);
+    s.innerHTML = `<div class="kort tall">${[["Rader", tall(T.n)], ["Kolonner", T.kolonner.length], ["Utfylt", pst(100 - (tomme / (T.n * T.kolonner.length)) * 100)], ["Dubletter fjernet", tall(T.dubletter)], ["Tall / tekst / dato", ["tall", "tekst", "dato"].map((t) => av(t).length).join(" / ")]].map(([a, b]) => `<div><span>${a}</span><strong>${b}</strong></div>`).join("")}</div>
+      <div class="kort"><div class="rad" style="justify-content:space-between"><h2>Kolonner</h2><button id="rapport" type="button">Last ned kvalitetsrapport</button></div>
+      ${T.ujevne ? `<p class="adv">${tall(T.ujevne)} rader har et annet antall felt enn overskriften. Kontroller skilletegn og anførselstegn i filen.</p>` : ""}
+      <div class="rull"><table><thead><tr><th>Kolonne</th><th class="v">Type</th><th>Tomme</th><th>Tomme %</th><th>Unike</th><th class="v">Status</th></tr></thead><tbody>${T.kolonner.map((k) => { const [c, t] = status(k); return `<tr><td>${esc(k.navn)}</td><td class="v">${k.type}</td><td>${tall(k.tomme)}</td><td>${pst(andelTom(k))}</td><td>${tall(k.unike)}</td><td class="v ${c}">${t}</td></tr>`; }).join("")}</tbody></table></div></div>
+      <div class="kort"><h2>De første radene</h2><div class="rull"><table><thead><tr>${T.kolonner.map((k) => `<th>${esc(k.navn)}</th>`).join("")}</tr></thead><tbody>${Array.from({ length: Math.min(20, T.n) }, (_, i) => `<tr>${T.kolonner.map((k) => `<td>${esc(vis(k, k.v[i]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+    $("rapport").onclick = () => {
+      const l = ["# Datakvalitetsrapport", "", `Fil: ${filnavn}. Rader: ${T.n}. Kolonner: ${T.kolonner.length}.`, "", "## Sjekkliste", "",
+        `- [${tomme ? " " : "x"}] Tomme verdier: ${tomme}`, `- [x] Dubletter fjernet: ${T.dubletter}`, `- [${T.ujevne ? " " : "x"}] Rader med feil antall felt: ${T.ujevne}`, `- [${av("dato").length ? "x" : " "}] Datokolonner funnet: ${av("dato").length}`, "", "## Kolonner", "",
+        "| Kolonne | Type | Tomme | Tomme % | Unike | Status |", "| :--- | :--- | ---: | ---: | ---: | :--- |", ...T.kolonner.map((k) => `| ${k.navn.replaceAll("|", "\\|")} | ${k.type} | ${k.tomme} | ${pst(andelTom(k))} | ${k.unike} | ${status(k)[1]} |`), ""];
+      const url = URL.createObjectURL(new Blob([l.join("\n")], { type: "text/markdown;charset=utf-8" }));
+      Object.assign(document.createElement("a"), { href: url, download: `kvalitet_${filnavn.replace(/\.[^.]+$/, "")}.md` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+  }],
+  fordeling: ["Fordeling", (s) => {
+    s.innerHTML = `<div class="rad">${valg("f-k", "Kolonne", T.kolonner.filter((k) => k.type !== "dato").map((k) => k.navn), av("tall")[0]?.navn)}</div><div id="f-ut" style="display:grid;gap:1.25rem"></div>`;
+    ($("f-k").onchange = () => {
+      const k = kol($("f-k").value); if (!k) return;
+      if (k.type === "tekst") {
+        const g = grupper(k.v, k.v.map(() => 1), "antall"), n = T.n - k.tomme;
+        $("f-ut").innerHTML = `<div class="kort">${hode(g.length ? `${g[0].navn} er vanligst, med ${pst((g[0].verdi / n) * 100)}` : "Kolonnen er tom", `Antall rader per verdi i ${k.navn}. ${g.length > 20 ? `De 20 vanligste av ${tall(g.length)}.` : ""}`)}${g.length ? soyler(g.slice(0, 20)) : ""}</div>`; return;
+      }
+      const x = statistikk(k.v);
+      if (!x) { $("f-ut").innerHTML = mangler("tall i denne kolonnen"); return; }
+      const skjev = x.std ? (x.snitt - x.median) / x.std : 0;
+      $("f-ut").innerHTML = `<div class="to"><div class="kort">${hode(Math.abs(skjev) < 0.1 ? "Fordelingen er omtrent symmetrisk" : skjev > 0 ? "Noen høye verdier trekker snittet opp" : "Noen lave verdier trekker snittet ned", `Antall rader per intervall av ${k.navn}`)}${histogram(x)}</div>
+        <div class="kort">${hode(x.utenfor ? `${tall(x.utenfor)} ekstremverdier` : "Ingen ekstremverdier", "Verdier mer enn 1,5 kvartilbredder utenfor midterste halvdel. En annen metode enn Isolation Forest i Streamlit-appen")}${boks(x)}
+        <div class="rull"><table><tbody>${[["Antall", tall(x.n)], ["Snitt", tall(x.snitt)], ["Median", tall(x.median)], ["Standardavvik", tall(x.std)], ["Minste", tall(x.min)], ["Nedre kvartil", tall(x.q1)], ["Øvre kvartil", tall(x.q3)], ["Største", tall(x.maks)]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table></div></div></div>`;
+    })();
+  }],
+  sammenheng: ["Sammenheng", (s) => {
+    const k = av("tall").filter((x) => x.unike > 1).slice(0, 15);
+    if (k.length < 2) { s.innerHTML = mangler("to tallkolonner å sammenligne"); return; }
+    const par = []; k.forEach((a, i) => k.slice(0, i).forEach((b) => par.push([a, b, korrelasjon(a.v, b.v)])));
+    const [a, b, r] = [...par].sort((p, q) => Math.abs(q[2] ?? 0) - Math.abs(p[2] ?? 0))[0], finn = new Map(par.map((p) => [`${p[0].navn}|${p[1].navn}`, p[2]]));
+    const farge = (v) => (v === null ? "" : `background:rgba(${v < 0 ? "192,57,47" : "0,128,128"},${(Math.abs(v) * 0.55).toFixed(2)})`);
+    s.innerHTML = `<div class="kort">${hode(`${a.navn} og ${b.navn} henger tettest sammen (${tall(r, 2)})`, `Pearson-korrelasjon fra −1 til 1. Turkis er positiv, rød er negativ.${av("tall").length > 15 ? " Viser de 15 første tallkolonnene." : ""}`)}<div class="rull"><table class="korr"><thead><tr><th></th>${k.slice(0, -1).map((x) => `<th style="text-align:center">${esc(x.navn)}</th>`).join("")}</tr></thead><tbody>${k.slice(1).map((x, i) => `<tr><td>${esc(x.navn)}</td>${k.slice(0, -1).map((y, j) => { if (j > i) return "<td></td>"; const v = finn.get(`${x.navn}|${y.navn}`); return `<td style="${farge(v)}">${v === null ? "–" : v.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>
+      <div class="kort"><div class="rad">${valg("s-x", "Vannrett", k.map((x) => x.navn), b.navn)}${valg("s-y", "Loddrett", k.map((x) => x.navn), a.navn)}</div><div id="s-ut"></div></div>`;
+    ($("s-x").onchange = $("s-y").onchange = () => { const p = kol($("s-x").value), q = kol($("s-y").value); $("s-ut").innerHTML = `<p class="dempet" style="margin-top:.75rem">Korrelasjon: ${tall(korrelasjon(p.v, q.v), 2)}</p>${spredning(p, q)}`; })();
+  }],
+  gruppering: ["Gruppering", (s) => {
+    const g = av("tekst", "dato", "tall").filter((k) => k.unike > 1 && k.unike < T.n && k.unike <= 1000), m = av("tall");
+    if (!g.length || !m.length) { s.innerHTML = mangler("både en kolonne å gruppere på og en tallkolonne"); return; }
+    s.innerHTML = `<div class="rad">${valg("g-k", "Grupper etter", g.map((k) => k.navn), (g.find((k) => k.type === "tekst") || g[0]).navn)}${valg("g-v", "Verdi", m.map((k) => k.navn))}${valg("g-h", "Beregning", [["sum", "Sum"], ["snitt", "Snitt"], ["median", "Median"], ["antall", "Antall"]])}</div><div class="to" id="g-ut"></div>`;
+    ($("g-k").onchange = $("g-v").onchange = $("g-h").onchange = () => {
+      const k = kol($("g-k").value), v = kol($("g-v").value), r = grupper(k.v, v.v, $("g-h").value).map((x) => ({ ...x, navn: vis({ type: k.type === "tall" ? "tekst" : k.type }, x.navn) })), h = $("g-h").selectedOptions[0].text;
+      $("g-ut").innerHTML = `<div class="kort">${hode(r.length ? `${r[0].navn} er høyest` : "Ingen rader", `${h} av ${v.navn} per ${k.navn}.${r.length > 20 ? ` De 20 høyeste av ${tall(r.length)}.` : ""}`)}${r.length ? soyler(r.slice(0, 20)) : ""}</div><div class="kort"><h2>Tabell</h2><div class="rull"><table><thead><tr><th>${esc(k.navn)}</th><th>${h}</th><th>Rader</th></tr></thead><tbody>${r.map((x) => `<tr><td>${esc(x.navn)}</td><td>${tall(x.verdi)}</td><td>${tall(x.n)}</td></tr>`).join("")}</tbody></table></div></div>`;
+    })();
+  }],
+  avvik: ["Budsjettavvik", (s) => {
+    const m = av("tall"), g = av("tekst").filter((k) => k.unike > 1 && k.unike <= 200);
+    if (m.length < 2) { s.innerHTML = mangler("to tallkolonner for budsjett og regnskap"); return; }
+    const gjett = (re, ikke) => m.find((k) => re.test(k.navn) && k !== ikke), b = gjett(/budg|budsj/i) || m[0], r = gjett(/actual|regnsk|faktisk/i, b) || m.find((k) => k !== b);
+    s.innerHTML = `<div class="rad">${valg("a-b", "Budsjett", m.map((k) => k.navn), b.navn)}${valg("a-r", "Regnskap", m.map((k) => k.navn), r.navn)}${g.length ? valg("a-g", "Grupper etter", g.map((k) => k.navn)) : ""}</div><div id="a-ut" style="display:grid;gap:1.25rem"></div>`;
+    const tegn = () => {
+      const kb = kol($("a-b").value), kr = kol($("a-r").value), gk = g.length ? kol($("a-g").value) : null, alle = budsjettavvik(kb.v, kr.v), l = alle.filter(Boolean);
+      if (!l.length) { $("a-ut").innerHTML = mangler("rader med både budsjett og regnskap"); return; }
+      const sb = l.reduce((x, q) => x + q.budsjett, 0), sr = l.reduce((x, q) => x + q.regnskap, 0), sum = sr - sb, flagg = l.filter((q) => q.flagg), per = gk ? grupper(gk.v, alle.map((q) => (q ? q.avvik : null)), "sum") : [];
+      const storst = [...flagg].sort((p, q) => Math.abs(q.avvik) - Math.abs(p.avvik)).slice(0, 50), kl = sum > 0 ? "feil" : "ok";
+      $("a-ut").innerHTML = `<div class="kort tall">${[["Budsjett", tall(sb)], ["Regnskap", tall(sr)], ["Avvik", `<span class="${kl}" style="font-size:inherit">${sum > 0 ? "+" : ""}${tall(sum)}</span>`], ["Avvik i prosent", sb ? pst((sum / Math.abs(sb)) * 100) : "–"], ["Linjer over 15 % avvik", `${tall(flagg.length)} av ${tall(l.length)}`]].map(([x, y]) => `<div><span>${x}</span><strong>${y}</strong></div>`).join("")}</div>
+        <div class="to">${gk ? `<div class="kort">${hode(per[0].verdi > 0 ? `${per[0].navn} har størst merforbruk` : "Ingen grupper har merforbruk", `Regnskap minus budsjett per ${gk.navn}. Positivt (rødt) er merforbruk.${per.length > 20 ? " De 20 største i absolutt verdi." : ""}`)}${soyler(per.length > 20 ? [...per].sort((p, q) => Math.abs(q.verdi) - Math.abs(p.verdi)).slice(0, 20).sort((p, q) => q.verdi - p.verdi) : per, true)}</div>` : ""}
+        <div class="kort">${hode("Største linjer over 15 % avvik", storst.length < flagg.length ? `De ${storst.length} største av ${tall(flagg.length)}` : "Sortert etter beløp")}<div class="rull"><table><thead><tr><th>Rad${gk ? ` / ${esc(gk.navn)}` : ""}</th><th>Budsjett</th><th>Regnskap</th><th>Avvik</th><th>%</th></tr></thead><tbody>${storst.map((q) => `<tr><td>${q.i + 1}${gk ? ` ${esc(gk.v[q.i])}` : ""}</td><td>${tall(q.budsjett)}</td><td>${tall(q.regnskap)}</td><td class="${q.avvik > 0 ? "feil" : "ok"}">${q.avvik > 0 ? "+" : ""}${tall(q.avvik)}</td><td>${pst(q.pst)}</td></tr>`).join("")}</tbody></table></div></div></div>`;
+    };
+    for (const id of ["a-b", "a-r", "a-g"]) if ($(id)) $(id).onchange = tegn;
+    tegn();
+  }],
+  benford: ["Benford", (s) => {
+    const m = av("tall");
+    if (!m.length) { s.innerHTML = mangler("en tallkolonne"); return; }
+    s.innerHTML = `<div class="rad">${valg("b-k", "Beløpskolonne", m.map((k) => k.navn), m.find((k) => /spend|bel.p|amount|regnsk/i.test(k.navn))?.navn)}</div><div class="kort" id="b-ut"></div>`;
+    ($("b-k").onchange = () => {
+      const k = kol($("b-k").value), b = benford(k.v), B = 640, H = 280, v = 48, u = 26, topp = Math.max(...b.andel, ...b.ventet) * 1.1, y = (x) => H - u - (x / topp) * (H - u - 14), w = (B - v - 10) / 9;
+      const nivaa = b.mad < 0.006 ? "Følger Benfords lov tett" : b.mad < 0.012 ? "Følger Benfords lov akseptabelt" : b.mad < 0.015 ? "Følger Benfords lov på grensen" : "Følger ikke Benfords lov";
+      $("b-ut").innerHTML = `${hode(b.n ? nivaa : "Ingen positive beløp", `Første siffer i ${k.navn}, ${tall(b.n)} positive beløp. Gjennomsnittlig avvik (MAD) ${tall(b.mad, 4)}. Grenser etter Nigrini: 0,006, 0,012 og 0,015`)}
+        <svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Andel per første siffer mot forventet">${akse(topp).map((x) => `<line x1="${v}" x2="${B - 10}" y1="${y(x)}" y2="${y(x)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(x) + 4}" text-anchor="end">${pst(x * 100, 0)}</text>`).join("")}${b.andel.map((x, i) => `<rect x="${v + i * w + 8}" y="${y(x)}" width="${w - 16}" height="${H - u - y(x)}" fill="#008080" data-tips="Siffer ${i + 1}\nObservert: ${pst(x * 100)}\nForventet: ${pst(b.ventet[i] * 100)}"/><line x1="${v + i * w + 3}" x2="${v + (i + 1) * w - 3}" y1="${y(b.ventet[i])}" y2="${y(b.ventet[i])}" stroke="#1c2a30" stroke-width="3"/><text x="${v + (i + 0.5) * w}" y="${H - 7}" text-anchor="middle">${i + 1}</text>`).join("")}</svg>
+        <p class="dempet">Søylen er observert andel, den svarte streken er forventet. Testen passer for mange beløp som spenner over flere størrelsesordener. Avvik er et tegn på at noe bør undersøkes, ikke et bevis på feil.${b.n < 300 ? " Med under 300 beløp er resultatet usikkert." : ""}</p>`;
+    })();
+  }],
+};
+let aktiv = "kvalitet";
+function visSide(navn, fokus) {
+  aktiv = navn;
+  document.querySelectorAll("[role=tab]").forEach((b) => { const v = b.dataset.side === navn; b.setAttribute("aria-selected", v); b.tabIndex = v ? 0 : -1; if (v && fokus) b.focus(); });
+  $("sider").innerHTML = `<div role="tabpanel" id="side" aria-labelledby="fane-${navn}" tabindex="-1"></div>`;
+  SIDER[navn][1]($("side"));
+}
+$("faner").innerHTML = Object.entries(SIDER).map(([k, [n]]) => `<button role="tab" type="button" id="fane-${k}" data-side="${k}" aria-controls="side">${n}</button>`).join("");
+$("faner").onclick = (e) => { const b = e.target.closest("[data-side]"); if (b) visSide(b.dataset.side); };
+$("faner").onkeydown = (e) => { const n = Object.keys(SIDER), s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (s) visSide(n[(n.indexOf(aktiv) + s + n.length) % n.length], true); };
+
+const feil = (t) => { $("melding").textContent = t; $("melding").hidden = !t; };
+function last(tekst, navn, ekstra = "") {
+  try { const ny = byggTabell(tekst); T = ny; filnavn = navn; feil(""); $("filinfo").textContent = `${navn}${ekstra}`; visSide(aktiv); }
+  catch (e) { feil(`Kunne ikke lese ${navn}. ${e.message}`); }
+}
+async function lesFil(fil) {
+  if (!fil) return;
+  if (/\.(xlsx?|parquet)$/i.test(fil.name)) return feil("Siden leser bare CSV. Lagre filen som CSV fra Excel, eller bruk Streamlit-appen.");
+  if (fil.size > 60e6) return feil("Filen er over 60 MB. Bruk Streamlit-appen for så store filer.");
+  $("filinfo").textContent = `Leser ${fil.name} …`; await new Promise((r) => setTimeout(r, 30));
+  const b = await fil.arrayBuffer(); let tekst;
+  try { tekst = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { tekst = new TextDecoder("windows-1252").decode(b); }
+  last(tekst, fil.name);
+  if (!$("melding").hidden) $("filinfo").textContent = filnavn;
+}
+const eksempel = () => last($("eksempeldata").textContent.trim(), "financial_test_data.csv", ", syntetiske eksempeldata");
+$("velgfil").onclick = () => $("fil").click();
+$("fil").onchange = (e) => { const f = e.target.files[0]; lesFil(f); e.target.value = ""; };
+$("eksempel").onclick = eksempel;
+document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dra"); });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dra"); });
+document.addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("dra"); lesFil(e.dataTransfer.files[0]); });
+document.addEventListener("pointermove", (e) => {
+  const m = e.target.closest?.("[data-tips]"), t = $("tips"); t.hidden = !m; if (!m) return;
+  t.textContent = m.dataset.tips; t.style.left = `${Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8)}px`; t.style.top = `${Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8)}px`;
+});
+eksempel();
+</script>
+</body>
+</html>
