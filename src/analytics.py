@@ -1,4 +1,6 @@
 import io
+from xml.sax.saxutils import escape
+
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -260,7 +262,8 @@ def _metric_status(name, value) -> str:
     return '<font color="#c62828"><b>Weak</b></font>'
 
 
-def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=None, fig_feat=None) -> io.BytesIO:
+def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=None, fig_feat=None,
+                                      traceability: dict | None = None) -> io.BytesIO:
     """Genererer en komplett Executive FT Model Audit PDF med ReportLab og FT-styled figurer."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -282,7 +285,7 @@ def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=No
 
     story = []
     story.append(Paragraph(f"Executive Model Audit & FT Visual Report", title_style))
-    story.append(Paragraph(f"Active Model: <b>{model_name}</b> | Charts follow the FT visual vocabulary guide", subtitle_style))
+    story.append(Paragraph(f"Active Model: <b>{escape(str(model_name))}</b> | Charts follow the FT visual vocabulary guide", subtitle_style))
     story.append(Spacer(1, 6))
     story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#008080'), spaceBefore=2, spaceAfter=8))
 
@@ -314,6 +317,15 @@ def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=No
     ]))
     story.append(t_m)
     story.append(Spacer(1, 10))
+
+    if traceability:
+        story.append(Paragraph("Traceability & Approval", h2_style))
+        t_t = Table([[Paragraph(escape(str(k)), tb_style), Paragraph(escape(str(v)), tb_style)]
+                     for k, v in traceability.items()], colWidths=[140, 400])
+        t_t.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
+                                 ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+        story.append(t_t)
+        story.append(Spacer(1, 10))
 
     # Save Matplotlib figures to temp BytesIO and embed as ReportLab Images
     img_roc_flow = None
