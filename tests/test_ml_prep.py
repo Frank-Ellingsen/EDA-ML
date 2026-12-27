@@ -1,15 +1,12 @@
-import sys
-from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.data_pipeline import run_sql  # noqa: E402
-from src.feature_engineering import scale_frames  # noqa: E402
+from src.data_pipeline import run_sql
+from src.feature_engineering import scale_frames
 
 
 @pytest.mark.parametrize("method", ["StandardScaler (Z-score)", "MinMaxScaler (0-1)"])

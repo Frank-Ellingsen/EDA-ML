@@ -4,7 +4,9 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
-from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.base import clone
+from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, StratifiedKFold, cross_validate
+from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge, Lasso, ElasticNet
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier, IsolationForest, VotingClassifier
@@ -15,11 +17,11 @@ from sklearn.decomposition import PCA
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, roc_curve,
     precision_recall_curve, average_precision_score, confusion_matrix,
-    mean_squared_error, mean_absolute_error, r2_score, silhouette_score,
-    cohen_kappa_score, matthews_corrcoef
+    mean_squared_error, mean_absolute_error, r2_score, silhouette_score
 )
 
 from src import viz_style as ft
+from src.model_pipeline import build_preprocessor, build_schema, coerce_frame, split_data, validate_input
 
 
 # =============================================================================
@@ -35,19 +37,27 @@ def train_and_eval_classifier(*args, **kwargs):
     # Flexible argument parsing
     if len(args) == 2:
         X_in, y_in = args[0], args[1]
-        X_train, X_test, y_train, y_test = train_test_split(X_in, y_in, test_size=0.2, random_state=42)
+        X_train, X_test, y_train, y_test = split_data(X_in, y_in, kwargs.get('groups'), stratify=True)
     elif len(args) == 4:
         X_train, X_test, y_train, y_test = args[0], args[1], args[2], args[3]
     else:
         X_in = kwargs.get('X_in', kwargs.get('X'))
         y_in = kwargs.get('y_in', kwargs.get('y'))
         if X_in is not None and y_in is not None:
-            X_train, X_test, y_train, y_test = train_test_split(X_in, y_in, test_size=0.2, random_state=42)
+            X_train, X_test, y_train, y_test = split_data(X_in, y_in, kwargs.get('groups'), stratify=True)
         else:
             X_train = kwargs.get('X_train')
             X_test = kwargs.get('X_test')
             y_train = kwargs.get('y_train')
             y_test = kwargs.get('y_test')
+
+    # Raw features in, encoding learned on the training rows only
+    schema = build_schema(X_train)
+    X_raw_train = coerce_frame(X_train, schema)
+    X_raw_test = coerce_frame(X_test, schema)
+    prep = build_preprocessor(schema)
+    X_train = prep.fit_transform(X_raw_train)
+    X_test = prep.transform(X_raw_test)
 
     model_name = kwargs.get('model_name', kwargs.get('model_type', 'Logistic Regression'))
     use_grid_search = kwargs.get('grid_search', False)
@@ -115,12 +125,16 @@ def train_and_eval_classifier(*args, **kwargs):
             base_m = LogisticRegression(max_iter=1000, random_state=42)
             param_grid = {'C': [0.1, 1.0, 10.0]}
 
-        n_samples = len(X_train)
-        folds = min(cv_folds, max(2, n_samples // 3))
-        grid = GridSearchCV(base_m, param_grid, cv=folds, scoring='f1_weighted', n_jobs=-1)
-        grid.fit(X_train, y_train)
-        model = grid.best_estimator_
-        best_params = grid.best_params_
+        folds = min(cv_folds, max(2, len(X_train) // 3))
+        groups = kwargs.get('groups')
+        train_groups = groups.loc[X_raw_train.index].astype(str) if groups is not None else None
+        cv = GroupKFold(min(folds, train_groups.nunique())) if train_groups is not None else folds
+        grid = GridSearchCV(Pipeline([("prep", clone(prep)), ("model", base_m)]),
+                            {f"model__{k}": v for k, v in param_grid.items()},
+                            cv=cv, scoring='f1_weighted', n_jobs=2)
+        grid.fit(X_raw_train, y_train, groups=train_groups)
+        model = grid.best_estimator_["model"]
+        best_params = {k.removeprefix("model__"): v for k, v in grid.best_params_.items()}
         best_cv_score = grid.best_score_
     else:
         model = _create_base_model(model_name)
@@ -352,7 +366,8 @@ def train_and_eval_classifier(*args, **kwargs):
         fig_knn_elbow.tight_layout()
 
     res_dict = {
-        'model': model,
+        'model': Pipeline([("prep", prep), ("model", model)]),
+        'schema': schema,
         'metrics': metrics,
         'fig_cm': fig_cm,
         'fig_feat': fig_feat,
@@ -367,7 +382,7 @@ def train_and_eval_classifier(*args, **kwargs):
         'y_proba': y_proba,
         'best_params': best_params,
         'best_cv_score': best_cv_score,
-        'feature_cols': list(X_train.columns),
+        'feature_cols': list(schema),
         'feature_importance': feat_df
     }
 
@@ -395,14 +410,14 @@ def train_and_eval_regressor(*args, **kwargs):
     """
     if len(args) == 2:
         X_tr_in, y_tr_in = args
-        X_train, X_test, y_train, y_test = train_test_split(
-            X_tr_in, y_tr_in, test_size=kwargs.get('test_size', 0.2), random_state=42)
+        X_train, X_test, y_train, y_test = split_data(
+            X_tr_in, y_tr_in, kwargs.get('groups'), test_size=kwargs.get('test_size', 0.2))
     elif len(args) == 4:
         X_train, X_test, y_train, y_test = args
     else:
         X_in, y_in = kwargs.get('X', kwargs.get('X_in')), kwargs.get('y', kwargs.get('y_in'))
         if X_in is not None and y_in is not None:
-            X_train, X_test, y_train, y_test = train_test_split(X_in, y_in, test_size=0.2, random_state=42)
+            X_train, X_test, y_train, y_test = split_data(X_in, y_in, kwargs.get('groups'))
         else:
             X_train, X_test = kwargs['X_train'], kwargs['X_test']
             y_train, y_test = kwargs['y_train'], kwargs['y_test']
@@ -412,9 +427,12 @@ def train_and_eval_regressor(*args, **kwargs):
     alpha = kwargs.get('alpha', params.get("alpha", 1.0))
     l1_ratio = kwargs.get('l1_ratio', params.get("l1_ratio", 0.5))
 
-    # One-hot encode any non-numeric features consistently across train/test
-    X_train = pd.get_dummies(X_train, drop_first=True)
-    X_test = pd.get_dummies(X_test, drop_first=True).reindex(columns=X_train.columns, fill_value=0)
+    # Raw features in, encoding learned on the training rows only
+    schema = build_schema(X_train)
+    X_raw_train = coerce_frame(X_train, schema)
+    prep = build_preprocessor(schema)
+    X_train = prep.fit_transform(X_raw_train)
+    X_test = prep.transform(coerce_frame(X_test, schema))
 
     if model_type in ["Linear Regression (OLS)", "Linear Regression"]:
         model = LinearRegression()
@@ -461,12 +479,13 @@ def train_and_eval_regressor(*args, **kwargs):
     fig_coef = ft.diverging_barh(
         coefs,
         title=f"{top_coef} has the largest coefficient" if top_coef else "Regression coefficients",
-        subtitle="Change in target per unit change in feature (unscaled) · green = positive, red = negative",
+        subtitle="Change in target per standard deviation (numbers) or category (0/1) · green = positive, red = negative",
         xlabel="Coefficient", fmt="{:+,.3g}"
     )
 
     res_dict = {
-        'model': model,
+        'model': Pipeline([("prep", prep), ("model", model)]),
+        'schema': schema,
         'metrics': metrics,
         'fig_pred': fig_pred,
         'fig_res': fig_res,
@@ -474,7 +493,7 @@ def train_and_eval_regressor(*args, **kwargs):
         'df': pd.DataFrame({"Actual": y_test, "Predicted": y_pred, "Residual": residuals}),
         'y_test': y_test,
         'y_pred': y_pred,
-        'feature_cols': list(X_train.columns)
+        'feature_cols': list(schema)
     }
 
     class RegressorResult(dict):
@@ -671,171 +690,106 @@ def run_pca_decomposition(df, num_cols=None, n_components=2):
 # =============================================================================
 # 4. BATCH PREDICTION ON UNSEEN DATA
 # =============================================================================
-def predict_on_unseen_data(model, expected_feature_cols, unseen_df, target_col=None, is_classification=True, threshold=0.50):
-    df_pred_input = unseen_df.copy()
-    if target_col and target_col in df_pred_input.columns:
-        df_pred_input = df_pred_input.drop(columns=[target_col])
-
-    X_unseen_encoded = pd.get_dummies(df_pred_input, drop_first=True)
-    X_unseen_aligned = X_unseen_encoded.reindex(columns=expected_feature_cols, fill_value=0)
-
+def predict_on_unseen_data(model, schema, unseen_df, target_col=None, is_classification=True, threshold=0.50):
+    """
+    Scores new rows with the encoding learned in training.
+    Returns (scored rows, warnings). Raises InputError if a needed column is missing or has the wrong type.
+    """
+    X, warnings = validate_input(unseen_df, schema)
     scored_df = unseen_df.copy()
+    pred_col = f"Predicted_{target_col}" if target_col else "Predicted"
 
-    if is_classification:
-        if hasattr(model, "predict_proba"):
-            y_proba = model.predict_proba(X_unseen_aligned)
-            if y_proba.shape[1] == 2:
-                prob_col = f"Probability_{target_col}" if target_col else "Probability_Class1"
-                scored_df[prob_col] = y_proba[:, 1]
-                classes = getattr(model, "classes_", [0, 1])
-                pos_val = classes[1] if len(classes) == 2 else 1
-                neg_val = classes[0] if len(classes) == 2 else 0
-                pred_col = f"Predicted_{target_col}" if target_col else "Predicted_Class"
-                scored_df[pred_col] = np.where(y_proba[:, 1] >= threshold, pos_val, neg_val)
-            else:
-                preds = model.predict(X_unseen_aligned)
-                pred_col = f"Predicted_{target_col}" if target_col else "Predicted_Class"
-                scored_df[pred_col] = preds
-        else:
-            preds = model.predict(X_unseen_aligned)
-            pred_col = f"Predicted_{target_col}" if target_col else "Predicted_Class"
-            scored_df[pred_col] = preds
+    classes = getattr(model, "classes_", []) if is_classification else []
+    if len(classes) == 2 and hasattr(model, "predict_proba"):
+        proba = model.predict_proba(X)[:, 1]
+        scored_df[f"Probability_{target_col}" if target_col else "Probability"] = proba
+        scored_df[pred_col] = np.where(proba >= threshold, classes[1], classes[0])
     else:
-        preds = model.predict(X_unseen_aligned)
-        pred_col = f"Predicted_{target_col}" if target_col else "Predicted_Value"
-        scored_df[pred_col] = preds
-
-    return scored_df
+        scored_df[pred_col] = model.predict(X)
+    return scored_df, warnings
 
 
 # =============================================================================
-# 5. PYCARET AUTOMATED MACHINE LEARNING (AutoML) EXPERIMENT ENGINE
+# 5. MODEL COMPARISON (AutoML, scikit-learn)
 # =============================================================================
-def run_pycaret_automl_experiment(df, target_col, task_type="Classification", selected_features=None, session_id=42, fold=5):
-    if selected_features:
-        use_cols = [c for c in selected_features if c in df.columns]
-        if target_col in df.columns and target_col not in use_cols:
-            use_cols.append(target_col)
-        df_exp = df[use_cols].dropna()
-    else:
-        df_exp = df.dropna()
-
-    X_in = pd.get_dummies(df_exp.drop(columns=[target_col]), drop_first=True)
-    y_in = df_exp[target_col]
-    X_tr, X_te, y_tr, y_te = train_test_split(X_in, y_in, test_size=0.2, random_state=session_id)
-
-    is_class = (task_type == "Classification")
+def run_automl_experiment(df, target_col, task_type="Classification", selected_features=None,
+                          session_id=42, fold=5, group_col=None):
+    """
+    Ranks candidate models by cross-validation on the training rows. The hold-out
+    set is used once, to evaluate the winner, so its score is not flattered by selection.
+    """
+    feats = [c for c in (selected_features or df.columns) if c in df.columns and c not in (target_col, group_col)]
+    if not feats:
+        raise ValueError("Select at least one feature.")
+    df_exp = df.dropna(subset=[target_col])
+    groups = df_exp[group_col] if group_col else None
+    is_class = task_type == "Classification"
+    X_tr, X_te, y_tr, y_te = split_data(df_exp[feats], df_exp[target_col], groups, stratify=is_class, seed=session_id)
 
     if is_class:
-        models_to_test = [
-            ("Logistic Regression", LogisticRegression(max_iter=1000, random_state=session_id)),
-            ("Random Forest", RandomForestClassifier(n_estimators=100, max_depth=5, random_state=session_id)),
-            ("Decision Tree", DecisionTreeClassifier(max_depth=5, random_state=session_id)),
-            ("K-Nearest Neighbors", KNeighborsClassifier(n_neighbors=5)),
+        candidates = [
+            ("Logistic Regression", LogisticRegression(max_iter=1000, random_state=42)),
+            ("Random Forest", RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)),
+            ("Decision Tree", DecisionTreeClassifier(max_depth=5, random_state=42)),
+            ("K-Nearest Neighbors (KNN)", KNeighborsClassifier(n_neighbors=5)),
             ("Naïve Bayes", GaussianNB())
         ]
+        scoring = {"Accuracy": "accuracy", "F1": "f1_weighted", "Recall": "recall_weighted",
+                   "MCC": "matthews_corrcoef"}
+        if y_tr.nunique() == 2:
+            scoring["AUC"] = "roc_auc"
+        sort_col, smallest = "F1", int(y_tr.value_counts().min())
+        if y_tr.nunique() < 2 or (smallest < 2 and groups is None):
+            raise ValueError(f"'{target_col}' does not work as a class: it needs at least two values with several "
+                             "rows each. Pick another target, or use Regression for numbers.")
     else:
-        models_to_test = [
+        candidates = [
             ("Linear Regression (OLS)", LinearRegression()),
-            ("Ridge Regression", Ridge(random_state=session_id)),
-            ("Lasso Regression", Lasso(random_state=session_id)),
-            ("ElasticNet Regression", ElasticNet(random_state=session_id))
+            ("Ridge Regression (L2)", Ridge(random_state=42)),
+            ("Lasso Regression (L1)", Lasso(random_state=42)),
+            ("ElasticNet Regression", ElasticNet(random_state=42))
         ]
+        scoring = {"R2": "r2", "MAE": "neg_mean_absolute_error", "RMSE": "neg_root_mean_squared_error"}
+        sort_col, smallest = "R2", len(y_tr)
 
-    leaderboard_rows = []
-    best_m = None
-    best_score = -999.0
+    if groups is not None:
+        g_tr = groups.loc[X_tr.index].astype(str)
+        cv = GroupKFold(max(2, min(fold, g_tr.nunique())))
+    else:
+        g_tr = None
+        n = max(2, min(fold, smallest))
+        cv = (StratifiedKFold if is_class else KFold)(n, shuffle=True, random_state=session_id)
 
-    for name, m in models_to_test:
-        m.fit(X_tr, y_tr)
-        preds = m.predict(X_te)
+    schema = build_schema(X_tr)
+    X_cv = coerce_frame(X_tr, schema)
+    rows = []
+    for name, est in candidates:
+        res = cross_validate(Pipeline([("prep", build_preprocessor(schema)), ("model", est)]),
+                             X_cv, y_tr, groups=g_tr, cv=cv, scoring=scoring)
+        row = {"Model": name}
+        for label, scorer in scoring.items():
+            row[label] = round(float(np.mean(res[f"test_{label}"])) * (-1 if scorer.startswith("neg_") else 1), 4)
+        row[f"{sort_col} std"] = round(float(np.std(res[f"test_{sort_col}"])), 4)
+        rows.append(row)
 
-        if is_class:
-            acc_i = accuracy_score(y_te, preds)
-            prec_i = precision_score(y_te, preds, average='weighted', zero_division=0)
-            rec_i = recall_score(y_te, preds, average='weighted', zero_division=0)
-            f1_i = f1_score(y_te, preds, average='weighted', zero_division=0)
+    leaderboard = pd.DataFrame(rows).sort_values(sort_col, ascending=False).reset_index(drop=True)
+    best = leaderboard.iloc[0]["Model"]
+    scores = leaderboard.set_index("Model")[sort_col]
+    evaluate = train_and_eval_classifier if is_class else train_and_eval_regressor
+    ev = evaluate(X_tr, X_te, y_tr, y_te, model_name=best)
 
-            auc_i = 0.0
-            if hasattr(m, "predict_proba"):
-                try:
-                    pr = m.predict_proba(X_te)
-                    if pr.shape[1] == 2:
-                        auc_i = roc_auc_score(y_te == np.unique(y_tr)[1] if len(np.unique(y_tr)) == 2 else y_te, pr[:, 1])
-                except Exception:
-                    pass
-
-            leaderboard_rows.append({
-                "Model": name,
-                "Accuracy": round(acc_i, 4),
-                "AUC": round(auc_i, 4),
-                "Recall": round(rec_i, 4),
-                "Prec.": round(prec_i, 4),
-                "F1": round(f1_i, 4),
-                "Kappa": round(cohen_kappa_score(y_te, preds), 4),
-                "MCC": round(matthews_corrcoef(y_te, preds), 4)
-            })
-
-            if f1_i > best_score:
-                best_score = f1_i
-                best_m = m
-        else:
-            r2_i = r2_score(y_te, preds)
-            mae_i = mean_absolute_error(y_te, preds)
-            mse_i = mean_squared_error(y_te, preds)
-            rmse_i = np.sqrt(mse_i)
-
-            leaderboard_rows.append({
-                "Model": name,
-                "MAE": round(mae_i, 4),
-                "MSE": round(mse_i, 4),
-                "RMSE": round(rmse_i, 4),
-                "R2": round(r2_i, 4)
-            })
-
-            if r2_i > best_score:
-                best_score = r2_i
-                best_m = m
-
-    leaderboard_df = pd.DataFrame(leaderboard_rows)
-    sort_col = "F1" if is_class else "R2"
-    if sort_col in leaderboard_df.columns:
-        leaderboard_df = leaderboard_df.sort_values(by=sort_col, ascending=False).reset_index(drop=True)
-
-    fig_leaderboard = None
-    if not leaderboard_df.empty and sort_col in leaderboard_df.columns:
-        lb = leaderboard_df.set_index("Model")[sort_col]
-        fig_leaderboard = ft.ranked_barh(
-            lb,
-            title=f"{lb.idxmax()} leads on {sort_col}",
-            subtitle=f"Hold-out {sort_col} per candidate model · {len(X_te):,} test rows",
-            xlabel=sort_col, fmt="{:.3f}", top_n=None, highlight=lb.idxmax()
-        )
-
-    result = {
-        "fig_leaderboard": fig_leaderboard,
-        "engine": "Scikit-Learn AutoML Engine (Fallback)",
-        "leaderboard": leaderboard_df,
-        "best_model": best_m,
-        "feature_cols": list(X_tr.columns)
-    }
-
-    # Full diagnostics for the winner on the same split, using the shared evaluators
-    if not leaderboard_df.empty:
-        best_name = leaderboard_df.iloc[0]["Model"]
-        result["best_model_name"] = best_name
-        try:
-            if is_class:
-                eval_name = {"K-Nearest Neighbors": "K-Nearest Neighbors (KNN)"}.get(best_name, best_name)
-                ev = train_and_eval_classifier(X_tr, X_te, y_tr, y_te, model_name=eval_name,
-                                               max_depth=5, n_estimators=100, n_neighbors=5)
-                result.update({k: ev.get(k) for k in ("metrics", "fig_cm", "fig_roc", "fig_pr", "fig_feat")})
-            else:
-                ev = train_and_eval_regressor(X_tr, X_te, y_tr, y_te, model_name=best_name)
-                result.update({"metrics": ev["metrics"], "fig_pred": ev["fig_pred"],
-                               "fig_res": ev["fig_res"], "fig_feat": ev["fig_coef"]})
-            result["best_model"] = ev["model"]
-            result["best_params"] = ev["model"].get_params()
-        except Exception:
-            result["best_params"] = best_m.get_params() if best_m is not None else {}
+    result = {k: ev.get(k) for k in ("model", "schema", "profile", "prediction_profile", "metrics", "feature_cols",
+                                     "fig_cm", "fig_roc", "fig_pr", "fig_pred", "fig_res")}
+    result.update({
+        "engine": "scikit-learn",
+        "leaderboard": leaderboard,
+        "best_model": ev["model"],
+        "best_model_name": best,
+        "best_params": ev["model"]["model"].get_params(),
+        "fig_feat": ev.get("fig_feat") or ev.get("fig_coef"),
+        "fig_leaderboard": ft.ranked_barh(
+            scores, title=f"{best} leads on {sort_col}",
+            subtitle=f"Mean {sort_col} in cross-validation · {len(X_tr):,} training rows",
+            xlabel=sort_col, fmt="{:.3f}", top_n=None, highlight=best),
+    })
     return result
