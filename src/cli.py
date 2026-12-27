@@ -17,11 +17,12 @@ import matplotlib
 
 matplotlib.use("Agg")
 
+from src import forecasting as fc  # noqa: E402
 from src import monitoring as mon  # noqa: E402
 from src import service  # noqa: E402
 from src.data_pipeline import read_and_clean  # noqa: E402
 from src.model_pipeline import suggest_features  # noqa: E402
-from src.registry import Registry  # noqa: E402
+from src.registry import Registry, sha256_file  # noqa: E402
 
 ALGORITHMS = {
     "logistic": ("Logistic Regression", True), "tree": ("Decision Tree", True), "forest": ("Random Forest", True),
@@ -132,6 +133,31 @@ def monitor(reg, a):
     return _alert(level)
 
 
+def forecast(reg, a):
+    df = read_and_clean(a.file)
+    cols = fc.detect_columns(df)
+    if cols is None:
+        raise ValueError("The file does not have the expected ERP columns (Dato, Rev.bud. hiå., Regnskap hiå., Ansvar).")
+    units = a.units or cols["units"]
+    unknown = [c for c in units if c not in df.columns]
+    if unknown:
+        raise ValueError(f"Unknown columns: {', '.join(unknown)}")
+    with reg.run("forecast", input_name=Path(a.file).name, input_hash=sha256_file(a.file)) as run:
+        through = df[cols["through"]].dropna().max() if cols["through"] else None
+        monthly = fc.monthly_budget_actual(df, cols["date"], cols["budget"], cols["actual"], units, True, through)
+        res = fc.forecast_year(monthly, units, a.method)
+        reg.save_forecast(run["run_id"], res["rows"])
+        run.update(row_count=len(df), message=res["method"])
+    t = res["total"]
+    print(f"Run {run['run_id']}: actuals through {res['origin']:%Y-%m}, method: {res['method']}")
+    print(res["backtest"].to_string(index=False, float_format="%.2f"))
+    print(f"Year-end forecast {t.forecast_year:,.0f} against budget {t.budget_year:,.0f}: variance {t.variance_year:+,.0f} "
+          "(positive = overspend)")
+    print(f"Indicative 80 % interval: {t.lower:,.0f} to {t.upper:,.0f}")
+    _write(res["summary"], a.out)
+    return 0
+
+
 def verify_audit(reg, a):
     ok, message, head = reg.verify_audit(a.expect)
     print(f"{message}\nLatest hash: {head}")
@@ -162,6 +188,8 @@ def build_parser() -> argparse.ArgumentParser:
     cmd(add_actuals, "add-actuals", "Register outcomes for a scoring run", ("run_id", {}), ("file", {}),
         ("--key", req), ("--value", req))
     cmd(monitor, "monitor", "Show drift and performance", ("--model", req))
+    cmd(forecast, "forecast", "Year-end forecast from an ERP extract", ("file", {}), ("--units", {"nargs": "+"}),
+        ("--method", {"choices": list(fc.METHODS)}), ("--out", {}))
     cmd(verify_audit, "verify-audit", "Check the audit trail", ("--expect", {"help": "Hash noted earlier"}))
     return p
 
