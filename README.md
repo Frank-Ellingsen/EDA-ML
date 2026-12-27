@@ -4,10 +4,16 @@ En produksjonsklar Streamlit-applikasjon for datakvalitetskontroll (QA), eksplor
 
 ## 📁 Prosjektstruktur
 
-- `app.py`: Hovedapplikasjon i Streamlit oppbygd i to faser (**PART I: Data QA & Profiling** og **PART II: Exploratory Data Analysis**).
+- `app.py`: Hovedapplikasjon i Streamlit, seks deler fra datakvalitet til overvåking.
 - `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), datatype-parsing, deduplisering og Parquet-caching.
 - `analytics.py`: Variansanalyse, Isolation Forest-anomalisøk, Benford's Law-test og automatisk Markdown datakvalitetsrapport.
 - `viz_style.py`: FT Visual Vocabulary-stil – semantisk palett, tema, `style_axes()` og ferdige diagrambyggere (rangering, avvik, fordeling, korrelasjon, tidsserier, del-av-helhet). Se `ft_viz_guide.md`.
+- `viz_time.py`: Tidsdiagrammer for økonomistyring (årsprognose, avvik per måned, kalender, rangering m.m.).
+- `model_pipeline.py`: Koding, skalering og kontroll av nye data. Læres i treningen og lagres med modellen.
+- `registry.py`: Modellregister, kjøringslogg og revisjonsspor i SQLite (`mlops/`).
+- `monitoring.py`: Måler om nye data ligner treningsdataene (PSI), og treffsikkerhet når fasiten er kjent.
+- `service.py`, `cli.py`: Trening, prediksjon og overvåking, felles for appen og kommandolinjen.
+- `forecasting.py`: Årsprognose fra budsjett og regnskap.
 - `automated_eda.py`: Generering av YData Profiling og Sweetviz HTML-rapporter.
 - `create_test_data.py`: Skript for generering av syntetiske finansielle testdata (`financial_test_data.csv`).
 - `data/`: Mappe for rådata og cache (`data/cache/`).
@@ -23,15 +29,17 @@ En produksjonsklar Streamlit-applikasjon for datakvalitetskontroll (QA), eksplor
 ### 1. Aktiver miljøet og installer avhengigheter
 
 ```powershell
-pip install -r requirements.txt
+uv venv .venv --python 3.11
+uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
+.venv\Scripts\Activate.ps1
 ```
 
-> **Merk:** `setuptools<70` kreves for at `ydata-profiling` skal laste `pkg_resources` uten feil.
+> **Merk:** `requirements.txt` låser `setuptools` under 82, slik at `ydata-profiling` kan laste `pkg_resources` uten feil.
 
 ### 2. Generer testdata (valgfritt)
 
 ```powershell
-python create_test_data.py
+python src/create_test_data.py
 ```
 
 ### 3. Start Streamlit-appen
@@ -41,6 +49,30 @@ streamlit run app.py
 ```
 
 Appen vil åpnes i nettleseren din på `http://localhost:8501`.
+
+## 📡 Modeller i drift
+
+Tren og lagre en modell i PART III, godkjenn den i PART VI, og bruk den på nye filer i appen eller fra kommandolinjen:
+
+```powershell
+python -m src.cli train data/income_model_ready.csv --target salstat --name income
+python -m src.cli approve <modell-id> --by "Controller" --comment "Kontrollert mot testdata"
+python -m src.cli score nye_data.csv --model income --key rad_id --out resultat.csv
+python -m src.cli add-actuals <kjøring-id> fasit.csv --key rad_id --value salstat
+python -m src.cli monitor --model income
+python -m src.cli forecast data/simulated_erp_oppvekst_2026.csv
+python -m src.cli verify-audit
+```
+
+Returkoder: `0` = OK, `1` = feil, `2` = varsel om endring i data eller treffsikkerhet. Det gjør kommandoene egnet for Windows Oppgaveplanlegging.
+
+- **Samme svar hver gang:** en rad får samme resultat uansett hvilke andre rader som er i filen. Mangler en kolonne, stopper kjøringen.
+- **Logg:** hver kjøring lagres med bruker, tid, modell og kontrollsum av filen. Radenes inndata lagres ikke, bare rad-ID og resultat.
+- **Revisjonsspor:** hendelser kan ikke endres eller slettes i databasen uten at det bryter kjeden. Noter siste kontrollsum et annet sted. Da oppdages også fjernede hendelser på slutten (`verify-audit --expect <kontrollsum>`).
+- **Årsprognose:** tre enkle metoder prøves på tidligere måneder, og den med lavest feil brukes. Avvik = regnskap − budsjett, så merforbruk er positivt. Intervallet er veiledende og tar ikke hensyn til sesong.
+- **Streamlit Cloud:** disken er midlertidig, så register og logg forsvinner ved omstart. Kjør lokalt når loggen skal brukes.
+
+Kjør testene med `python -m pytest`.
 
 ## ⚙️ Hovedfunksjoner
 
@@ -69,7 +101,8 @@ Alle diagrammer bygges via `src/viz_style.py` og følger `ft_viz_guide.md`:
 | Korrelasjon | Korrelasjonsmatrise (nedre trekant), scatter/hexbin, faktisk vs. predikert | `correlation_heatmap`, `scatter_relationship`, `actual_vs_predicted` |
 | Rangering | Kategorifrekvenser, aggregeringer, feature importance, AutoML-ledertavle | `ranked_barh` |
 | Fordeling | Histogram, boks, fiolin, ECDF, gruppert boks/fiolin | `distribution_plot`, `grouped_distribution` |
-| Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX-prognose | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `forecast_plot` |
+| Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX-prognose | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast` |
+| Budsjett over tid | Årsprognose, akkumulert, avvik per måned, kalender, ukedagsmønster, endring, rangering, oversikt per enhet | `viz_time.py` |
 | Størrelse | Benford-test (observert vs. forventet), PCA forklart varians | `column_chart` |
 
 Regler: nullbaseline på søyler, maks 4 semantiske farger (teal/navy = data, grønn = positiv, rød = negativ/avvik, oransje = advarsel, grå stiplet = referanse), venstrejustert fet tittel som sier hovedpoenget + grå undertittel, kun subtilt rutenett på verdiaksen, direkte etiketter fremfor legender. En oppslagsguide finnes i sidepanelet (**📐 Chart Guide**).

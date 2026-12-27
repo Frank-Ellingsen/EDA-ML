@@ -43,6 +43,16 @@ Before writing visualization code, determine the primary analytical relationship
 - **Calendar Heatmap**: Shows daily/weekly recurring temporal patterns in a grid.
 - **ACF / PACF Autocorrelation Bar**: Plots correlation across historical lags to detect seasonal periods.
 
+**Budget and forecast charts (`src/viz_time.py`)**, red = overspend:
+
+| Question | Chart |
+|---|---|
+| Are we on track this year? | Cumulative vs budget, fan chart for the year-end forecast |
+| When and how much over budget? | Surplus/deficit band (`positive_is_good=False`), variance columns, bar-in-bar |
+| Who deviates? | Connected dot plot, bump chart, slope graph |
+| Overview of all units | Sparkline table, small multiples (common scale) |
+| Daily or weekday pattern? | Calendar heatmap, cycle plot |
+
 ### F. Magnitude & Comparison
 *Use when comparing discrete quantitative values across categories.*
 - **Column / Bar Chart**: Classic choice starting at a zero baseline for honest magnitude comparisons.
