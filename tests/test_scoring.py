@@ -89,6 +89,9 @@ def test_automl_explains_unusable_target(data):
 
 def test_identifiers_are_not_suggested():
     d = pd.read_csv("data/credit_train_clean.csv", nrows=2000)
+    # Made-up identifiers: the published file has no names or SSNs
+    d["Name"] = [f"Person {i // 8}" for i in range(len(d))]
+    d["SSN"] = [f"000-00-{i // 8:04d}" for i in range(len(d))]
     picked = suggest_features(d, "Credit_Score", 30)
     assert not {"ID", "Customer_ID", "Name", "SSN"} & set(picked) and "Annual_Income" in picked
 

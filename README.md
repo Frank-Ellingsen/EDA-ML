@@ -33,7 +33,7 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 ## 🗂️ Datakilder
 
 - `simulated_erp_oppvekst_2026.csv`: simulert ERP-uttrekk for oppvekstsektoren.
-- `credit_train_clean.csv`: bearbeidet fra Kaggle-datasettet [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). `Name` og `SSN` følger med datasettet.
+- `credit_train_clean.csv`: bearbeidet fra Kaggle-datasettet [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). Kolonnene `Name` og `SSN` er fjernet.
 
 ## 🚀 Hurtigstart
 
