@@ -30,11 +30,10 @@ from src import viz_style as ft
 from src.machine_learning import (
     train_and_eval_classifier,
     train_and_eval_regressor,
-    predict_on_unseen_data,
     run_kmeans_clustering,
     run_dbscan_clustering,
     run_pca_decomposition,
-    run_pycaret_automl_experiment
+    run_automl_experiment
 )
 from src.nlp_engine import (
     build_dtm_matrix,
@@ -52,10 +51,10 @@ from src.feature_engineering import (
 from src.time_series import (
     run_adf_test,
     get_seasonal_decomposition,
-    compute_acf_pacf,
-    fit_univariate_sarimax,
-    fit_multivariate_sarimax
+    compute_acf_pacf
 )
+from src.model_pipeline import suggest_features
+from src.ui import budget_page, monitoring_page, sarimax_page
 
 # -----------------------------------------------------------------------------
 # App Configuration
@@ -78,12 +77,10 @@ uploaded_file = st.sidebar.file_uploader("Or Upload New Dataset", type=["csv", "
 st.sidebar.divider()
 
 if st.sidebar.button("🧹 Clear Parquet Cache", key="btn_clear_cache"):
-    cache_dir = os.path.join("data", "cache")
-    if os.path.exists(cache_dir):
-        shutil.rmtree(cache_dir)
-        os.makedirs(cache_dir, exist_ok=True)
-        st.sidebar.success("✅ Cache slettet!")
-        st.rerun()
+    for cache_dir in (os.path.join("data", "cache"), os.path.join("data", "uploads", "cache")):
+        if os.path.exists(cache_dir):
+            shutil.rmtree(cache_dir)
+    st.rerun()
 
 with st.sidebar.expander("📐 Chart Guide (FT Visual Vocabulary)"):
     st.caption("Pick the chart from the relationship you want to show. "
@@ -104,9 +101,7 @@ with st.sidebar.expander("📐 Chart Guide (FT Visual Vocabulary)"):
 
 active_file_path = None
 if uploaded_file:
-    active_file_path = os.path.join("data", uploaded_file.name)
-    with open(active_file_path, "wb") as f:
-        f.write(uploaded_file.getbuffer())
+    active_file_path = monitoring_page.save_upload(uploaded_file)
 elif selected_file:
     active_file_path = os.path.join("data", selected_file)
 
@@ -138,7 +133,8 @@ if active_file_path:
             "PART II: Exploratory Data Analysis (EDA)",
             "PART III: Machine Learning Suite",
             "PART IV: Natural Language Processing (NLP)",
-            "PART V: Time Series & Forecasting"
+            "PART V: Time Series & Forecasting",
+            "PART VI: Monitoring & Audit"
         ],
         horizontal=True,
         key="main_workflow_phase"
@@ -1125,7 +1121,7 @@ if active_file_path:
             "📈 Supervised Regression",
             "🔍 Unsupervised Learning & PCA",
             "🔮 Batch Prediction on Unseen Data",
-            "🤖 PyCaret AutoML & Documentation"
+            "🤖 AutoML"
         ])
 
         # ---------------------------------------------------------------------
@@ -1144,7 +1140,9 @@ if active_file_path:
             )
 
             available_feats = [c for c in df_clean.columns if c != cls_target]
-            cls_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_feats, default=available_feats[:min(5, len(available_feats))], key="ml_cls_features")
+            cls_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_feats, default=suggest_features(df_clean, cls_target, 5), key="ml_cls_features")
+            cls_group = st.selectbox("Hold rader samlet etter (valgfritt)", [None] + available_feats, key="ml_cls_group",
+                                     help="Velg f.eks. kunde-ID når samme kunde har flere rader. Da havner kunden bare i trening eller bare i test.")
 
             st.divider()
             col_m_mode, col_m_thresh = st.columns(2)
@@ -1210,13 +1208,14 @@ if active_file_path:
                 else:
                     with st.spinner("Trener klassifiseringsmodell..."):
                         try:
-                            df_ml_input = df_clean[cls_features + [cls_target]].dropna()
-                            X_in = pd.get_dummies(df_ml_input[cls_features], drop_first=True)
-                            y_in = df_ml_input[cls_target]
+                            df_ml_input = df_clean.dropna(subset=[cls_target])
+                            feats_in = [c for c in cls_features if c != cls_group]
+                            X_in, y_in = df_ml_input[feats_in], df_ml_input[cls_target]
 
                             res = train_and_eval_classifier(
                                 X_in, y_in,
                                 model_name=cls_algo,
+                                groups=df_ml_input[cls_group] if cls_group else None,
                                 grid_search=use_grid_search,
                                 cv_folds=cv_folds_val,
                                 threshold=threshold_val,
@@ -1231,17 +1230,10 @@ if active_file_path:
 
                             st.success(f"✅ {cls_algo} ble trent med suksess!")
 
-                            # Store active model in session state for unseen data scoring
-                            st.session_state['active_trained_model'] = {
-                                'model': res['model'],
-                                'model_name': cls_algo,
-                                'target_col': cls_target,
-                                'feature_cols': res['feature_cols'],
-                                'is_classification': True,
-                                'best_params': res.get('best_params'),
-                                'best_cv_score': res.get('best_cv_score'),
-                                'threshold': threshold_val,
-                                'metrics': res['metrics']
+                            st.session_state['trained_cls'] = {
+                                'result': {k: res[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'best_params')},
+                                'algorithm': cls_algo, 'target': cls_target, 'is_classification': True,
+                                'threshold': threshold_val, 'data_path': active_file_path, 'rows': len(df_ml_input)
                             }
 
                             if use_grid_search and res.get('best_params'):
@@ -1337,8 +1329,9 @@ if active_file_path:
                                 st.warning(f"Kunne ikke generere audit-PDF: {pdf_err}")
 
                         except Exception as e:
+                            st.session_state.pop('trained_cls', None)
                             st.error(f"Feil under modelltrening: {e}")
-
+            monitoring_page.save_model("cls")
 
 
         # -------------------------------------------------------------------- Anders
@@ -1356,8 +1349,8 @@ if active_file_path:
                 key="ml_reg_algo"
             )
 
-            available_r_feats = [c for c in num_cols if c != reg_target]
-            reg_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_r_feats, default=available_r_feats[:min(5, len(available_r_feats))], key="ml_reg_features")
+            available_r_feats = [c for c in df_clean.columns if c != reg_target]
+            reg_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_r_feats, default=suggest_features(df_clean, reg_target, 5) if reg_target else [], key="ml_reg_features")
 
             col_rhp1, col_rhp2 = st.columns(2)
             alpha_val = 1.0
@@ -1373,7 +1366,7 @@ if active_file_path:
                 else:
                     with st.spinner("Trener regresjonsmodell..."):
                         try:
-                            df_reg_input = df_clean[reg_features + [reg_target]].dropna()
+                            df_reg_input = df_clean.dropna(subset=[reg_target])
                             X_rin = df_reg_input[reg_features]
                             y_rin = df_reg_input[reg_target]
 
@@ -1386,15 +1379,11 @@ if active_file_path:
 
                             st.success(f"✅ {reg_algo} ble trent med suksess!")
 
-                            # Store active model in session state
-                            st.session_state['active_trained_model'] = {
-                                'model': res_r['model'],
-                                'model_name': reg_algo,
-                                'target_col': reg_target,
-                                'feature_cols': res_r['feature_cols'],
-                                'is_classification': False,
-                                'best_params': {'alpha': alpha_val, 'l1_ratio': l1_ratio_val},
-                                'metrics': res_r['metrics']
+                            st.session_state['trained_reg'] = {
+                                'result': {**{k: res_r[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics')},
+                                           'best_params': {'alpha': alpha_val, 'l1_ratio': l1_ratio_val}},
+                                'algorithm': reg_algo, 'target': reg_target, 'is_classification': False,
+                                'data_path': active_file_path, 'rows': len(df_reg_input)
                             }
 
                             # Metrics
@@ -1426,7 +1415,9 @@ if active_file_path:
                                 st.warning(f"Kunne ikke generere audit-PDF: {pdf_err}")
 
                         except Exception as e:
+                            st.session_state.pop('trained_reg', None)
                             st.error(f"Feil under regresjonstrening: {e}")
+            monitoring_page.save_model("reg")
 
         # --------------------------------------------------------------------
         # 3. Unsupervised Learning & PCA
@@ -1507,98 +1498,18 @@ if active_file_path:
         # 4. Batch Prediction on Unseen Data
         # ---------------------------------------------------------------------
         with tab_ml_pred:
-            st.subheader("4. Batch Prediction & Scoring on Unseen Data")
-            st.markdown("""
-            **Generer prediksjoner på helt nye usette data:**
-            1. Last inn en ny fil (CSV, Excel, Parquet) med samme struktur som treningsdataene.
-            2. Appen kjører automatisk datarensing, parsing og One-Hot Encoding på feltene.
-            3. Den aktive trained modellen (fra Classification eller Regression) anvendes.
-            4. Resultatene (predikert klasse, sannsynlighet, eller predikert verdi) legges til som nye kolonner for nedlasting.
-            """)
-
-            if 'active_trained_model' not in st.session_state:
-                st.info("ℹ️ Ingen aktiv modell er opprettet ennå. Vennligst tren en klassifiserings- eller regresjonsmodell under fanene 🎯 Classification eller 📈 Regression først.")
-            else:
-                info = st.session_state['active_trained_model']
-                st.success(f"✅ **Aktiv Trenet Modell:** `{info['model_name']}` | Målvariabel: `{info['target_col']}` | Forventede Features: `{len(info['feature_cols'])}`")
-                
-                if info.get('best_params'):
-                    st.info(f"🎯 **Aktiv Modell Hyperparametre:** `{info['best_params']}`")
-
-                unseen_file = st.file_uploader("📂 Last inn nytt usett datasett (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_unseen_file")
-
-                if unseen_file:
-                    u_path = os.path.join("data", f"unseen_{unseen_file.name}")
-                    with open(u_path, "wb") as f:
-                        f.write(unseen_file.getbuffer())
-
-                    unseen_clean_df, _, _ = run_cleaning_pipeline(u_path)
-
-                    with st.spinner("Kjører prediksjon på usett datasett..."):
-                        try:
-                            scored_df = predict_on_unseen_data(
-                                model=info['model'],
-                                expected_feature_cols=info['feature_cols'],
-                                unseen_df=unseen_clean_df,
-                                target_col=info['target_col'],
-                                is_classification=info['is_classification'],
-                                threshold=info.get('threshold', 0.50)
-                            )
-
-                            st.success(f"🎉 Scoring fullført! Predikert {len(scored_df)} rader.")
-
-                            p_col = f"Predicted_{info['target_col']}"
-                            if p_col in scored_df.columns:
-                                st.write("#### 📊 Oppsummering av Prediksjoner")
-                                if info['is_classification']:
-                                    st.dataframe(scored_df[p_col].value_counts().reset_index(), use_container_width=True)
-                                else:
-                                    st.write(scored_df[p_col].describe().to_frame().T)
-
-                            st.write("#### 📋 Forhåndsvisning av Scoret Datasett")
-                            st.dataframe(scored_df.head(20), use_container_width=True)
-
-                            st.write("#### 📥 Last Ned Scoret Datasett")
-                            dl_col1, dl_col2 = st.columns(2)
-
-                            csv_bytes = scored_df.to_csv(index=False).encode("utf-8-sig")
-                            dl_col1.download_button(
-                                "📥 Last ned som CSV (.csv)",
-                                csv_bytes,
-                                f"scored_{unseen_file.name}.csv",
-                                "text/csv",
-                                use_container_width=True,
-                                key="dl_scored_csv"
-                            )
-
-                            b_pq = io.BytesIO()
-                            scored_df.to_parquet(b_pq, index=False)
-                            b_pq.seek(0)
-                            dl_col2.download_button(
-                                "📥 Last ned som Parquet (.parquet)",
-                                b_pq,
-                                f"scored_{unseen_file.name}.parquet",
-                                "application/octet-stream",
-                                use_container_width=True,
-                                key="dl_scored_parquet"
-                            )
-
-                        except Exception as e:
-                            st.error(f"Feil under prediksjon: {e}")
+            monitoring_page.scoring_tab()
 
         # ---------------------------------------------------------------------
         # 5. PyCaret Automated Machine Learning (AutoML) & Interactive Documentation
         # ---------------------------------------------------------------------
         with tab_ml_pycaret:
-            st.subheader("5. PyCaret Automated Machine Learning (AutoML) & Interactive Documentation")
-            st.markdown("""
-            **PyCaret** is an open-source, low-code machine learning library in Python that automates machine learning workflows.
-            It provides automated experiment setup (`setup`), multi-model evaluation (`compare_models`), hyperparameter optimization (`tune_model`), 
-            automated visual diagnostics (`plot_model`), batch scoring (`predict_model`), and model persistence (`save_model`).
-            """)
+            st.subheader("5. Automated Model Comparison (AutoML)")
+            st.markdown("Compares standard scikit-learn models with cross-validation on the training rows. "
+                        "The winner is then tested once on a hold-out set. The second tab is a PyCaret reference; PyCaret itself is not used here.")
 
             py_sub_tab1, py_sub_tab2 = st.tabs([
-                "🚀 PyCaret AutoML Experiment Engine",
+                "🚀 AutoML Experiment",
                 "📚 PyCaret Documentation & Cheat Sheet"
             ])
 
@@ -1612,7 +1523,7 @@ if active_file_path:
                 py_target = col_py2.selectbox("Select Target Variable (y)", target_options, index=0 if target_options else None, key="select_pycaret_target")
 
                 available_py_feats = [c for c in df_clean.columns if c != py_target]
-                py_features = st.multiselect("Select Feature Columns (X) [Leave default for ALL features]", available_py_feats, default=available_py_feats[:min(10, len(available_py_feats))], key="mselect_pycaret_feats")
+                py_features = st.multiselect("Select Feature Columns (X) [empty = all]", available_py_feats, default=suggest_features(df_clean, py_target, 10) if py_target else [], key="mselect_pycaret_feats")
 
                 col_pys1, col_pys2 = st.columns(2)
                 py_folds = col_pys1.slider("Cross-Validation Folds (k-fold)", min_value=3, max_value=10, value=5, key="slider_pycaret_fold")
@@ -1624,7 +1535,7 @@ if active_file_path:
                     else:
                         with st.spinner("Running AutoML Experiment & Comparing Models..."):
                             try:
-                                res_auto = run_pycaret_automl_experiment(
+                                res_auto = run_automl_experiment(
                                     df=df_clean,
                                     target_col=py_target,
                                     task_type=py_task_type,
@@ -1633,13 +1544,7 @@ if active_file_path:
                                     fold=int(py_folds)
                                 )
 
-                                engine_type = res_auto['engine']
-                                if engine_type == "PyCaret":
-                                    st.success("✅ **PyCaret AutoML Experiment Completed Successfully!**")
-                                else:
-                                    st.success("✅ **AutoML Leaderboard Generated Successfully!** *(Using Scikit-Learn AutoML Engine)*")
-                                    st.caption("💡 *Note: To use native PyCaret features directly in your local terminal, install PyCaret via `pip install pycaret`.*")
-
+                                st.success("✅ Model comparison completed.")
                                 st.write("#### 🏆 AutoML Model Comparison Leaderboard")
                                 st.dataframe(res_auto['leaderboard'], use_container_width=True)
                                 if res_auto.get('fig_leaderboard') is not None:
@@ -1651,17 +1556,11 @@ if active_file_path:
                                     
                                     st.divider()
                                     st.write(f"### 🎉 Winning Model: **{m_name}**")
-                                    st.info(f"✅ `{m_name}` has been saved as your active session model! You can now navigate to the **🔮 Batch Prediction on Unseen Data** tab to score new datasets.")
-
-                                    # Save active model into session state
-                                    st.session_state['active_trained_model'] = {
-                                        'model': best_m,
-                                        'model_name': f"AutoML Winner: {m_name}",
-                                        'target_col': py_target,
-                                        'feature_cols': res_auto.get('feature_cols', py_features),
-                                        'is_classification': (py_task_type == "Classification"),
-                                        'best_params': res_auto.get('best_params'),
-                                        'metrics': res_auto.get('metrics')
+                                    st.session_state['trained_auto'] = {
+                                        'result': {k: res_auto[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'best_params')},
+                                        'algorithm': m_name, 'target': py_target,
+                                        'is_classification': py_task_type == "Classification",
+                                        'data_path': active_file_path, 'rows': int(df_clean[py_target].notna().sum())
                                     }
 
                                     # 1. Display Winning Model Parameters / Hyperparameters
@@ -1751,7 +1650,9 @@ if active_file_path:
                                             st.pyplot(res_auto['fig_feat'])
 
                             except Exception as e:
+                                st.session_state.pop('trained_auto', None)
                                 st.error(f"Error during AutoML experiment: {e}")
+                monitoring_page.save_model("auto")
 
             with py_sub_tab2:
                 st.write("### 📚 PyCaret Documentation, Workflow & Cheat Sheet")
@@ -1936,11 +1837,15 @@ if active_file_path:
     # (Based on Financial Variance & Time Series Analytics)
     # =========================================================================
     elif main_section == "PART V: Time Series & Forecasting":
-        tab_ts_prof, tab_ts_uni, tab_ts_multi = st.tabs([
+        tab_ts_bud, tab_ts_prof, tab_ts_uni, tab_ts_multi = st.tabs([
+            "💰 Budsjett og årsprognose",
             "1️⃣ Time Series Profiling & Decomposition",
             "2️⃣ Univariate Forecasting (Uten Eksoogene Faktorer)",
             "3️⃣ Multivariate Forecasting (Med Eksoogene Faktorer)"
         ])
+
+        with tab_ts_bud:
+            budget_page.render(df_clean, active_file_path)
 
         # ---------------------------------------------------------------------
         # 1. Time Series Profiling & Decomposition
@@ -2088,172 +1993,16 @@ if active_file_path:
         # 2. Univariate Forecasting (Uten Eksoogene Faktorer)
         # ---------------------------------------------------------------------
         with tab_ts_uni:
-            st.subheader("2. Univariate Forecasting (ARIMA / SARIMA)")
-            st.markdown("Prediker fremtidige verdier for en enkelt tidsserie basert kun på sine egne historiske mønstre, trender og sesongvariasjoner.")
+            sarimax_page.render(df_clean, num_cols, with_exog=False)
 
-            col_u1, col_u2 = st.columns(2)
-            ts_u_target = col_u1.selectbox("Velg Tidsserie Target (y)", num_cols, key="ts_u_target_select")
-            forecast_horizon = col_u2.slider("Prognosehorisont (Antall fremtidige steg)", min_value=1, max_value=60, value=12, key="ts_u_horizon")
-
-            st.write("#### ⚙️ Modellparametre (SARIMA)")
-            col_p1, col_p2, col_p3 = st.columns(3)
-            p_val = col_p1.number_input("AR Order (p)", min_value=0, max_value=5, value=1, key="ts_u_p")
-            d_val = col_p2.number_input("Differencing (d)", min_value=0, max_value=2, value=1, key="ts_u_d")
-            q_val = col_p3.number_input("MA Order (q)", min_value=0, max_value=5, value=1, key="ts_u_q")
-
-            col_sp1, col_sp2, col_sp3, col_sp4 = st.columns(4)
-            P_val = col_sp1.number_input("Seasonal AR (P)", min_value=0, max_value=3, value=0, key="ts_u_P")
-            D_val = col_sp2.number_input("Seasonal Diff (D)", min_value=0, max_value=2, value=0, key="ts_u_D")
-            Q_val = col_sp3.number_input("Seasonal MA (Q)", min_value=0, max_value=3, value=0, key="ts_u_Q")
-            s_val = col_sp4.number_input("Sesongperiode (s)", min_value=0, max_value=52, value=0, key="ts_u_s")
-
-            if st.button("🚀 Trene Univariat SARIMA & Generer Prognose", key="btn_run_u_sarima"):
-                with st.spinner("Trener SARIMA-modell og beregner konfidensintervall..."):
-                    try:
-                        series_u = df_clean[ts_u_target].dropna()
-                        fitted_u, forecast_df_u, in_pred_u, metrics_u = fit_univariate_sarimax(
-                            series_u,
-                            p=p_val, d=d_val, q=q_val,
-                            P=P_val, D=D_val, Q=Q_val, s=s_val,
-                            forecast_steps=forecast_horizon
-                        )
-
-                        st.success("✅ Modellen ble trent!")
-
-                        # Metrics
-                        col_m1, col_m2, col_m3, col_m4 = st.columns(4)
-                        col_m1.metric("MAE (In-Sample)", f"{metrics_u['MAE']:.4f}")
-                        col_m2.metric("RMSE (In-Sample)", f"{metrics_u['RMSE']:.4f}")
-                        col_m3.metric("AIC", f"{metrics_u['AIC']:.2f}")
-                        col_m4.metric("BIC", f"{metrics_u['BIC']:.2f}")
-
-                        # Forecast Plot
-                        st.write("#### 📊 Prognosediagram (Inkl. 95% Konfidensintervall)")
-                        fc_last = float(forecast_df_u['forecast'].values[-1])
-                        fig_f_u = ft.forecast_plot(
-                            series_u.values, in_pred_u.values, forecast_df_u['forecast'].values,
-                            forecast_df_u['lower_ci'].values, forecast_df_u['upper_ci'].values,
-                            title=f"{ts_u_target} forecast to reach {fc_last:,.2f} in {forecast_horizon} steps",
-                            subtitle=f"SARIMA({p_val},{d_val},{q_val}) · shaded band = 95% confidence interval",
-                            ylabel=ts_u_target
-                        )
-                        st.pyplot(fig_f_u)
-
-                        # Forecast Table & Download
-                        st.write("#### 📋 Prognoseresultater (Tabell)")
-                        st.dataframe(forecast_df_u, use_container_width=True)
-
-                        b_fc = io.BytesIO()
-                        forecast_df_u.to_csv(b_fc, index=True)
-                        b_fc.seek(0)
-                        st.download_button(
-                            label="📥 Last ned Prognose som CSV (.csv)",
-                            data=b_fc,
-                            file_name=f"{ts_u_target}_univariate_forecast.csv",
-                            mime="text/csv",
-                            key="dl_u_forecast_csv"
-                        )
-
-                    except Exception as e:
-                        st.error(f"Feil under SARIMA-trening: {e}")
-
-        # ---------------------------------------------------------------------
-        # 3. Multivariate Forecasting (Med Eksoogene Faktorer)
-        # ---------------------------------------------------------------------
         with tab_ts_multi:
-            st.subheader("3. Multivariate Forecasting (ARIMAX / SARIMAX med Eksoogene Faktorer)")
-            st.markdown("Modeller og prediker målvariabelen ($y$) ved å inkludere **eksterne/eksoogene variabler ($X$)** som markedsføring, budsjett, renter eller økonomiske indikatorer.")
+            sarimax_page.render(df_clean, num_cols, with_exog=True)
 
-            col_m1, col_m2 = st.columns(2)
-            ts_m_target = col_m1.selectbox("Velg Target (y)", num_cols, index=0 if num_cols else None, key="ts_m_target_select")
-            avail_exog = [c for c in num_cols if c != ts_m_target]
-            selected_exog = col_m2.multiselect("Velg Eksoogene Faktorer (X_exog)", avail_exog, default=avail_exog[:min(3, len(avail_exog))], key="ts_m_exog_select")
-
-            if not selected_exog:
-                st.warning("Velg minst 1 eksoogen faktor for å kjøre multivariat analyse.")
-            else:
-                col_sc1, col_sc2 = st.columns(2)
-                forecast_horizon_m = col_sc1.slider("Prognosehorisont (Fremtidige steg)", min_value=1, max_value=60, value=12, key="ts_m_horizon")
-                exog_scenario = col_sc2.radio(
-                    "Fremtidig Eksoogen Scenario (Future X)",
-                    ["Ekstrapoler Siste Kjente Verdi", "Vekstfaktor (+2% per steg)", "Historisk Gjennomsnitt"],
-                    key="ts_m_exog_scenario"
-                )
-
-                st.write("#### ⚙️ SARIMAX Modellparametre")
-                col_pm1, col_pm2, col_pm3 = st.columns(3)
-                p_m = col_pm1.number_input("AR (p)", min_value=0, max_value=5, value=1, key="ts_m_p")
-                d_m = col_pm2.number_input("Diff (d)", min_value=0, max_value=2, value=1, key="ts_m_d")
-                q_m = col_pm3.number_input("MA (q)", min_value=0, max_value=5, value=1, key="ts_m_q")
-
-                if st.button("🚀 Trene Multivariat SARIMAX & Generer Prognose", key="btn_run_m_sarimax"):
-                    with st.spinner("Trener SARIMAX med eksoogene variabler og bygger scenario..."):
-                        try:
-                            series_m = df_clean[ts_m_target].dropna()
-                            df_exog = df_clean[selected_exog].loc[series_m.index].dropna()
-                            series_m = series_m.loc[df_exog.index]
-
-                            # Generate future exogenous values based on scenario
-                            future_exog_rows = []
-                            last_row = df_exog.iloc[-1].values
-
-                            for step in range(1, forecast_horizon_m + 1):
-                                if exog_scenario == "Ekstrapoler Siste Kjente Verdi":
-                                    future_exog_rows.append(last_row)
-                                elif exog_scenario == "Vekstfaktor (+2% per steg)":
-                                    future_exog_rows.append(last_row * ((1.02) ** step))
-                                else:  # Historisk Gjennomsnitt
-                                    future_exog_rows.append(df_exog.mean().values)
-
-                            future_exog_df = pd.DataFrame(future_exog_rows, columns=selected_exog)
-
-                            fitted_m, forecast_df_m, in_pred_m, metrics_m, exog_summary = fit_multivariate_sarimax(
-                                series_m, df_exog, future_exog=future_exog_df,
-                                p=p_m, d=d_m, q=q_m,
-                                forecast_steps=forecast_horizon_m
-                            )
-
-                            st.success("✅ Multivariat SARIMAX-modell fullført!")
-
-                            # Metrics
-                            col_mm1, col_mm2, col_mm3, col_mm4 = st.columns(4)
-                            col_mm1.metric("MAE (In-Sample)", f"{metrics_m['MAE']:.4f}")
-                            col_mm2.metric("RMSE (In-Sample)", f"{metrics_m['RMSE']:.4f}")
-                            col_mm3.metric("AIC", f"{metrics_m['AIC']:.2f}")
-                            col_mm4.metric("BIC", f"{metrics_m['BIC']:.2f}")
-
-                            # Exogenous Impact Table
-                            st.write("#### 🎯 Effekt og Signifikans for Eksoogene Variabler")
-                            st.dataframe(exog_summary, use_container_width=True)
-
-                            # Forecast Plot
-                            st.write("#### 📊 Multivariat Prognosediagram")
-                            fc_last_m = float(forecast_df_m['forecast'].values[-1])
-                            fig_f_m = ft.forecast_plot(
-                                series_m.values, in_pred_m.values, forecast_df_m['forecast'].values,
-                                forecast_df_m['lower_ci'].values, forecast_df_m['upper_ci'].values,
-                                title=f"Forecast reaches {fc_last_m:,.2f} in {forecast_horizon_m} steps",
-                                subtitle=f"SARIMAX({p_m},{d_m},{q_m}) with exogenous drivers · shaded band = 95% confidence interval"
-                            )
-                            st.pyplot(fig_f_m)
-
-                            # Download
-                            st.write("#### 📋 Prognoseresultater (Tabell)")
-                            st.dataframe(forecast_df_m, use_container_width=True)
-
-                            b_fcm = io.BytesIO()
-                            forecast_df_m.to_csv(b_fcm, index=True)
-                            b_fcm.seek(0)
-                            st.download_button(
-                                label="📥 Last ned Multivariat Prognose som CSV (.csv)",
-                                data=b_fcm,
-                                file_name=f"{ts_m_target}_multivariate_forecast.csv",
-                                mime="text/csv",
-                                key="dl_m_forecast_csv"
-                            )
-
-                        except Exception as e:
-                            st.error(f"Feil under multivariat SARIMAX-trening: {e}")
+    # =========================================================================
+    # PART VI: MONITORING & AUDIT
+    # =========================================================================
+    elif main_section == "PART VI: Monitoring & Audit":
+        monitoring_page.render()
 
 else:
     st.info("Please select or upload a dataset in the sidebar to begin analysis.")

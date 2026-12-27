@@ -206,6 +206,16 @@ def _figure_title(fig, title: str, subtitle: str | None = None):
     return 1 - used / h
 
 
+def _finish_titled(fig, title: str, subtitle: str | None = None, left: float = 0, right: float = 1, **pads):
+    """Figure title plus layout. The title is left out while spacing is computed,
+    since its room is already reserved, but it counts when the figure is saved."""
+    top = _figure_title(fig, title, subtitle)
+    fig._suptitle.set_in_layout(False)
+    fig.tight_layout(rect=(left, 0, right, top), **pads)
+    fig._suptitle.set_in_layout(True)
+    return fig
+
+
 def _finish(fig):
     fig.tight_layout()
     return fig
@@ -299,20 +309,21 @@ def severity_barh_pair(left: pd.Series, right: pd.Series, left_title: str, right
         ensure_zero_baseline(ax, "x", pad=0.2)
         style_axes(ax, t, None, xlabel="", ylabel="", grid_axis="x")
         ax.title.set_fontsize(11)
-    top = _figure_title(fig, suptitle, subtitle)
-    fig.tight_layout(rect=(0, 0, 1, top))
-    return fig
+    return _finish_titled(fig, suptitle, subtitle)
 
 
 def surplus_deficit_lines(x, a: pd.Series, b: pd.Series, label_a: str, label_b: str,
-                          title: str, subtitle: str | None = None, ylabel: str = ""):
-    """Two-point band: shade green where a ≥ b, red where a < b."""
+                          title: str, subtitle: str | None = None, ylabel: str = "",
+                          positive_is_good: bool = True):
+    """Two-point band: green where a ≥ b, red where a < b.
+    Use positive_is_good=False for actual vs budget, where a > b is overspend."""
+    above, below = (POSITIVE, NEGATIVE) if positive_is_good else (NEGATIVE, POSITIVE)
     fig, ax = plt.subplots(figsize=(10, 4))
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     ax.plot(x, a, color=NAVY, lw=2, label=label_a)
     ax.plot(x, b, color=REFERENCE, lw=1.6, linestyle="--", label=label_b)
-    ax.fill_between(x, a, b, where=a >= b, color=POSITIVE, alpha=0.25, interpolate=True)
-    ax.fill_between(x, a, b, where=a < b, color=NEGATIVE, alpha=0.25, interpolate=True)
+    ax.fill_between(x, a, b, where=a >= b, color=above, alpha=0.25, interpolate=True)
+    ax.fill_between(x, a, b, where=a < b, color=below, alpha=0.25, interpolate=True)
     style_axes(ax, title, subtitle, ylabel=ylabel, xlabel="", grid_axis="y")
     direct_label_lines(ax)
     return _finish(fig)
@@ -592,9 +603,7 @@ def decomposition_plot(decomp, title: str, subtitle: str | None = None):
         ax.annotate(name, xy=(0, 1), xycoords="axes fraction", xytext=(2, -2),
                     textcoords="offset points", fontsize=10, fontweight="bold",
                     color=col if name != "Residual" else INK, va="top")
-    top = _figure_title(fig, title, subtitle)
-    fig.tight_layout(rect=(0, 0, 1, top))
-    return fig
+    return _finish_titled(fig, title, subtitle)
 
 
 # ---- F. Magnitude & comparison ---------------------------------------------
@@ -749,7 +758,7 @@ CHART_CATALOG = {
     "Deviation": {
         "when": "Emphasise positive/negative variation from a baseline, benchmark or zero.",
         "charts": ["Diverging bar", "Spine chart", "Surplus/deficit band"],
-        "builders": ["diverging_barh", "surplus_deficit_lines"],
+        "builders": ["diverging_barh", "surplus_deficit_lines", "viz_time.connected_dots"],
         "in_app": "Variance analysis (budget vs actual), skewness/kurtosis, regression coefficients",
     },
     "Correlation": {
@@ -772,9 +781,13 @@ CHART_CATALOG = {
     },
     "Change over time": {
         "when": "Show trends, cycles and temporal progression.",
-        "charts": ["Line", "Area", "Candlestick", "Calendar heatmap", "ACF/PACF bars"],
-        "builders": ["time_series_line", "autocorrelation_bars"],
-        "in_app": "Time series profile, decomposition, ACF/PACF, SARIMAX forecasts",
+        "charts": ["Line", "Cumulative line", "Fan chart", "Bar-in-bar", "Cycle plot", "Calendar heatmap",
+                   "Slope", "Bump", "Sparklines", "Small multiples", "ACF/PACF bars"],
+        "builders": ["time_series_line", "autocorrelation_bars", "viz_time.cumulative_vs_budget",
+                     "viz_time.forecast_fan", "viz_time.bar_in_bar", "viz_time.variance_columns",
+                     "viz_time.cycle_plot", "viz_time.calendar_heatmap", "viz_time.slope_graph",
+                     "viz_time.bump_chart", "viz_time.sparkline_table", "viz_time.small_multiples"],
+        "in_app": "Time series profile, SARIMAX forecasts, budget & year-end forecast, drift over time",
     },
     "Magnitude": {
         "when": "Compare discrete quantities across categories.",
