@@ -22,6 +22,7 @@ from sklearn.metrics import (
 
 from src import viz_style as ft
 from src.model_pipeline import build_preprocessor, build_schema, coerce_frame, split_data, validate_input
+from src.monitoring import build_profile, prediction_profile
 
 
 # =============================================================================
@@ -368,6 +369,8 @@ def train_and_eval_classifier(*args, **kwargs):
     res_dict = {
         'model': Pipeline([("prep", prep), ("model", model)]),
         'schema': schema,
+        'profile': build_profile(X_raw_train, schema),
+        'prediction_profile': prediction_profile(y_proba[:, 1] if is_binary and y_proba is not None else y_pred),
         'metrics': metrics,
         'fig_cm': fig_cm,
         'fig_feat': fig_feat,
@@ -486,6 +489,8 @@ def train_and_eval_regressor(*args, **kwargs):
     res_dict = {
         'model': Pipeline([("prep", prep), ("model", model)]),
         'schema': schema,
+        'profile': build_profile(X_raw_train, schema),
+        'prediction_profile': prediction_profile(y_pred),
         'metrics': metrics,
         'fig_pred': fig_pred,
         'fig_res': fig_res,
