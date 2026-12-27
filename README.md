@@ -2,9 +2,20 @@
 
 En produksjonsklar Streamlit-applikasjon for datakvalitetskontroll (QA), eksplorativ dataanalyse (EDA), variansanalyse, anomalisøk og ML-matriseforberedelse.
 
+**[▶ Prøv dataprofilen i nettleseren](https://frank-ellingsen.github.io/EDA-ML/)** · [Portefølje](https://frank-ellingsen.github.io/datafrank.github.io/)
+
+[![Dataprofilen med syntetiske eksempeldata: nøkkeltall og kvalitet per kolonne](docs/dataprofil.png)](https://frank-ellingsen.github.io/EDA-ML/)
+
+Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettleseren og sendes ikke noe sted. Maskinlæring, prognoser og overvåking krever Streamlit-appen, som kjøres lokalt.
+
+![Årsprognose mot budsjett fra Streamlit-appen, simulerte tall](docs/arsprognose.png)
+
+*Årsprognose fra Streamlit-appen, laget med simulerte ERP-tall.*
+
 ## 📁 Prosjektstruktur
 
 - `app.py`: Hovedapplikasjon i Streamlit, seks deler fra datakvalitet til overvåking.
+- `app/index.html`: Dataprofil som kjører i nettleseren. Publiseres til GitHub Pages ved push.
 - `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), datatype-parsing, deduplisering og Parquet-caching.
 - `analytics.py`: Variansanalyse, Isolation Forest-anomalisøk, Benford's Law-test og automatisk Markdown datakvalitetsrapport.
 - `viz_style.py`: FT Visual Vocabulary-stil – semantisk palett, tema, `style_axes()` og ferdige diagrambyggere (rangering, avvik, fordeling, korrelasjon, tidsserier, del-av-helhet). Se `ft_viz_guide.md`.
