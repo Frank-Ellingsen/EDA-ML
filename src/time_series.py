@@ -6,8 +6,6 @@ from src import viz_style as ft
 from statsmodels.tsa.stattools import adfuller, acf, pacf
 from statsmodels.tsa.seasonal import seasonal_decompose
 from statsmodels.tsa.statespace.sarimax import SARIMAX
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 
 def run_adf_test(series: pd.Series) -> dict:
@@ -63,103 +61,79 @@ def compute_acf_pacf(series: pd.Series, nlags: int = 20):
     return fig, acf_vals, pacf_vals
 
 
-def fit_univariate_sarimax(series: pd.Series, p: int = 1, d: int = 1, q: int = 1, 
-                          P: int = 0, D: int = 0, Q: int = 0, s: int = 0, forecast_steps: int = 10):
-    """Fits SARIMAX model without exogenous factors and predicts future steps."""
-    clean_s = series.dropna()
-    
-    model = SARIMAX(
-        clean_s,
-        order=(p, d, q),
-        seasonal_order=(P, D, Q, s),
-        enforce_stationarity=False,
-        enforce_invertibility=False
-    )
-    fitted = model.fit(disp=False)
-    
-    in_sample_pred = fitted.fittedvalues
-    mae = mean_absolute_error(clean_s, in_sample_pred)
-    rmse = np.sqrt(mean_squared_error(clean_s, in_sample_pred))
-    
-    # Forecast
-    forecast_obj = fitted.get_forecast(steps=forecast_steps)
-    forecast_mean = forecast_obj.predicted_mean
-    ci_df = forecast_obj.conf_int(alpha=0.05)
-    
-    forecast_df = pd.DataFrame({
-        "forecast": forecast_mean,
-        "lower_ci": ci_df.iloc[:, 0],
-        "upper_ci": ci_df.iloc[:, 1]
-    })
-    
-    metrics = {
-        "MAE": float(mae),
-        "RMSE": float(rmse),
-        "AIC": float(fitted.aic),
-        "BIC": float(fitted.bic)
-    }
-    
-    return fitted, forecast_df, in_sample_pred, metrics
+FREQUENCIES = {"Daglig (D)": "D", "Ukentlig (W)": "W", "Månedlig (MS)": "MS", "Kvartalsvis (QS)": "QS", "Årlig (YS)": "YS"}
 
 
-def fit_multivariate_sarimax(series: pd.Series, exog: pd.DataFrame, future_exog: pd.DataFrame = None,
-                            p: int = 1, d: int = 1, q: int = 1,
-                            P: int = 0, D: int = 0, Q: int = 0, s: int = 0, forecast_steps: int = 10):
-    """Fits SARIMAX model WITH exogenous factors and predicts future steps."""
-    clean_s = series.dropna()
-    clean_exog = exog.loc[clean_s.index].dropna()
-    clean_s = clean_s.loc[clean_exog.index]
-    
-    model = SARIMAX(
-        clean_s,
-        exog=clean_exog,
-        order=(p, d, q),
-        seasonal_order=(P, D, Q, s),
-        enforce_stationarity=False,
-        enforce_invertibility=False
-    )
-    fitted = model.fit(disp=False)
-    
-    in_sample_pred = fitted.fittedvalues
-    mae = mean_absolute_error(clean_s, in_sample_pred)
-    rmse = np.sqrt(mean_squared_error(clean_s, in_sample_pred))
-    
-    # Generate future exog if not provided (use mean/last value extension)
-    if future_exog is None or len(future_exog) < forecast_steps:
-        last_rows = clean_exog.iloc[-1:].values
-        future_exog_data = np.tile(last_rows, (forecast_steps, 1))
-        future_exog = pd.DataFrame(future_exog_data, columns=clean_exog.columns)
-    else:
+def build_dated_series(df: pd.DataFrame, date_col: str, value_cols: list, freq: str, how: str = "sum") -> pd.DataFrame:
+    """
+    One row per period, in date order. Periods without data stay empty (NaN), not 0,
+    so missing data is not read as zero activity.
+    """
+    dates = pd.to_datetime(df[date_col], errors="coerce")
+    if dates.isna().all():
+        raise ValueError(f"'{date_col}' inneholder ingen gyldige datoer.")
+    data = df.loc[dates.notna(), value_cols].set_index(pd.DatetimeIndex(dates[dates.notna()]))
+    grouped = data.resample(freq)
+    out = grouped.sum(min_count=1) if how == "sum" else grouped.mean()
+    out.index.name = date_col
+    return out
+
+
+def _fit(y, exog, order, seasonal_order):
+    return SARIMAX(y, exog=exog, order=order, seasonal_order=seasonal_order,
+                   enforce_stationarity=False, enforce_invertibility=False).fit(disp=False)
+
+
+def _naive(y: pd.Series, steps: int, season: int) -> np.ndarray:
+    """Last value, or the value one season ago when the model is seasonal."""
+    y = y.ffill()
+    if season > 1 and len(y) >= season:
+        return np.resize(y.to_numpy()[-season:], steps)
+    return np.repeat(y.iloc[-1], steps)
+
+
+def holdout_metrics(y, exog, order, seasonal_order, steps) -> dict:
+    """Fits without the last periods and compares the forecast for them with a naive forecast."""
+    h = min(steps, max(1, len(y) // 5))
+    train, test = y.iloc[:-h], y.iloc[-h:]
+    if len(train) < 8 or test.notna().sum() == 0:
+        return {"MAE": np.nan, "Naive MAE": np.nan, "Holdout periods": 0}
+    fitted = _fit(train, None if exog is None else exog.iloc[:-h], order, seasonal_order)
+    pred = fitted.get_forecast(h, exog=None if exog is None else exog.iloc[-h:]).predicted_mean
+    return {"MAE": float(np.nanmean(np.abs(test.to_numpy() - np.asarray(pred)))),
+            "Naive MAE": float(np.nanmean(np.abs(test.to_numpy() - _naive(train, h, seasonal_order[3])))),
+            "Holdout periods": h}
+
+
+def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.DataFrame = None,
+                p: int = 1, d: int = 1, q: int = 1, P: int = 0, D: int = 0, Q: int = 0, s: int = 0,
+                forecast_steps: int = 10):
+    """
+    SARIMAX on a dated series from build_dated_series, with or without exogenous factors.
+    Returns (fitted, forecast table, in-sample fit, metrics, exogenous summary). MAE is measured on held-out periods.
+    With exogenous factors the hold-out test uses their actual values, so it is somewhat optimistic.
+    """
+    y = series.loc[series.first_valid_index():series.last_valid_index()]
+    if y.notna().sum() < 8:
+        raise ValueError("Minst 8 perioder med data trengs.")
+    if s == 1:
+        raise ValueError("Sesongperioden må være 0 eller minst 2.")
+    if exog is not None:
+        exog = exog.loc[y.index].ffill().bfill()
+        if future_exog is None or len(future_exog) < forecast_steps:
+            raise ValueError("Fremtidige verdier for de eksogene faktorene mangler.")
         future_exog = future_exog.iloc[:forecast_steps]
-    
-    forecast_obj = fitted.get_forecast(steps=forecast_steps, exog=future_exog)
-    forecast_mean = forecast_obj.predicted_mean
-    ci_df = forecast_obj.conf_int(alpha=0.05)
-    
-    forecast_df = pd.DataFrame({
-        "forecast": forecast_mean.values,
-        "lower_ci": ci_df.iloc[:, 0].values,
-        "upper_ci": ci_df.iloc[:, 1].values
-    })
-    
-    # Exogenous params summary
-    params = fitted.params
-    pvalues = fitted.pvalues
-    exog_summary = []
-    for col in clean_exog.columns:
-        if col in params:
-            exog_summary.append({
-                "Exogenous Feature": col,
-                "Coefficient": float(params[col]),
-                "p-value": float(pvalues[col]) if col in pvalues else np.nan,
-                "Impact": "Statistisk Signifikant (p < 0.05)" if (col in pvalues and pvalues[col] < 0.05) else "Ikke Signifikant"
-            })
-    
-    metrics = {
-        "MAE": float(mae),
-        "RMSE": float(rmse),
-        "AIC": float(fitted.aic),
-        "BIC": float(fitted.bic)
-    }
-    
-    return fitted, forecast_df, in_sample_pred, metrics, pd.DataFrame(exog_summary)
+    order, seasonal = (p, d, q), (P, D, Q, s)
+    fitted = _fit(y, exog, order, seasonal)
+    fc = fitted.get_forecast(forecast_steps, exog=None if future_exog is None else future_exog.to_numpy())
+    ci = np.asarray(fc.conf_int(alpha=0.05))
+    index = pd.date_range(y.index[-1], periods=forecast_steps + 1, freq=y.index.freq)[1:]
+    forecast_df = pd.DataFrame({"forecast": np.asarray(fc.predicted_mean), "lower_ci": ci[:, 0], "upper_ci": ci[:, 1]},
+                               index=index)
+    metrics = {**holdout_metrics(y, exog, order, seasonal, forecast_steps),
+               "AIC": float(fitted.aic), "BIC": float(fitted.bic)}
+    summary = pd.DataFrame([{
+        "Exogenous Feature": c, "Coefficient": float(fitted.params[c]), "p-value": float(fitted.pvalues[c]),
+        "Impact": "Statistisk signifikant (p < 0.05)" if fitted.pvalues[c] < 0.05 else "Ikke signifikant"
+    } for c in (exog.columns if exog is not None else [])])
+    return fitted, forecast_df, fitted.fittedvalues, metrics, summary
