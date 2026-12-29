@@ -91,9 +91,10 @@ Kjør testene med `python -m pytest`.
 1. **Preliminary Data QA**: Oversikt over rader, kolonner, manglende verdier, datatyper og generering/nedlasting av **Datakvalitetsrapport & Audit Sjekkliste (.md)**.
 2. **Univariate Profiling**: Histogrammer med KDE, Boxplots, og frekvenstabeller for enkeltkolonner.
 3. **Multivariate Profiling**: Korrelasjonsmatriser (Heatmaps), grupperte Box/Violin-plots og Scatter-plots.
+4. **Time Profile**: Interaktiv tidsprofil per kolonne med lokal trend, manglende perioder og uvanlige punkter.
 
 ### Part II: Exploratory Data Analysis (EDA)
-1. **Data Grouping & Aggregations**: Interaktiv `.groupby()` og flerfelts-aggregasjoner.
+1. **Data Grouping & Aggregations**: Interaktiv `.groupby()` og flerfelts-aggregasjoner. Linjediagrammet bruker ekte tidsakse med én linje per gruppe, sum/snitt/siste verdi (for akkumulerte «hiå.»-tall), glidende snitt, indeks og prosentvis endring.
 2. **Interactive & Automated Reports**: Interaktiv drag-and-drop analyse med **PyGWalker**, samt én-klikks **YData Profiling** og **Sweetviz** HTML-rapporter.
 3. **Modeling Prep & Feature Engineering**: 
    - Variansanalyse (Budsjett vs. Regnskap)
@@ -113,6 +114,7 @@ Alle diagrammer bygges via `src/viz_style.py` og følger `ft_viz_guide.md`:
 | Rangering | Kategorifrekvenser, aggregeringer, feature importance, AutoML-ledertavle | `ranked_barh` |
 | Fordeling | Histogram, boks, fiolin, ECDF, gruppert boks/fiolin | `distribution_plot`, `grouped_distribution` |
 | Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX-prognose | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast` |
+| Endring over tid, interaktivt | Tidsprofil (Part I), linjer per gruppe og små paneler (Part II) | `viz_interactive.py` |
 | Budsjett over tid | Årsprognose, akkumulert, avvik per måned, kalender, ukedagsmønster, endring, rangering, oversikt per enhet | `viz_time.py` |
 | Størrelse | Benford-test (observert vs. forventet), PCA forklart varians | `column_chart` |
 

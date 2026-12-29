@@ -54,7 +54,7 @@ from src.time_series import (
     compute_acf_pacf
 )
 from src.model_pipeline import suggest_features
-from src.ui import budget_page, monitoring_page, sarimax_page
+from src.ui import budget_page, monitoring_page, sarimax_page, time_charts
 
 # -----------------------------------------------------------------------------
 # App Configuration
@@ -147,11 +147,15 @@ if active_file_path:
     # (Based on MachineLearningPart1QAProfiling.pdf)
     # =========================================================================
     if main_section == "PART I: Data QA & Profiling":
-        tab_qa, tab_uni, tab_multi = st.tabs([
+        tab_qa, tab_uni, tab_multi, tab_time = st.tabs([
             "1️⃣ Preliminary Data QA",
             "2️⃣ Univariate Profiling",
-            "3️⃣ Multivariate Profiling"
+            "3️⃣ Multivariate Profiling",
+            "4️⃣ Time Profile"
         ])
+
+        with tab_time:
+            time_charts.render_profile(df_clean, num_cols)
 
         # ---------------------------------------------------------------------
         # 1. Preliminary Data QA
@@ -439,42 +443,30 @@ if active_file_path:
                     st.write("### 📊 Visual Aggregation Chart")
                     
                     col_ch1, col_ch2 = st.columns([2, 1])
-                    selected_chart_metric = col_ch1.selectbox("Velg metrikk som skal plottes", agg_funcs, key="select_chart_metric")
                     chart_type = col_ch2.radio("Graf-type", ["Bar Chart", "Line Trend Chart"], horizontal=True, key="radio_chart_type")
 
-                    plot_data = grouped_df.copy()
-                    if len(group_cols) > 1:
-                        plot_data['Group_Label'] = plot_data[group_cols].astype(str).agg(' | '.join, axis=1)
-                        x_group_col = 'Group_Label'
-                    else:
-                        x_group_col = group_cols[0]
-
-                    metric_label = f"{selected_chart_metric} of {target_num_col}"
                     if chart_type == "Bar Chart":
+                        selected_chart_metric = col_ch1.selectbox("Velg metrikk som skal plottes", agg_funcs, key="select_chart_metric")
+                        plot_data = grouped_df.copy()
+                        if len(group_cols) > 1:
+                            plot_data['Group_Label'] = plot_data[group_cols].astype(str).agg(' | '.join, axis=1)
+                            x_group_col = 'Group_Label'
+                        else:
+                            x_group_col = group_cols[0]
+
                         # FT Ranking: ordered horizontal bars, zero baseline, direct labels
+                        metric_label = f"{selected_chart_metric} of {target_num_col}"
                         vals = plot_data.set_index(x_group_col)[selected_chart_metric]
                         top_grp = vals.idxmax() if len(vals) else ""
-                        fig_agg = ft.ranked_barh(
+                        st.pyplot(ft.ranked_barh(
                             vals,
                             title=f"{top_grp} has the highest {metric_label}",
                             subtitle=f"{metric_label.capitalize()} per {', '.join(group_cols)} · top 25 groups, ordered",
                             xlabel=metric_label, fmt="{:,.2f}", top_n=25
-                        )
+                        ))
                     else:
-                        # FT Change over time: line keeps original group order
-                        vals = plot_data.set_index(x_group_col)[selected_chart_metric]
-                        fig_agg = ft.time_series_line(
-                            [str(i) for i in vals.index], {metric_label: vals.values},
-                            title=f"{metric_label.capitalize()} across {', '.join(group_cols)}",
-                            subtitle="Groups in their natural sort order; y-axis may not start at 0",
-                            ylabel=metric_label
-                        )
-                        ax_agg = fig_agg.axes[0]
-                        if len(vals) > 8:
-                            ax_agg.tick_params(axis="x", rotation=45)
-                        fig_agg.tight_layout()
-
-                    st.pyplot(fig_agg)
+                        # FT Change over time: real time axis, one line per group
+                        time_charts.render_trend(df_clean, group_cols, target_num_col)
 
         # ---------------------------------------------------------------------
         # 2. Interactive & Automated Reports
