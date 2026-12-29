@@ -50,8 +50,11 @@ def _ask(df, name):
     names = [m for m, _ in found]
     if names:
         best = ai.suggest_model(found, psutil.virtual_memory().available)
-        model = b.selectbox("Språkmodell", names, index=names.index(best), key="ai_model", format_func=lambda m: f"{m} ({dict(found)[m] / 1e9:.1f} GB)",
+        model = b.selectbox("Språkmodell", [None, *names], index=names.index(best) + 1 if best else 0, key="ai_model",
+                            format_func=lambda m: "Ingen, vis bare kildene" if m is None else f"{m} ({dict(found)[m] / 1e9:.1f} GB)" + (" – for liten til å svare riktig" if dict(found)[m] < ai.SMALLEST else " – tenker høyt, svært treg" if ai.thinks_aloud(m) else ""),
                             help="Forslaget er den største som får plass i ledig minne nå. Større modeller svarer bedre, men tregere.")
+        if best is None and model is None:
+            b.caption("For lite ledig minne til en god nok modell. Lukk andre programmer for å få skrevne svar.")
     else:
         model = None
         b.info("Ollama kjører ikke, så du får kildene uten et skrevet svar. Start Ollama for å få svar.")
@@ -65,7 +68,7 @@ def _ask(df, name):
         with st.chat_message("user"):
             st.write(question)
         with st.chat_message("assistant"):
-            turn = _data(df, name, question, model and ai.sql_model(found, model)) if about_data else _knowledge(search, question, model)
+            turn = _data(df, name, question, ai.sql_model(found, model)) if about_data else _knowledge(search, question, model)
         log.append(turn)
         del log[:-10]
         st.rerun()
@@ -82,7 +85,7 @@ def _knowledge(search, question, model) -> dict:
     found = search.ask(question)
     turn = {"question": question, "sources": found, "answer": "", "note": "", "terms": find(question)[:4]}
     if found.empty:
-        turn["answer"] = "Fant ingenting om dette i kunnskapsbasen."
+        turn["answer"] = "Kunnskapsbasen dekker ikke dette, så det er ikke laget noe svar."
     elif model:
         st.caption(f"Leser {len(found)} kilder. Første ord kan ta et halvt minutt på denne maskinen.")
         try:
@@ -99,7 +102,7 @@ def _knowledge(search, question, model) -> dict:
 def _data(df, name, question, model) -> dict:
     turn = {"question": question, "answer": "", "note": ""}
     if not model:
-        turn["note"] = "Spørsmål til dataene krever Ollama. Du kan skrive SQL selv i DuckDB-fanen i PART II."
+        turn["note"] = "Spørsmål til dataene krever en språkmodell. Velg en over, eller start Ollama hvis listen mangler. Du kan også skrive SQL selv i DuckDB-fanen i PART II."
         return turn
     with st.spinner("Skriver spørring..."):
         try:

@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -29,7 +30,7 @@ def ollama(monkeypatch, reply):
         status_code, text = 200, ""
         __enter__ = lambda s: s
         __exit__ = lambda s, *a: None
-        json = lambda s: {"models": [{"name": "small:1b", "size": 10 ** 9, "capabilities": ["completion"]}]}
+        json = lambda s: {"models": [{"name": "small:1b", "size": 14 * 10 ** 8, "capabilities": ["completion"]}]}
         iter_lines = lambda s: [json.dumps({"message": {"content": reply(seen) if callable(reply) else reply}}).encode()]
 
     def post(url, json, **kw):
@@ -55,6 +56,17 @@ def test_search_finds_the_page_in_both_languages(base, monkeypatch):
     assert s.ask("hierarkisk klynging").document.isin(["other.txt", ai.GLOSSARY]).all()
     assert "other.txt" in set(s.ask("hierarkisk klynging").document)            # Norwegian question, English page
     assert s.ask("xqzw").empty
+
+
+def test_uncovered_questions_find_nothing_and_shared_slides_come_once(base, monkeypatch):
+    offline(monkeypatch)
+    slide = "Calculated column\nA calculated column is stored in the table and is worked out for every row when the data is refreshed. "
+    pieces = pd.DataFrame([("a.pdf", "", 3, slide), ("b.pdf", "", 9, slide + "Recap"), ("a.pdf", "", 4, "Measures\nA measure is worked out in the filter context of the visual, version 16 of the slides.")],
+                          columns=["document", "stamp", "page", "text"])
+    s = ai.Search(ai.usable(pieces))
+    assert s.ask("Hvilken diskonteringsrente krever IFRS 16?").empty and s.ask("Hva er hovedstaden i Frankrike?").empty
+    got = s.ask("Hva er forskjellen på en kalkulert kolonne og et mål?")
+    assert set(zip(got.document, got.page)) in ({("a.pdf", 3), ("a.pdf", 4)}, {("b.pdf", 9), ("a.pdf", 4)})
 
 
 def test_only_changed_files_are_read_again(base, monkeypatch):
@@ -103,10 +115,20 @@ def test_overspend_follows_the_sign_rule():
 
 def test_sources_model_choice_and_routing():
     assert ai.clean_sources("Ja [1], nei [7].", 4) == "Ja [1], nei."
-    found = [("a:1b", 1e9), ("b:4b", 4e9), ("c-coder:7b", 5e9)]
+    found = [("a:1b", 1.4e9), ("b:4b", 4e9), ("c-coder:7b", 5e9)]
+    assert ai.suggest_model([("tiny:0.5b", 4e8), *found], 1.5e9) is None and ai.sql_model(found, None) is None
     assert ai.suggest_model(found, 3e9) == "a:1b" and ai.suggest_model(found, 9e9) == "b:4b" and ai.suggest_model([], 1) is None
     d = pd.DataFrame({"Region": ["Agder", "Oslo"], "Sales": [1, 2]})
     assert ai.is_about_data("sum sales?", d) and ai.is_about_data("hva med Agder", d) and not ai.is_about_data("hva er recall?", d)
+
+
+@pytest.mark.parametrize("end,aloud", [("<|im_start|>assistant\n<think>\n{{ end }}", True), ("<|im_start|>assistant\n{{ if not $.Think }}<think>\n\n</think>{{ end }}", False), ("", False)])
+def test_models_that_always_think_are_not_suggested(monkeypatch, end, aloud):
+    monkeypatch.setattr(ai, "_installed", lambda: {})
+    monkeypatch.setattr(ai.requests, "post", lambda *a, **k: SimpleNamespace(json=lambda: {"template": end}))
+    ai.thinks_aloud.cache_clear()
+    assert ai.thinks_aloud("m:4b") == aloud and (ai.suggest_model([("m:4b", 2e9)], 9e9) is None) == aloud
+    ai.thinks_aloud.cache_clear()
 
 
 def test_page_with_and_without_ollama(base, monkeypatch, tmp_path):
@@ -114,7 +136,15 @@ def test_page_with_and_without_ollama(base, monkeypatch, tmp_path):
     at = clean(open_app(monkeypatch, tmp_path / "home", "financial_test_data.csv", PAGE))
     clean(at.chat_input[0].set_value("Når er recall viktig?").run())
     assert any("metrics.md" in e.label for e in at.expander)
+    memory = lambda free: monkeypatch.setattr("src.ui.assistant_page.psutil.virtual_memory", lambda: SimpleNamespace(available=free))
+    memory(1e9)         # no room for the model: the sources are shown and nothing is written
+    seen = ollama(monkeypatch, "Skal ikke vises")
+    at = clean(open_app(monkeypatch, tmp_path / "home", "financial_test_data.csv", PAGE))
+    clean(at.chat_input[0].set_value("Når er recall viktig?").run())
+    assert not seen and any("metrics.md" in e.label for e in at.expander)
+    memory(8e9)
     ollama(monkeypatch, "Når det er dyrt å overse noe [1]. Ellers ikke [9].")
+    at = clean(open_app(monkeypatch, tmp_path / "home", "financial_test_data.csv", PAGE))
     clean(at.chat_input[0].set_value("Forklar recall").run())
     assert any("dyrt å overse noe [1]. Ellers ikke." in m.value for m in at.markdown)
     ollama(monkeypatch, "SELECT COUNT(*) AS antall FROM df_clean")

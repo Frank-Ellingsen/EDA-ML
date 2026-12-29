@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,7 @@ FOLDER = ROOT / "knowledge base"
 SERVERS = ("http://localhost:11434", "http://127.0.0.1:11434")
 EMBEDDER = "nomic-embed-text"
 GLOSSARY = "Ordlisten i appen"
+SMALLEST = 1.35e9    # bytes. Tested: models of 0.4 and 1.3 GB copy the sources, repeat themselves or invent; 1.4 GB is usable
 CHUNK = 1500
 
 
@@ -148,11 +150,18 @@ class Search:
         self.vectors = _load_vectors(self.pieces.text)
 
     def ask(self, question: str, top: int = 5) -> pd.DataFrame:
-        """Best pieces first. Norwegian terms are looked up in the glossary, so they also find English pages."""
-        terms = find(question)
+        """
+        Best pieces first, empty when the documents say nothing about the question. Norwegian terms are looked up in the
+        glossary and in ENGLISH, so they also find English pages.
+        """
+        # IFRS and the like name the subject. When none of them is in any document, the other words only find noise.
+        names = [] if question.isupper() else [w.casefold() for w in re.findall(r"\b[A-ZÆØÅ]{2,}\b", question)]
+        if names and not any(w in self.words.vocabulary_ for w in names):
+            return self.pieces.iloc[:0][["document", "page", "text"]]
+        terms, english = find(question), translate(question)
         extra = " ".join(TERMS[t][1] for t in terms)
-        base = self._score(question)
-        score = base + 0.4 * self._score(extra) if extra else base
+        score = self._score(question) + 0.4 * self._score(extra) + self._score(english)
+        subject = {w for w in re.findall(r"[^\W\d_][\w²]+", f"{question} {extra} {english}".casefold()) if w not in COMMON}
         for i in np.flatnonzero(self.pieces.document == GLOSSARY):
             if self.pieces.text[i].split("\n")[0] in terms:
                 score[i] += score.max() * 0.5
@@ -165,7 +174,20 @@ class Search:
         for r in ranks:
             for place, i in enumerate(r):
                 points[i] = points.get(i, 0) + 1 / (60 + place)
-        best = sorted(points, key=points.get, reverse=True)[:top]
+        # Without a known term, a page must contain most of the words asked about that the documents use at all
+        need = 1 if names or terms or english else sum(w in self.words.vocabulary_ for w in subject) // 2 + 1
+        best, seen = [], []
+        for i in sorted(points, key=points.get, reverse=True):
+            text = self.pieces.text[i]
+            words = set(re.findall(r"\w+", text.casefold()))
+            if text.split("\n")[0] not in terms if self.pieces.document[i] == GLOSSARY else len(subject & words) < need:
+                continue
+            if any(len(words & w) > 0.8 * len(words | w) for w in seen):      # courses share slides
+                continue
+            best.append(i)
+            seen.append(words)
+            if len(best) == top:
+                break
         return self.pieces.loc[best, ["document", "page", "text"]].reset_index(drop=True)
 
     def _score(self, text: str) -> np.ndarray:
@@ -175,7 +197,27 @@ class Search:
 
 COMMON = ("hva hvordan hvorfor når hvilken hvilke er en et ei den det de som og eller i på av for til med om kan jeg du vi man skal bør "
           "forskjellen mellom forklar betyr brukes bruke bruker velger velge the a an is are of to in and or what how why when which do i "
-          "does should use used between difference explain").split()
+          "does should use used between difference explain gjør gjøre fungerer virker kjennetegner stedet krever finnes lage lager vil "
+          "hvem hvor mye mange mer enn blir være har ha få får ikke så noe alle min mitt mine forskjell brukt gir viser this that it be "
+          "with for on by as from can").split()
+
+# Norwegian words for topics in the documents that the glossary does not explain -> what the English pages call them
+ENGLISH = {r"kalkuler\w* kolonne\w*|beregne\w* kolonne\w*": "calculated column columns", r"mål|målet|målene|måltall\w*": "measure measures",
+           r"datatabell\w*|kalendertabell\w*|datotabell\w*": "date table calendar", r"relasjon\w*|kobling\w*": "relationship relationships",
+           r"filterkontekst\w*": "filter context", r"radkontekst\w*": "row context", r"hittil i år": "year to date ytd", r"i fjor|året før": "last year previous year",
+           r"løpende (?:sum|total)\w*": "running total", r"glidende (?:snitt|gjennomsnitt)": "moving average rolling", r"vindusfunksjon\w*": "window function functions",
+           r"delspørring\w*|underspørring\w*": "subquery subqueries", r"spørring\w*": "query queries", r"stjerneskjema\w*|stjernemodell\w*": "star schema",
+           r"snøfnugg\w*": "snowflake schema", r"pivottabell\w*": "pivot table pivottable", r"betinget formatering": "conditional formatting",
+           r"oppslag\w*": "lookup", r"datavask\w*|rense data": "data cleaning", r"datamodell\w*": "data model", r"normalisering\w*": "normalization",
+           r"primærnøkk\w*": "primary key", r"fremmednøkk\w*": "foreign key", r"budsjett\w*": "budget", r"prognose\w*": "forecast forecasting",
+           r"kontantstrøm\w*": "cash flow", r"resultatregnskap\w*": "income statement", r"balansen|balanseregnskap\w*": "balance sheet",
+           r"følsomhetsanalyse\w*|sensitivitetsanalyse\w*": "sensitivity analysis", r"diskonteringsrente\w*": "discount rate", r"nåverdi\w*": "present value npv",
+           r"datafortelling\w*|historiefortelling\w*": "storytelling", r"diagram\w*|graf\w*": "chart charts", r"nøkkeltall\w*": "kpi metric metrics"}
+
+
+def translate(question: str) -> str:
+    low = question.casefold()
+    return " ".join(e for n, e in ENGLISH.items() if re.search(rf"\b(?:{n})\b", low))
 
 
 # ---- Ollama -----------------------------------------------------------------
@@ -198,17 +240,27 @@ def models() -> list:
     return sorted(((n, size) for n, (_, size, talks) in _installed().items() if talks), key=lambda m: m[1])
 
 
-def sql_model(found: list, chosen: str) -> str:
+def sql_model(found: list, chosen: str | None) -> str | None:
     """A small code model writes better SQL than a general one of the same size."""
-    small = [n for n, size in found if "coder" in n and size <= max(1.5e9, dict(found)[chosen])]
+    small = [n for n, size in found if "coder" in n and size <= max(1.5e9, dict(found).get(chosen, 0))]
     return small[-1] if small else chosen
 
 
+@lru_cache(maxsize=64)
+def thinks_aloud(model: str) -> bool:
+    """True when the model's own template always opens a thinking block, so it reasons for minutes and never gets to the answer."""
+    try:
+        template = requests.post(f"{_installed().get(model, SERVERS)[0]}/api/show", json={"model": model}, timeout=5).json().get("template", "")
+    except (requests.RequestException, ValueError, KeyError):
+        return False
+    return bool(re.match(r"[^{]*<think>", template.rsplit("assistant", 1)[-1]))
+
+
 def suggest_model(found: list, free: int) -> str | None:
-    """The largest general model that fits in the free memory, otherwise the smallest."""
-    general = [m for m in found if "coder" not in m[0] and "vl" not in m[0]] or found
-    fits = [m for m in general if m[1] * 1.6 + 1e9 < free]      # a model that is swapped to disk takes minutes per answer
-    return (fits[-1] if fits else general[0])[0] if general else None
+    """The largest general model that fits in the free memory. None when only too small ones do: sources alone beat a wrong answer."""
+    general = [m for m in found if "coder" not in m[0] and "vl" not in m[0] and m[1] >= SMALLEST]
+    fits = [m for m in general if m[1] * 1.2 + 5e8 < free and not thinks_aloud(m[0])]      # a model that is swapped to disk takes minutes per answer
+    return fits[-1][0] if fits else None
 
 
 def chat(model: str, system: str, user: str, longest: int = 500):
