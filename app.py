@@ -1859,13 +1859,16 @@ if active_file_path:
             st.subheader("1. Time Series Profiling & Decomposition")
 
             ts_dates = infer.date_columns(df_clean)
+            if not ts_dates:
+                st.info("Fant ingen datokolonne i datasettet. Trend, stasjonæritet, sesong og autokorrelasjon er hoppet over, "
+                        "siden radrekkefølgen alene ikke er en tidsserie.")
             col_ts1, col_ts2, col_ts3 = st.columns(3)
             
             date_col_choice = col_ts1.selectbox(
                 "Velg Dato / Tidskolonne",
-                [None] + ts_dates,
-                index=1 if ts_dates else 0,
-                key="ts_date_col_select"
+                ts_dates,
+                key="ts_date_col_select",
+                disabled=not ts_dates
             )
 
             ts_target = col_ts2.selectbox(
@@ -1886,12 +1889,10 @@ if active_file_path:
                 key=f"ts_resample_freq_{date_col_choice}"
             )
 
-            if ts_target:
+            if ts_target and date_col_choice:
                 df_ts = df_clean.copy()
-
-                if date_col_choice:
-                    df_ts[date_col_choice] = ts_when
-                    df_ts = df_ts.dropna(subset=[date_col_choice]).sort_values(by=date_col_choice).set_index(date_col_choice)
+                df_ts[date_col_choice] = ts_when
+                df_ts = df_ts.dropna(subset=[date_col_choice]).sort_values(by=date_col_choice).set_index(date_col_choice)
 
                 series_y = df_ts[ts_target].dropna()
 

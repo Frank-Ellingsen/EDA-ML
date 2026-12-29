@@ -62,3 +62,12 @@ def test_train_save_approve(monkeypatch, tmp_path):
     next(b for b in at.button if "Godkjenn" in b.label).click()
     clean(at.run())
     assert (reg.query("SELECT status FROM model").status == "approved").sum() == 1
+
+
+@pytest.mark.parametrize("dataset,dated", [("Social_Network_Ads.csv", False), ("financial_test_data.csv", True)])
+def test_time_series_tests_need_a_date(monkeypatch, tmp_path, dataset, dated):
+    ran = []
+    monkeypatch.setattr("src.time_series.run_adf_test", lambda s: ran.append(len(s)) or {"error": "stub"})
+    at = clean(open_app(monkeypatch, tmp_path, dataset, PARTS[4]))
+    assert bool(ran) == dated
+    assert any("Fant ingen datokolonne" in i.value for i in at.info) != dated
