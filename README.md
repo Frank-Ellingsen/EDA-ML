@@ -30,6 +30,9 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 - `trend_season.py`: Regresjon med trend og sesong, tredje prognosemodell i Part V.
 - `quality.py`, `model_checks.py`: Kvalitetssjekk av kolonner, og kontroll av forutsetningene bak modellene.
 - `stats_tests.py`, `viz_stats.py`: Statistikk i Part IX.
+- `data_model.py`: Flere filer blir én modell (Part X).
+- `business.py`, `viz_business.py`: Forretningsanalyse (Part XI).
+- `report.py`: Rapport til HTML og PowerPoint (Part XII).
 - `text_models.py`: Tekstklassifisering og søk etter lignende tekster.
 - `kaggle.py`: Fra `train.csv` og `test.csv` til ferdig innlevering.
 - `assistant.py`, `glossary.py`: Lokal assistent, og forklaringene som vises når pekeren holdes over et begrep.
@@ -128,10 +131,19 @@ SARIMAX, Prophet og regresjon med trend og sesong kan sammenlignes på samme tes
 Legg inn konkurransens filer, eller øv på et datasett du har. Appen finner målkolonnen ved å sammenligne filene, validerer tre modeller og snittet av dem, og kontrollerer innleveringen mot eksempelfilen. Den logger ikke inn på Kaggle.
 
 ### Part VIII: AI Assistant
-Svarer på spørsmål om datasettet og om dokumenter i mappen `knowledge base/`, med sidehenvisning. Tall regnes ut av DuckDB, og modellen skriver bare spørringen, som vises. Kjører lokalt med [Ollama](https://ollama.com), og ingenting sendes ut. Uten Ollama virker søket og ordlisten fortsatt.
+Svarer på spørsmål om datasettet og om dokumenter i mappen `knowledge base/`, med sidehenvisning. Tall regnes ut av DuckDB, og modellen skriver bare spørringen, som vises. Kjører lokalt med [Ollama](https://ollama.com), og ingenting sendes ut. Uten Ollama virker søket og ordlisten fortsatt. Flere mapper kan legges til med miljøvariabelen `EDA_ML_KNOWLEDGE` (skilt med `;` i Windows).
 
 ### Part IX: Statistics
 Seks steg: beskrive en kolonne, sannsynlighet og normalkurven, utvalg og snitt, konfidensintervall og hypotesetest, hvor mange rader som trengs, og regresjon med prognose. Du velger spørsmål, og appen velger test, sjekker forutsetningene og forklarer svaret.
+
+### Part X: Data Model
+Leser flere filer samtidig (CSV, Excel med flere ark, Parquet, SQLite), legger like tabeller under hverandre, finner nøkler og koblinger ut fra verdiene og viser dem som et diagram. Koblingene kan rettes. Oppslagene hektes på hendelsestabellen uten at antall rader endres, og den samlede tabellen kan brukes i resten av appen. SQL mot alle tabellene, og DAX-mål med kalendertabell til Power BI.
+
+### Part XI: Business Analysis
+Nøkkeltall mot perioden før, i fjor og budsjett. Hva som flyttet tallet: per gruppe, per driver (kunder × kjøp × beløp) og som pris, volum og miks. Delene summerer nøyaktig til endringen. ABC-analyse, kundesegmenter (RFM), gjenkjøp per kohort, produkter som kjøpes sammen, og trakt.
+
+### Part XII: Report
+Hovedbudskap, nøkkeltall og funn lages av tallene og kan redigeres. Tiltak med ansvarlig rolle og frist. Eksport til én HTML-fil eller PowerPoint.
 
 ## 📐 Visualiseringsstandard (FT Visual Vocabulary)
 

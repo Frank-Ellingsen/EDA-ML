@@ -6,7 +6,8 @@ from src.registry import Registry
 
 PARTS = ["PART I: Data QA & Profiling", "PART II: Exploratory Data Analysis (EDA)", "PART III: Machine Learning Suite",
          "PART IV: Natural Language Processing (NLP)", "PART V: Time Series & Forecasting", "PART VI: Monitoring & Audit",
-         "PART VII: Kaggle Competitions", "PART VIII: AI Assistant", "PART IX: Statistics"]
+         "PART VII: Kaggle Competitions", "PART VIII: AI Assistant", "PART IX: Statistics", "PART X: Data Model",
+         "PART XI: Business Analysis", "PART XII: Report"]
 
 
 def open_app(monkeypatch, home, dataset, part):

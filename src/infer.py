@@ -109,7 +109,7 @@ def _day_first(t: pd.Series) -> bool:
     Is 03/04/2026 the 3rd of April? A number above 12 must be the day. Otherwise the part that never changes is the
     day (monthly data: 1/1, 2/1, 3/1). Day first when the values fit both.
     """
-    parts = t.dropna().str.extract(rf"^(\d{{1,2}}){_SEP}(\d{{1,2}}){_SEP}").dropna().astype(int)
+    parts = t.drop_duplicates().dropna().str.extract(rf"^(\d{{1,2}}){_SEP}(\d{{1,2}}){_SEP}").dropna().astype(int)
     if parts.empty or (parts[0] > 12).any():
         return True
     if (parts[1] > 12).any():
@@ -148,6 +148,13 @@ def parse_numbers(s: pd.Series) -> pd.Series | None:
     Text such as "1.234,56", "$1,234", "12 %" or "1 234 kr" as numbers. None when any filled value is not a number.
     Percentages keep their size: "12 %" is 12.
     """
+    # One value that is not a number settles it, so ordinary text is turned down without reading every row
+    if len(s) > 200 and parse_numbers(s.dropna().head(50)) is None:
+        return None
+    distinct = pd.Series(s.dropna().unique(), dtype=object)
+    if len(distinct) < 0.5 * len(s):
+        numbers = parse_numbers(distinct)
+        return None if numbers is None else s.map(dict(zip(distinct, numbers))).astype(float if s.isna().any() else numbers.dtype)
     t = s.dropna().astype(str).str.replace(r"[\s\u00a0\u202f]", "", regex=True)
     core = t.str.replace(r"^\((.*)\)$", r"-\1", regex=True).str.replace(
         r"^([-+]?)(?:kr\.?|nok|usd|eur|gbp|[$€£])([-+]?)", r"\1\2", regex=True, case=False).str.replace(
@@ -195,10 +202,14 @@ def is_identifier(s: pd.Series, df: pd.DataFrame | None = None) -> bool:
         return n > 0.5 * (v.max() - v.min() + 1) or (size.nunique() == 1 and size.iloc[0] >= 5)
     if df is None or n <= 50 or len(v) < 2 * n:
         return False
-    others = [c for c in df.columns if c != s.name and 5 <= df[c].nunique() < n]
-    if len(others) < 2:
-        return False
-    return int((df[others].groupby(s).nunique() <= 1).all().sum()) >= 2
+
+    def decided(c, rows):       # every value of s goes with one value of c
+        codes = pd.Series(pd.factorize(df[c].iloc[:rows])[0], dtype=float).where(lambda x: x >= 0)
+        g = codes.groupby(s.iloc[:rows].to_numpy())
+        return bool((g.max().fillna(0) == g.min().fillna(0)).all())
+    # What fails on the first rows fails on all of them, so large tables are only read in full for the rest
+    others = [c for c in df.columns if c != s.name and (len(df) <= 5000 or decided(c, 5000))]
+    return sum(5 <= df[c].nunique() < n and decided(c, len(df)) for c in others) >= 2
 
 
 def measures(df: pd.DataFrame, columns=None) -> list:

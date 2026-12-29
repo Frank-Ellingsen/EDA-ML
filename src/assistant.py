@@ -56,8 +56,8 @@ def _pages(path: Path):
 def page_image(document: str, page: int):
     """The page as a picture, since slides say much in figures."""
     import pypdfium2
-    path = FOLDER / Path(document).name
-    if path.suffix.lower() != ".pdf" or not path.exists():
+    path = next((p for p in documents() if p.name == Path(document).name), None)
+    if path is None or path.suffix.lower() != ".pdf":
         return None
     pdf = pypdfium2.PdfDocument(path)
     try:
@@ -77,7 +77,13 @@ def _split(text: str) -> list:
 
 
 def documents() -> list:
-    return sorted(p for p in FOLDER.glob("*") if p.suffix.lower() in (".pdf", ".txt", ".md")) if FOLDER.exists() else []
+    """Files in the knowledge folder and in the folders named in EDA_ML_KNOWLEDGE. The first of two equal names is used."""
+    folders = [FOLDER, *(Path(f.strip()) for f in os.environ.get("EDA_ML_KNOWLEDGE", "").split(os.pathsep) if f.strip())]
+    found: dict = {}
+    for p in (p for f in folders if f.is_dir() for p in sorted(f.glob("*"))):
+        if p.suffix.lower() in (".pdf", ".txt", ".md"):
+            found.setdefault(p.name, p)
+    return sorted(found.values(), key=lambda p: p.name)
 
 
 def _stamp(p: Path) -> str:

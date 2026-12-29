@@ -63,7 +63,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, chart_finder_page, facts, kaggle_page, monitoring_page, quality_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, quality_page, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
 from src.ui.lazy_tabs import lazy_tabs
 
@@ -142,11 +142,16 @@ if active_file_path:
             "PART VI: Monitoring & Audit",
             "PART VII: Kaggle Competitions",
             "PART VIII: AI Assistant",
-            "PART IX: Statistics"
+            "PART IX: Statistics",
+            "PART X: Data Model",
+            "PART XI: Business Analysis",
+            "PART XII: Report"
         ],
         horizontal=True,
         key="main_workflow_phase", help=tip("main_workflow_phase")
     )
+    st.caption("Vanlig rekkefølge: X koble filene → I sjekk kvaliteten → II bli kjent med dataene → XI finn hva som flyttet tallene → "
+               "III, V eller IX modell, prognose eller test → XII rapport.")
 
     st.divider()
 
@@ -2213,6 +2218,18 @@ if active_file_path:
 
     elif main_section == "PART IX: Statistics":
         stats_page.render(df_clean, active_file_path)
+
+    # =========================================================================
+    # PART X: DATA MODEL · PART XI: BUSINESS ANALYSIS · PART XII: REPORT
+    # =========================================================================
+    elif main_section == "PART X: Data Model":
+        model_page.render(files)
+
+    elif main_section == "PART XI: Business Analysis":
+        business_page.render(df_clean, active_file_path)
+
+    elif main_section == "PART XII: Report":
+        report_page.render(df_clean, active_file_path)
 
 else:
     st.info("Please select or upload a dataset in the sidebar to begin analysis.")

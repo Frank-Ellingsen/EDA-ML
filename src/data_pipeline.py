@@ -1,3 +1,4 @@
+import csv
 import glob
 import hashlib
 import json
@@ -9,18 +10,27 @@ import pandas as pd
 
 from src import infer
 
-CLEAN_VERSION = 3   # raise when the cleaning rules change, so old cache files are ignored
+CLEAN_VERSION = 4   # raise when the cleaning rules change, so old cache files are ignored
 
 
-def run_sql(df: pd.DataFrame, query: str) -> pd.DataFrame:
-    """Runs a query against `df` as the table df_clean, without access to files, network or extensions."""
+def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
+    """Runs a query against `df` as the table df_clean, or against {name: table}, without access to files, network or extensions."""
     con = duckdb.connect(config={"enable_external_access": "false"})
     try:
-        con.register("df_clean", df)
+        for name, table in (df if isinstance(df, dict) else {"df_clean": df}).items():
+            con.register(name, table)
         con.execute("SET lock_configuration = true")
         return con.execute(query).df()
     finally:
         con.close()
+
+
+def _separator(header: str) -> str:
+    """The separator in the header line. A file with one column has none, and must not be split on a letter."""
+    try:
+        return csv.Sniffer().sniff(header, delimiters=",;\t|").delimiter
+    except csv.Error:
+        return max(",;\t|", key=header.count)
 
 
 def read_and_clean(file_path) -> pd.DataFrame:
@@ -32,7 +42,9 @@ def read_and_clean(file_path) -> pd.DataFrame:
 
     if file_ext == '.csv':
         try:
-            df = pd.read_csv(file_path, sep=None, engine='python', encoding='utf-8-sig')
+            with open(file_path, encoding='utf-8-sig', newline='') as f:
+                sep = _separator(next((line for line in f if line.strip()), ''))
+            df = pd.read_csv(file_path, sep=sep, skipinitialspace=True, encoding='utf-8-sig', low_memory=False, float_precision='round_trip')
         except Exception:
             df = pd.read_csv(file_path, encoding='latin1')
     elif file_ext in ['.xlsx', '.xls']:
@@ -41,7 +53,11 @@ def read_and_clean(file_path) -> pd.DataFrame:
         df = pd.read_parquet(file_path)
     else:
         raise ValueError(f"Unsupported file format: {file_ext}")
+    return clean_frame(df)
 
+
+def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Turns text that holds numbers or dates into numbers and dates."""
     for col in df.select_dtypes(include=['object']).columns:
         df[col] = df[col].astype(str).str.strip().replace({'nan': np.nan, 'None': np.nan, '': np.nan})
         if df[col].dtype != object:     # column was empty
