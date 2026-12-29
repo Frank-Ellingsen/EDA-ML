@@ -118,7 +118,7 @@ def test_unusual_points():
 def test_too_many_periods_is_refused():
     df = pd.DataFrame({"d": ["1900-01-01", "2026-01-01"], "v": [1, 2]})
     with pytest.raises(ValueError, match="coarser"):
-        tp.aggregate(df, "d", "v", "Day", "sum")
+        tp.aggregate(df, "d", "v", "Hour", "sum")
 
 
 def test_incomplete_first_and_last_period():
@@ -156,3 +156,62 @@ def test_panels_share_the_scale():
     # Set explicitly: with a fixed x-range Plotly leaves linked axes at -1..4 and the panels look empty
     assert fig.layout.yaxis.range == fig.layout.yaxis2.range
     assert fig.layout.yaxis.range[0] < 1 and fig.layout.yaxis.range[1] > 30
+
+
+@pytest.mark.parametrize("step,label", [("1min", "1 minute"), ("15min", "15 minutes"), ("60min", "Hour"), ("180min", "3 hours"),
+                                        ("D", "Day"), ("B", "Day"), ("W", "Week"), ("MS", "Month"), ("QS", "Quarter"),
+                                        ("YS", "Year")])
+def test_detects_granularity_with_a_hole(step, label):
+    t = pd.Series(pd.date_range("2020-01-01 00:59", periods=40, freq=step)).drop(20)
+    assert tp.detect_granularity(t) == label
+
+
+def test_uneven_times_count_as_daily():
+    rng = np.random.default_rng(0)
+    t = pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.uniform(0, 60 * 24 * 60, 400), unit="min")
+    assert tp.detect_granularity(pd.Series(t)) == "Day"
+
+
+@pytest.mark.parametrize("base,period,window", [("Hour", "Day", 24), ("Hour", "Week", 168), ("15 minutes", "Day", 96),
+                                                ("Day", "Week", 7), ("Day", "Year", 365), ("Month", "Year", 12),
+                                                ("Week", "Month", 4), ("Hour", "Hour", 1)])
+def test_rolling_window(base, period, window):
+    assert tp.rolling_window(base, period) == window
+
+
+def test_weekday_data_uses_a_five_day_week():
+    assert tp.rolling_window("Day", "Week", weekdays_only=True) == 5
+
+
+def test_hourly_series_matches_pandas_rolling_mean():
+    t = pd.date_range("2026-01-13 00:59", periods=100, freq="60min")
+    df = pd.DataFrame({"time": t.strftime("%m/%d/%y %H:%M"), "temperature": np.arange(100.0)})
+    parsed = tp.parse_dates(df["time"])
+    assert tp.longer_periods("Hour", parsed) == ["Hour", "Day"]
+    s = tp.aggregate(df, "time", "temperature", "Hour", "mean")
+    got = tp.rolling_mean(s, 24).iloc[:, 0].to_numpy()
+    np.testing.assert_allclose(got[23:], pd.Series(np.arange(100.0)).rolling(24).mean()[23:])
+
+
+def test_measurements_are_averaged():
+    assert {tp.suggest_method(c) for c in ("temperature", "wind_speed", "barometric_pressure")} == {"mean"}
+    assert tp.suggest_method("precipitation") == "sum"
+
+
+def test_exponential_smoothing_follows_a_jump_faster_and_keeps_gaps():
+    s = pd.DataFrame({"a": [0.0] * 48 + [10.0] * 12})
+    ewm, rolled = tp.exponential_mean(s, 24)["a"], tp.rolling_mean(s, 24)["a"]
+    np.testing.assert_allclose(ewm, s["a"].ewm(alpha=2 / 25).mean())
+    assert ewm.iloc[53] > rolled.iloc[53]
+    s.iloc[10] = np.nan
+    assert np.isnan(tp.exponential_mean(s, 24)["a"].iloc[10])
+
+
+def test_daily_swing_is_not_unusual_but_a_spike_is():
+    rng = np.random.default_rng(2)
+    hours = np.arange(24 * 30)
+    s = pd.Series(15 + 10 * np.sin(hours / 24 * 2 * np.pi) + rng.normal(0, 0.5, len(hours)),
+                  index=pd.date_range("2026-01-01", periods=len(hours), freq="60min"))
+    s.iloc[300] += 15
+    flags = tp.unusual_points(s, tp.day_length("Hour"))
+    assert flags.iloc[300] and flags.sum() <= 5

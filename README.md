@@ -91,7 +91,7 @@ Kjør testene med `python -m pytest`.
 1. **Preliminary Data QA**: Oversikt over rader, kolonner, manglende verdier, datatyper og generering/nedlasting av **Datakvalitetsrapport & Audit Sjekkliste (.md)**.
 2. **Univariate Profiling**: Histogrammer med KDE, Boxplots, og frekvenstabeller for enkeltkolonner.
 3. **Multivariate Profiling**: Korrelasjonsmatriser (Heatmaps), grupperte Box/Violin-plots og Scatter-plots.
-4. **Time Profile**: Interaktiv tidsprofil per kolonne med lokal trend, manglende perioder og uvanlige punkter.
+4. **Time Profile**: Interaktiv tidsprofil per kolonne. Finner selv tidsoppløsningen (minutt, time, dag …) og legger på glidende snitt eller eksponentiell glatting per dag, uke, måned eller år. Viser også manglende perioder og uvanlige punkter.
 
 ### Part II: Exploratory Data Analysis (EDA)
 1. **Data Grouping & Aggregations**: Interaktiv `.groupby()` og flerfelts-aggregasjoner. Linjediagrammet bruker ekte tidsakse med én linje per gruppe, sum/snitt/siste verdi (for akkumulerte «hiå.»-tall), glidende snitt, indeks og prosentvis endring.

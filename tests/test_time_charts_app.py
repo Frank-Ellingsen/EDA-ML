@@ -18,7 +18,12 @@ def test_profile_tab(monkeypatch, tmp_path):
     assert len(at.get("plotly_chart")) == 1
     box = next(m for m in at.multiselect if m.label == "Numeric columns")
     clean(box.set_value(["Budget", "Actual"]).run())
-    clean(at.selectbox(key="tp_freq_Date").select("Day").run())
+    clean(at.selectbox(key="tp_freq_Date_Day").select("Month").run())
+    clean(at.radio(key="tp_mode").set_value("Exponential smoothing").run())
+    clean(at.radio(key="tp_mode").set_value("One value per period").run())
+    assert {m.label: m.value for m in at.metric}["Periods"] == "9"
+    clean(at.selectbox(key="tp_freq_Date_Day").select("Day").run())
+    assert {m.label: m.value for m in at.metric}["Detected granularity"] == "Day"
     assert {m.label: m.value for m in at.metric}["Last date"] == "07 Sep 2026"
 
 

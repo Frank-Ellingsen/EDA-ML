@@ -18,6 +18,7 @@ TOP = [(TEAL, "solid"), (NAVY, "dash"), (WARNING, "solid")]      # teal and navy
 MAX_LINES = 30
 MAX_PANELS = 12
 MAX_SHADED = 40
+WEBGL_FROM = 5_000     # points per line; more than this is slow to draw as SVG
 _HOVER_DATE = {"Day": "%a %d %b %Y", "Week": "Week of %d %b %Y", "Month": "%b %Y", "Quarter": "Q%q %Y", "Year": "%Y"}
 
 
@@ -31,9 +32,10 @@ def _line(s: pd.Series, name, color, width=2.0, unit="", **extra) -> go.Scatter:
     have = s.notna().to_numpy()
     lone = have & ~np.r_[False, have[:-1]] & ~np.r_[have[1:], False]
     label = _short(name)
-    return go.Scatter(x=s.index, y=s.to_numpy(float), name=label, mode="lines+markers",
-                      line=dict(color=color, width=width),
-                      marker=dict(color=color, size=np.where(lone, 7, 0).tolist(), line=dict(width=0)),
+    kind = go.Scattergl if len(s) > WEBGL_FROM else go.Scatter
+    dots = dict(mode="lines+markers", marker=dict(color=color, size=np.where(lone, 7, 0).tolist(), line=dict(width=0)))
+    return kind(x=s.index, y=s.to_numpy(float), name=label, line=dict(color=color, width=width),
+                      **(dots if lone.any() else dict(mode="lines")),
                       hovertemplate=f"{label}: %{{y:,.2~f}}{unit}<extra></extra>", **extra)
 
 
@@ -46,7 +48,7 @@ def _layout(fig: go.Figure, title: str, subtitle: str, freq: str, height: int, u
         font=dict(family="sans-serif", color=INK, size=12), paper_bgcolor="white", plot_bgcolor="white",
         legend=dict(font=dict(size=11), itemclick="toggle", itemdoubleclick="toggleothers"))
     fig.update_xaxes(showgrid=False, showline=True, linecolor="#b0b0b0", ticks="outside", tickcolor="#b0b0b0",
-                     hoverformat=_HOVER_DATE[freq], tickfont=dict(color=MUTED))
+                     hoverformat=_HOVER_DATE.get(freq, "%a %d %b %Y %H:%M"), tickfont=dict(color=MUTED))
     fig.update_yaxes(gridcolor="#e6e6e6", griddash="dash", zeroline=False, automargin=True, ticksuffix=unit,
                      tickfont=dict(color=MUTED))
     return fig
@@ -65,16 +67,22 @@ def _shade_gaps(fig, s: pd.Series, row: int):
                       layer="below", row=row, col=1)
 
 
-def profile_figure(data: dict, trend: dict, unusual: dict, title: str, subtitle: str, freq: str) -> go.Figure:
-    """One panel per column with its own scale: values, local trend, unusual points and shaded gaps."""
+def profile_figure(data: dict, trend: dict, unusual: dict, title: str, subtitle: str, freq: str,
+                   smooth_label: str | None = None) -> go.Figure:
+    """One panel per column with its own scale: values, trend, unusual points and shaded gaps.
+    With `smooth_label`, `trend` is a rolling mean and is the main line; the values lie behind it in grey."""
     n = len(data)
     fig = make_subplots(rows=n, cols=1, shared_xaxes=True, vertical_spacing=0.22 / n if n > 1 else 0,
                         subplot_titles=[f"<b>{_short(c, 70)}</b>" for c in data] if n > 1 else None)
     for i, (name, s) in enumerate(data.items(), start=1):
         first = dict(showlegend=i == 1)
-        fig.add_trace(_line(s, "Value", TEAL, legendgroup="v", **first), row=i, col=1)
-        t = _line(trend[name], "Local trend", REFERENCE, 1.3, legendgroup="t", **first)
-        t.line.dash = "dash"
+        if smooth_label:
+            fig.add_trace(_line(s, freq, OTHER, 1, legendgroup="v", **first), row=i, col=1)
+            t = _line(trend[name], smooth_label, TEAL, 2.4, legendgroup="t", **first)
+        else:
+            fig.add_trace(_line(s, "Value", TEAL, legendgroup="v", **first), row=i, col=1)
+            t = _line(trend[name], "Local trend", REFERENCE, 1.3, legendgroup="t", **first)
+            t.line.dash = "dash"
         fig.add_trace(t, row=i, col=1)
         odd = s[unusual[name]]
         fig.add_trace(go.Scatter(x=odd.index, y=odd, name="Unusual point", mode="markers", legendgroup="u",

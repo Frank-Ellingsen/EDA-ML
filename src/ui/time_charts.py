@@ -6,9 +6,16 @@ from src import time_profile as tp
 from src import viz_interactive as vi
 
 AUTO = "auto"
+ROLLING, EXPONENTIAL, SINGLE = "Rolling mean", "Exponential smoothing", "One value per period"
 MAX_COLUMNS = 6
 _METHOD_HELP = ("Year-to-date amounts (hiå., HIA, YTD) must not be added across months. "
                 "'Last value' takes the last amount per account line in each period and then adds the lines up.")
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _parsed(dates: pd.Series) -> pd.Series:
+    """Reading text dates takes seconds on long files, so it is done once per column."""
+    return tp.parse_dates(dates)
 
 
 def _prepare(df: pd.DataFrame) -> pd.DataFrame:
@@ -59,10 +66,24 @@ def render_profile(df: pd.DataFrame, num_cols: list):
         return
     chosen = b.multiselect("Numeric columns", values, default=values[:1], max_selections=MAX_COLUMNS,
                            key="tp_values_" + "|".join(map(str, values)))
-    parsed = tp.parse_dates(df[date_col])
-    freq = _frequency(c, parsed, f"tp_freq_{date_col}")
+    parsed = _parsed(df[date_col])
+    df = df.copy()
+    df[date_col] = parsed
+    base = tp.detect_granularity(parsed)
+    options, best = tp.longer_periods(base, parsed), tp.suggest_frequency(parsed)
+    period = c.selectbox("Period", options, index=options.index(best) if best in options else 0,
+                         key=f"tp_freq_{date_col}_{base}",
+                         help=f"The data has one step per {base.lower()}. A longer period sets the length of the smoothing.")
     how = d.selectbox("Combine rows by", [AUTO, *tp.METHODS], key="tp_how", help=_METHOD_HELP,
                       format_func=lambda m: "Automatic" if m == AUTO else tp.METHODS[m])
+    mode = ROLLING
+    if period != base:
+        mode = st.radio("Show the longer period as", [ROLLING, EXPONENTIAL, SINGLE], horizontal=True, key="tp_mode",
+                        help=f"Rolling mean keeps every {base.lower()} and adds rolling(window).mean(). "
+                             "Exponential smoothing uses ewm(span=window).mean(), which gives recent values more "
+                             "weight and reacts faster. "
+                             "One value per period combines the rows instead.")
+    freq = period if mode == SINGLE else base
     if not chosen:
         st.info("Choose at least one numeric column.")
         return
@@ -78,11 +99,16 @@ def render_profile(df: pd.DataFrame, num_cols: list):
             st.warning(str(e))
     if not series:
         return
-    trend = {v: tp.local_trend(s) for v, s in series.items()}
-    odd = {v: tp.unusual_points(s) for v, s in series.items()}
+    weekdays_only = next(iter(series.values())).index.freqstr == "B"
+    window = tp.rolling_window(base, period, weekdays_only) if freq != period else 1
+    smoother = tp.exponential_mean if mode == EXPONENTIAL else tp.rolling_mean
+    rolled = smoother(pd.DataFrame(series), window) if window > 1 else None
+    trend = {v: tp.local_trend(s) if rolled is None else rolled[v] for v, s in series.items()}
+    odd = {v: tp.unusual_points(s, tp.day_length(freq)) for v, s in series.items()}
     gaps = {v: tp.count_gaps(s) for v, s in series.items()}
 
-    m = st.columns(5)
+    m = st.columns([1.6, 1.6, 1, 1.1, 1.1, 1.4])
+    m[5].metric("Detected granularity", base)
     m[0].metric("First date", f"{parsed.min():%d %b %Y}")
     m[1].metric("Last date", f"{parsed.max():%d %b %Y}")
     m[2].metric("Periods", f"{len(next(iter(series.values()))):,}")
@@ -90,7 +116,8 @@ def render_profile(df: pd.DataFrame, num_cols: list):
                 help="Periods without a value. With several columns: the column with the most.")
     m[4].metric("Unusual points", f"{sum(int(u.sum()) for u in odd.values()):,}",
                 help="More than 3 robust standard deviations from the local trend (median of 7 periods). "
-                     "Needs at least 8 periods. The first and last period cannot be judged.")
+                     "Needs at least 8 periods. The first and last period cannot be judged. Data within a day is compared "
+                     "with the same time on the days around it, with 5 deviations as the limit.")
     if parsed.isna().any():
         st.warning(f"{int(parsed.isna().sum()):,} rows have no valid date in '{date_col}' and are left out.")
 
@@ -101,10 +128,14 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     else:
         title = f"{len(series)} columns over time, each on its own scale"
     how_text = ", ".join(dict.fromkeys(tp.METHODS[methods[v]].lower() for v in series))
-    st.plotly_chart(vi.profile_figure(series, trend, odd, title, f"{how_text} per {freq.lower()} · shaded = no data", freq),
+    label = f"{period} {mode.lower()}" if window > 1 else None
+    formula = f"ewm(span={window}).mean()" if mode == EXPONENTIAL else f"rolling({window}).mean()"
+    subtitle = f"{how_text} per {freq.lower()} · " + (f"{formula} · " if window > 1 else "") + "shaded = no data"
+    st.plotly_chart(vi.profile_figure(series, trend, odd, title, subtitle, freq, label),
                     theme=None, key="tp_chart")
     _incomplete_note(ends, freq)
-    _table(pd.DataFrame(series), "tp_csv")
+    data = pd.DataFrame(series)
+    _table(data if rolled is None else data.join(rolled.add_suffix(f" · {label}")), "tp_csv")
 
 
 def render_trend(df: pd.DataFrame, group_cols: list, value: str):
@@ -121,7 +152,9 @@ def render_trend(df: pd.DataFrame, group_cols: list, value: str):
         return
 
     a, b, c, d = st.columns(4)
-    freq = _frequency(a, tp.parse_dates(df[date_col]), f"tr_freq_{date_col}")
+    df = df.copy()
+    df[date_col] = _parsed(df[date_col])
+    freq = _frequency(a, df[date_col], f"tr_freq_{date_col}")
     methods = list(tp.METHODS)
     how = b.selectbox("Combine rows by", methods, index=methods.index(tp.suggest_method(value)), key=f"tr_how_{value}",
                       format_func=tp.METHODS.get, help=_METHOD_HELP)
@@ -146,7 +179,7 @@ def render_trend(df: pd.DataFrame, group_cols: list, value: str):
         return
     smooth = tp.rolling_mean(data, int(window)) if window > 1 else None
 
-    ends = tp.incomplete_ends(tp.parse_dates(df[date_col]), freq)
+    ends = tp.incomplete_ends(df[date_col], freq)
     title = (f"{largest} is the largest group by {value}" if groups else
              tp.movement(wide.iloc[:, 0], value, ends))
     subtitle = f"{tp.METHODS[how]} per {freq.lower()}" + ("" if view == tp.VIEWS[0] else f" · {view}")
