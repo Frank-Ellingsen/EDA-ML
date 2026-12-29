@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src import infer
 from src import time_profile as tp
 from src import viz_interactive as vi
 from src.data_pipeline import read_and_clean
@@ -20,7 +21,7 @@ def col(df, start):
 def test_date_columns_recognises_text_and_years_but_not_codes():
     df = pd.DataFrame({"iso": ["2026-01-01", "2026-02-01"], "no": ["31.12.2025", "01.02.2026"],
                        "code": ["20110", "20120"], "version": ["1.2", "1.3"], "year": [2024, 2025],
-                       "amount": [2024, 2025], "constant": ["2026-01-01"] * 2,
+                       "amount": [1200, 2650], "constant": ["2026-01-01"] * 2,
                        "real": pd.to_datetime(["2026-01-01", "2026-01-02"])})
     assert set(tp.date_columns(df)) == {"iso", "no", "year", "real"}
 
@@ -46,14 +47,14 @@ def test_weekends_are_not_gaps_in_weekday_data():
 
 def test_year_to_date_quarters_use_last_month_per_line(erp):
     budget = col(erp, "rev.bud. hiå")
-    assert tp.suggest_method(budget) == "last"
-    out = tp.aggregate(erp, "Dato", budget, "Quarter", "last", lines=tp.guess_line_columns(erp)).iloc[:, 0]
+    assert infer.measure_kind(erp, "Dato", budget).how == "last"
+    out = tp.aggregate(erp, "Dato", budget, "Quarter", "last", lines=infer.line_columns(erp, "Dato")).iloc[:, 0]
     dates = pd.to_datetime(erp["Dato"])
     assert out.tolist() == [erp.loc[dates.dt.month == m, budget].sum() for m in (3, 6, 9, 12)]
 
 
 def test_groups_add_up_to_the_total(erp):
-    budget, lines = col(erp, "rev.bud. hiå"), tp.guess_line_columns(erp)
+    budget, lines = col(erp, "rev.bud. hiå"), infer.line_columns(erp, "Dato")
     total = tp.aggregate(erp, "Dato", budget, "Month", "last", lines=lines).iloc[:, 0]
     parts = tp.aggregate(erp, "Dato", budget, "Month", "last", groups=["Ansvar"], lines=lines)
     assert parts.shape[1] == 11
@@ -68,19 +69,12 @@ def test_last_value_keeps_a_line_without_a_new_row_until_year_end():
 
 
 def test_unreported_actuals_are_hidden(erp):
-    masked, through = tp.hide_unreported(erp)
+    masked, last = tp.hide_unreported(erp, "Dato")
     actual, budget = col(erp, "regnskap hiå"), col(erp, "rev.bud. hiå")
     late = pd.to_datetime(erp["Dato"]) > "2026-08-31"
-    assert through == pd.Timestamp("2026-08-31")
+    assert set(last.values()) == {pd.Timestamp("2026-08-31")} and len(last) == 4
     assert masked.loc[late, actual].isna().all() and masked.loc[~late, actual].notna().all()
     assert masked[budget].notna().all() and erp[actual].notna().all()
-
-
-@pytest.mark.parametrize("name,method", [("Regnskap hiå. 2026", "last"), ("Budsjett_HIA", "last"), ("Arsbudsjett", "last"),
-                                         ("Forbruks % hiå.", "mean"), ("Interest_Rate", "mean"), ("Spend", "sum"),
-                                         ("Philadelphia", "sum"), ("Corporate_tax", "sum")])
-def test_suggest_method(name, method):
-    assert tp.suggest_method(name) == method
 
 
 def test_percent_columns_are_averaged_across_lines():
@@ -193,11 +187,6 @@ def test_hourly_series_matches_pandas_rolling_mean():
     np.testing.assert_allclose(got[23:], pd.Series(np.arange(100.0)).rolling(24).mean()[23:])
 
 
-def test_measurements_are_averaged():
-    assert {tp.suggest_method(c) for c in ("temperature", "wind_speed", "barometric_pressure")} == {"mean"}
-    assert tp.suggest_method("precipitation") == "sum"
-
-
 def test_exponential_smoothing_follows_a_jump_faster_and_keeps_gaps():
     s = pd.DataFrame({"a": [0.0] * 48 + [10.0] * 12})
     ewm, rolled = tp.exponential_mean(s, 24)["a"], tp.rolling_mean(s, 24)["a"]
@@ -215,3 +204,20 @@ def test_daily_swing_is_not_unusual_but_a_spike_is():
     s.iloc[300] += 15
     flags = tp.unusual_points(s, tp.day_length("Hour"))
     assert flags.iloc[300] and flags.sum() <= 5
+
+
+def test_quiet_nights_do_not_make_normal_days_unusual():
+    rng = np.random.default_rng(3)
+    hours = np.arange(24 * 60)
+    sun = np.clip(np.sin((hours % 24 - 6) / 12 * np.pi), 0, None) * np.repeat(rng.uniform(700, 900, 60), 24)
+    s = pd.Series(sun, index=pd.date_range("2026-01-01", periods=len(hours), freq="60min"))
+    assert tp.unusual_points(s, 24).mean() < 0.01
+
+
+@pytest.mark.parametrize("fmt", ["%m/%d/%Y %H:%M", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S", "%m/%d/%y", "%d-%m-%Y %H:%M"])
+def test_fast_and_free_date_reading_agree(fmt):
+    t = pd.Series(pd.date_range("2026-01-20", periods=60, freq="D"))
+    assert tp.parse_dates(t.dt.strftime(fmt)).tolist() == t.tolist()
+    mixed = pd.concat([t.dt.strftime(fmt), pd.Series(["2026-05-31", None, "not a date"])], ignore_index=True)
+    out = tp.parse_dates(mixed)
+    assert out[60] == pd.Timestamp("2026-05-31") and out[61:].isna().all() and out[:60].tolist() == t.tolist()

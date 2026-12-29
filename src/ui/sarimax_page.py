@@ -2,18 +2,10 @@
 import pandas as pd
 import streamlit as st
 
+from src import infer
 from src import viz_time as vt
 from src.time_series import FREQUENCIES, build_dated_series, fit_sarimax
-
-
-def _date_options(df: pd.DataFrame) -> list:
-    """Date columns first, then text columns where most values are dates."""
-    dates = df.select_dtypes("datetime").columns.tolist()
-    for c in df.select_dtypes("object").columns:
-        sample = df[c].dropna().head(50)
-        if len(sample) and pd.to_datetime(sample, errors="coerce", format="mixed").notna().mean() > 0.9:
-            dates.append(c)
-    return dates
+from src.ui import facts
 
 
 def render(df: pd.DataFrame, num_cols: list, with_exog: bool):
@@ -23,7 +15,7 @@ def render(df: pd.DataFrame, num_cols: list, with_exog: bool):
     else:
         st.subheader("2. Univariat prognose (ARIMA / SARIMA)")
     st.caption("Radene samles per periode i datorekkefølge før modellen trenes.")
-    dates = _date_options(df)
+    dates = infer.date_columns(df)
     if not dates or not num_cols:
         st.info("Prognose krever en datokolonne og minst én tallkolonne.")
         return
@@ -32,8 +24,11 @@ def render(df: pd.DataFrame, num_cols: list, with_exog: bool):
     date_col = a.selectbox("Datokolonne", dates, key=f"ts_{k}_date")
     target = b.selectbox("Mål (y)", num_cols, key=f"ts_{k}_target_select")
     freq = c.selectbox("Frekvens", list(FREQUENCIES), index=2, key=f"ts_{k}_freq")
-    how = d.radio("Samle med", ["Sum", "Snitt"], horizontal=True, key=f"ts_{k}_how",
-                  help="Sum for beløp og antall. Snitt for priser, rater og saldoer.")
+    kind = facts.measure_kind(df, date_col, target)
+    how = d.radio("Samle med", ["Sum", "Snitt"], index=int(kind.how == "mean"), horizontal=True, key=f"ts_{k}_how_{target}",
+                  help="Sum for beløp og antall. Snitt for priser, rater og saldoer. Forslaget bygger på tallene.")
+    if kind.how == "last":
+        st.warning(f"'{target}' ser ut til å være akkumulert gjennom året. Summen per periode teller da beløp flere ganger.")
     exog_cols, scenario = [], None
     if with_exog:
         a, b = st.columns(2)

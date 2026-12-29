@@ -28,6 +28,9 @@ from src.monitoring import build_profile, prediction_profile
 # =============================================================================
 # 1. SUPERVISED CLASSIFICATION
 # =============================================================================
+MAX_CLASSES = 50
+
+
 def train_and_eval_classifier(*args, **kwargs):
     """
     Trener og evaluerer en klassifiseringsmodell (eller Soft Voting Ensemble).
@@ -51,6 +54,13 @@ def train_and_eval_classifier(*args, **kwargs):
             X_test = kwargs.get('X_test')
             y_train = kwargs.get('y_train')
             y_test = kwargs.get('y_test')
+
+    n_classes = pd.concat([pd.Series(y_train), pd.Series(y_test)]).nunique()
+    if n_classes < 2 or n_classes > MAX_CLASSES:
+        raise ValueError(f"Målkolonnen har {n_classes:,} ulike verdier. Klassifisering trenger mellom 2 og {MAX_CLASSES}. "
+                         + ("Bruk regresjon for tall som måler noe." if n_classes > MAX_CLASSES else "Velg en annen kolonne."))
+    if pd.api.types.is_float_dtype(y_train) and (pd.Series(y_train) % 1 != 0).any():
+        y_train, y_test = pd.Series(y_train).astype(str), pd.Series(y_test).astype(str)     # 0.5 and 1.5 are labels here
 
     # Raw features in, encoding learned on the training rows only
     schema = build_schema(X_train)
@@ -563,7 +573,9 @@ def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
     kmeans = KMeans(n_clusters=k, random_state=42, n_init=10)
     labels = kmeans.fit_predict(X_scaled)
 
-    sil_score = silhouette_score(X_scaled, labels) if k > 1 and len(X) > k else 0.0
+    # The score compares every pair of rows, so large files are sampled
+    sil_score = (silhouette_score(X_scaled, labels, sample_size=min(len(X), 10_000), random_state=42)
+                 if k > 1 and len(X) > k else 0.0)
 
     df_res = df.loc[X.index].copy()
     df_res["Cluster"] = labels.astype(str)

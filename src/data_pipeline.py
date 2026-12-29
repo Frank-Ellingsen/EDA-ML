@@ -7,7 +7,9 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-CLEAN_VERSION = 2   # raise when the cleaning rules change, so old cache files are ignored
+from src import infer
+
+CLEAN_VERSION = 3   # raise when the cleaning rules change, so old cache files are ignored
 
 
 def run_sql(df: pd.DataFrame, query: str) -> pd.DataFrame:
@@ -22,7 +24,7 @@ def run_sql(df: pd.DataFrame, query: str) -> pd.DataFrame:
 
 
 def read_and_clean(file_path) -> pd.DataFrame:
-    """Reads CSV, Excel or Parquet and standardizes text and Norwegian numbers. Keeps every row."""
+    """Reads CSV, Excel or Parquet and turns text that holds numbers or dates into numbers and dates. Keeps every row."""
     file_path = str(file_path)
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -44,17 +46,16 @@ def read_and_clean(file_path) -> pd.DataFrame:
         df[col] = df[col].astype(str).str.strip().replace({'nan': np.nan, 'None': np.nan, '': np.nan})
         if df[col].dtype != object:     # column was empty
             continue
-        # Norwegian number strings, e.g. "1.234,56" -> 1234.56
-        sample = df[col].dropna().head(10)
-        if sample.str.contains(r'^-?\d{1,3}(?:\.\d{3})*,\d+$', regex=True).any():
-            df[col] = pd.to_numeric(df[col].str.replace('.', '', regex=False).str.replace(',', '.', regex=False),
-                                    errors='coerce')
-    return df
+        numbers = infer.parse_numbers(df[col])
+        if numbers is not None:
+            df[col] = numbers
+    return infer.convert_dates(df)
 
 
 def run_cleaning_pipeline(file_path: str):
     """
-    Cleans a dataset and removes duplicate rows. Returns (clean rows, duplicates, duplicate count).
+    Cleans a dataset. Returns (all rows, rows that repeat an earlier row, their count). Nothing is removed: two equal
+    rows can be two sales or two people, so removing them is the user's choice.
     The Parquet cache is keyed on file content, so a new file with an old name is read again.
     """
     if not os.path.exists(file_path):
@@ -76,7 +77,7 @@ def run_cleaning_pipeline(file_path: str):
 
     df = read_and_clean(file_path)
     dup_mask = df.duplicated()
-    clean_df, exceptions_df = df[~dup_mask].copy(), df[dup_mask].copy()
+    clean_df, exceptions_df = df, df[dup_mask].copy()
 
     for old in glob.glob(glob.escape(stem) + "*.v*.parquet"):   # earlier versions of the same file
         os.remove(old)

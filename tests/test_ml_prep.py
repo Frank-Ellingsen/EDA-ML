@@ -32,3 +32,10 @@ def test_sql_cannot_reach_files(tmp_path, query):
     with pytest.raises(duckdb.Error):
         run_sql(pd.DataFrame({"a": [1]}), query.format(f=f.as_posix()))
     assert f.read_text() == "secret"
+
+
+def test_continuous_target_is_refused_with_advice():
+    from src.machine_learning import train_and_eval_classifier
+    d = pd.DataFrame({"x": range(300), "pay": range(1000, 1300)})
+    with pytest.raises(ValueError, match="regresjon"):
+        train_and_eval_classifier(d[["x"]], d.pay)

@@ -5,31 +5,44 @@ import pandas as pd
 import streamlit as st
 
 from src import forecasting as fc
+from src import infer
 from src import viz_style as ft
 from src import viz_time as vt
 from src.registry import Registry, sha256_file
+from src.ui import facts
 
 MAX_UNITS = 16
 
 
 def _columns(df: pd.DataFrame):
-    found = fc.detect_columns(df) or {}
-    cols, nums = df.columns.tolist(), df.select_dtypes("number").columns.tolist()
-    guess = lambda words, options: next((c for c in options if any(w in c.lower() for w in words)), options[0])
-    if len(nums) < 2:
+    dates, nums = infer.date_columns(df), facts.measures(df)
+    if len(nums) < 2 or not dates:
         return None
+    found = facts.budget_columns(df)
+    if found is None:
+        st.info("Fant ingen to tallkolonner som følger hverandre slik budsjett og regnskap gjør. Velg kolonnene selv.")
+    elif not found["sure"]:
+        st.info("Budsjett og regnskap er gjettet ut fra tallene. Kontroller valget.")
+    found = found or {"date": dates[0], "budget": nums[0], "actual": nums[1], "units": [], "cumulative": False, "through": None}
     pick = lambda box, label, options, value, key: box.selectbox(label, options, index=options.index(value), key=key)
     a, b, c = st.columns(3)
-    date = pick(a, "Datokolonne", cols, found.get("date") or guess(("dato", "date"), cols), "bud_date")
-    budget = pick(b, "Budsjett", nums, found.get("budget") or guess(("budsjett", "budget"), nums), "bud_budget")
-    actual = pick(c, "Regnskap", nums, found.get("actual") or guess(("regnskap", "actual"), nums), "bud_actual")
-    texts = [c for c in cols if c not in (date, budget, actual) and (c in found.get("units", []) or
-                                                                      df[c].dtype == object and df[c].nunique() <= 50)]
+    date = pick(a, "Datokolonne", dates, found["date"], "bud_date")
+    budget = pick(b, "Budsjett", nums, found["budget"], "bud_budget")
+    actual = pick(c, "Regnskap", nums, found["actual"], "bud_actual")
+    used = (date, budget, actual)
+    lines = [c for c in found["units"] if c not in used]
+    texts = lines + [c for c in df.columns if c not in (*used, *lines) and df[c].dtype == object and 2 <= df[c].nunique() <= 50]
     unit = st.selectbox("Enhet", texts, key="bud_unit") if texts else None
-    cumulative = st.checkbox("Beløpene er akkumulert hittil i år", value=bool(found), key="bud_cumulative",
-                             help="Akkumulerte tall gjøres om til beløp per måned.")
-    through = df[found["through"]].dropna().max() if found.get("through") else None
-    return (date, budget, actual, unit, cumulative, through) if unit else None
+    cumulative = st.checkbox("Beløpene er akkumulert hittil i år", value=found["cumulative"], key="bud_cumulative",
+                             help="Forslaget bygger på om tallene vokser fra null gjennom året. "
+                                  "Akkumulerte tall gjøres om til beløp per måned.")
+    through = infer.unreported(df, date).get(actual) if actual != found["actual"] else found["through"]
+    if through is not None:
+        use = st.checkbox(f"Regnskapet er ført til og med {through:%d.%m.%Y}", value=True, key="bud_through",
+                          help="Etter denne datoen er regnskapet 0 i alle rader. Slå av hvis nullene er reelle.")
+        through = through if use else infer.parse_dates(df[date]).max()
+    # The forecast is made per line and shown per unit
+    return (date, budget, actual, unit, [c for c in lines if c != unit], cumulative, through) if unit else None
 
 
 def render(df: pd.DataFrame, path: str):
@@ -39,10 +52,9 @@ def render(df: pd.DataFrame, path: str):
     if chosen is None:
         st.info("Datasettet trenger to tallkolonner (budsjett og regnskap), en dato og en enhet å gruppere på.")
         return
-    date, budget, actual, unit, cumulative, through = chosen
+    date, budget, actual, unit, rest, cumulative, through = chosen
     try:
-        # Forecast per account when it exists; results are shown per unit
-        units = [unit] + (["Konto"] if "Konto" in df.columns and unit != "Konto" else [])
+        units = [unit, *rest]
         monthly = fc.monthly_budget_actual(df, date, budget, actual, units, cumulative, through)
     except ValueError as e:
         st.warning(f"Kan ikke beregne månedstall: {e}")
@@ -115,7 +127,7 @@ def render(df: pd.DataFrame, path: str):
         charts["Samme graf per enhet"] = lambda: vt.small_multiples(
             ak.loc[order], bk.loc[order], f"Regnskap mot budsjett per {unit.lower()}", "Stiplet = budsjett · felles skala")
 
-    days = pd.to_datetime(df[date], errors="coerce")
+    days = infer.parse_dates(df[date])
     if not cumulative and days.nunique() > 40:      # calendar and weekday pattern need daily data
         daily = (df[actual] - df[budget]).groupby(days).sum()
         charts["Kalender: avvik per dag"] = lambda: vt.calendar_heatmap(

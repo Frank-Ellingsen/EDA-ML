@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from src.infer import parse_dates
+
 METHODS = {
     "remaining_budget": "Resten av året følger budsjettet",
     "run_rate": "Snitt per måned hittil fortsetter",
@@ -19,17 +21,6 @@ MIN_ORIGIN = 3  # months of actuals needed before a forecast is tested
 TOTAL = "Totalt"
 
 
-def detect_columns(df: pd.DataFrame) -> dict | None:
-    """Recognizes the municipal ERP extract; None for other files."""
-    find = lambda start: next((c for c in df.columns if str(c).lower().startswith(start)), None)
-    cols = {"date": find("dato"), "budget": find("rev.bud. hiå"), "actual": find("regnskap hiå"),
-            "through": find("regnskap_tilgjengelig_tom")}
-    if not all((cols["date"], cols["budget"], cols["actual"])):
-        return None
-    cols["units"] = [c for c in ("Ansvar", "Konto") if c in df.columns]
-    return cols if cols["units"] else None
-
-
 def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str, units: list[str],
                           cumulative: bool, through=None) -> pd.DataFrame:
     """
@@ -37,7 +28,7 @@ def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str,
     Actuals after `through` are empty, not 0. The data must cover one budget year.
     """
     d = df[units].astype(str)
-    d["period"] = pd.to_datetime(df[date], errors="coerce").dt.to_period("M").dt.to_timestamp()
+    d["period"] = parse_dates(df[date]).dt.to_period("M").dt.to_timestamp()
     d["budget"], d["actual"] = pd.to_numeric(df[budget], errors="coerce"), pd.to_numeric(df[actual], errors="coerce")
     d = d.dropna(subset=["period"])
     if d.empty:
@@ -62,6 +53,7 @@ def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str,
 def _wide(monthly: pd.DataFrame, units: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     w = monthly.pivot_table(index=units, columns="period", values=["budget", "actual"], aggfunc="sum",
                             dropna=False, sort=True)
+    w = w.dropna(how="all")      # pivot_table adds combinations of units that do not exist
     b, a = w["budget"], w["actual"]
     known = monthly.groupby("period").actual.apply(lambda s: s.notna().any())
     return b, a.loc[:, known[known].index]

@@ -101,7 +101,7 @@ def test_cache_follows_content_and_scoring_keeps_duplicates(tmp_path):
     f.write_text("x;y\n1;a\n1;a\n2;b\n")
     for _ in range(2):      # second time from cache
         clean, dup, n = run_cleaning_pipeline(str(f))
-        assert (len(clean), len(dup), n) == (2, 1, 1)
+        assert (len(clean), len(dup), n) == (3, 1, 1)      # repeats are counted, not removed
     f.write_text("x;y\n9;z\n8;z\n")
     assert run_cleaning_pipeline(str(f))[0].x.tolist() == [9, 8]
     assert len(list((tmp_path / "cache").iterdir())) == 2

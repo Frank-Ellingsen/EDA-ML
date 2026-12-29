@@ -16,7 +16,8 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 
 - `app.py`: Hovedapplikasjon i Streamlit, seks deler fra datakvalitet til overvåking.
 - `app/index.html`: Dataprofil som kjører i nettleseren. Publiseres til GitHub Pages ved push.
-- `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), datatype-parsing, deduplisering og Parquet-caching.
+- `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), tolking av tall og datoer lagret som tekst, og Parquet-caching. Like rader telles, men fjernes bare hvis du velger det.
+- `infer.py`: Finner ut hva kolonnene er ut fra verdiene (se under).
 - `analytics.py`: Variansanalyse, Isolation Forest-anomalisøk, Benford's Law-test og automatisk Markdown datakvalitetsrapport.
 - `viz_style.py`: FT Visual Vocabulary-stil – semantisk palett, tema, `style_axes()` og ferdige diagrambyggere (rangering, avvik, fordeling, korrelasjon, tidsserier, del-av-helhet). Se `ft_viz_guide.md`.
 - `viz_time.py`: Tidsdiagrammer for økonomistyring (årsprognose, avvik per måned, kalender, rangering m.m.).
@@ -24,11 +25,22 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 - `registry.py`: Modellregister, kjøringslogg og revisjonsspor i SQLite (`mlops/`).
 - `monitoring.py`: Måler om nye data ligner treningsdataene (PSI), og treffsikkerhet når fasiten er kjent.
 - `service.py`, `cli.py`: Trening, prediksjon og overvåking, felles for appen og kommandolinjen.
+- `chart_finder.py`: Katalog over diagrammer etter formål, tegnet på egne data.
 - `forecasting.py`: Årsprognose fra budsjett og regnskap.
 - `automated_eda.py`: Generering av YData Profiling og Sweetviz HTML-rapporter.
 - `create_test_data.py`: Skript for generering av syntetiske finansielle testdata (`financial_test_data.csv`).
 - `data/`: Mappe for rådata og cache (`data/cache/`).
 - `outputs/`: Mappe for genererte HTML-rapporter.
+
+## 🔍 Ukjente datasett
+
+Appen krever ingen bestemte kolonnenavn. `src/infer.py` leser verdiene og foreslår
+
+- datoer, år og kode- eller ID-kolonner
+- om et tall skal summeres, snittes eller leses som siste verdi (akkumulert hittil i år)
+- hvilke kolonner som er budsjett og regnskap, hvilke som sammen er én linje, og når regnskapet slutter
+
+Navnet brukes bare når verdiene passer med flere tolkninger, for eksempel «pris» eller «%». Forslaget vises med begrunnelse, og alt kan endres. Kan verdiene ikke avgjøre det, summeres tallet, så kontroller forslaget for priser og rater.
 
 ## 🗂️ Datakilder
 
@@ -102,6 +114,7 @@ Kjør testene med `python -m pytest`.
    - **One-Hot Encoding** og **Feature Scaling** (StandardScaler / MinMaxScaler)
    - **Train/Test Split** (valgfri splitt-% og seed) med direkte nedlasting av `train.parquet`, `test.parquet` og `full_ml.parquet`.
 4. **DuckDB SQL Workspace**: Kjøring av direkte SQL-spørringer mot datasettet i minnet.
+5. **Chart Finder**: Velg hva du vil vise, se hvilke diagrammer som passer datasettet, og få diagrammet tegnet på egne data med PNG-nedlasting.
 
 ## 📐 Visualiseringsstandard (FT Visual Vocabulary)
 
@@ -118,4 +131,4 @@ Alle diagrammer bygges via `src/viz_style.py` og følger `ft_viz_guide.md`:
 | Budsjett over tid | Årsprognose, akkumulert, avvik per måned, kalender, ukedagsmønster, endring, rangering, oversikt per enhet | `viz_time.py` |
 | Størrelse | Benford-test (observert vs. forventet), PCA forklart varians | `column_chart` |
 
-Regler: nullbaseline på søyler, maks 4 semantiske farger (teal/navy = data, grønn = positiv, rød = negativ/avvik, oransje = advarsel, grå stiplet = referanse), venstrejustert fet tittel som sier hovedpoenget + grå undertittel, kun subtilt rutenett på verdiaksen, direkte etiketter fremfor legender. En oppslagsguide finnes i sidepanelet (**📐 Chart Guide**).
+Regler: nullbaseline på søyler, maks 4 semantiske farger (teal/navy = data, grønn = positiv, rød = negativ/avvik, oransje = advarsel, grå stiplet = referanse), venstrejustert fet tittel som sier hovedpoenget + grå undertittel, kun subtilt rutenett på verdiaksen, direkte etiketter fremfor legender. Hjelp til å velge diagram finnes i **📐 Chart Finder** (Part II).

@@ -14,9 +14,10 @@ from sklearn.model_selection import GroupShuffleSplit, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from src.infer import is_identifier
+
 MISSING = "(missing)"
 MAX_CATEGORIES = 50       # rarer categories are pooled; caps memory for wide text columns
-ID_NAMES = {"id", "ssn", "name", "navn", "fnr", "personnummer", "email", "epost", "phone", "telefon"}
 
 
 class InputError(ValueError):
@@ -40,6 +41,8 @@ def _as_text(v):
         return np.nan
     if isinstance(v, (float, np.floating)) and float(v).is_integer():
         v = int(v)
+    if isinstance(v, pd.Timestamp) and v == v.normalize():
+        return f"{v:%Y-%m-%d}"      # same text as before dates were converted on loading
     return str(v).strip()
 
 
@@ -144,11 +147,9 @@ def suggest_features(df: pd.DataFrame, target: str, limit: int = 8) -> list[str]
     for col in df.columns:
         if col == target:
             continue
-        words = str(col).lower().replace("-", "_").replace(" ", "_").split("_")
         s, n = df[col], df[col].nunique()
-        integer_key = pd.api.types.is_integer_dtype(s) and n > 0.95 * len(s) and len(s) > 50
         wide_text = _kind(s) == "category" and n > MAX_CATEGORIES
-        if ID_NAMES & set(words) or integer_key or wide_text or n < 2:
+        if n < 2 or wide_text or is_identifier(s, df):
             continue
         picked.append(col)
         if len(picked) == limit:

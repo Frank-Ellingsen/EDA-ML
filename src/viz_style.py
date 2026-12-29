@@ -647,7 +647,10 @@ def confusion_matrix_plot(cm, labels=None, title: str | None = None, subtitle: s
     cm = np.asarray(cm)
     total = cm.sum() or 1
     annot = np.array([[f"{v:,}\n{v / total:.1%}" for v in row] for row in cm])
-    fig, ax = plt.subplots(figsize=(5, 4.2))
+    n = len(cm)
+    if n > 8:       # numbers in small cells cannot be read
+        annot = False
+    fig, ax = plt.subplots(figsize=(max(5, min(12, 0.32 * n)), max(4.2, min(11, 0.29 * n))))
     sns.heatmap(cm, annot=annot, fmt="", cmap=SEQUENTIAL_CMAP, cbar=False,
                 linewidths=1.5, linecolor="white", ax=ax,
                 xticklabels=labels if labels is not None else "auto",

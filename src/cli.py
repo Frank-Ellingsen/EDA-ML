@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 from src import forecasting as fc  # noqa: E402
+from src import infer  # noqa: E402
 from src import monitoring as mon  # noqa: E402
 from src import service  # noqa: E402
 from src.data_pipeline import read_and_clean  # noqa: E402
@@ -50,7 +51,9 @@ def _alert(level) -> int:
 
 def train(reg, a):
     from src.machine_learning import train_and_eval_classifier, train_and_eval_regressor
-    df = read_and_clean(a.file).drop_duplicates()
+    df = read_and_clean(a.file)
+    if a.drop_duplicates:
+        df = df.drop_duplicates()
     if a.target not in df.columns:
         raise ValueError(f"The target column '{a.target}' is not in the file.")
     if a.group and a.group not in df.columns:
@@ -135,20 +138,26 @@ def monitor(reg, a):
 
 def forecast(reg, a):
     df = read_and_clean(a.file)
-    cols = fc.detect_columns(df)
-    if cols is None:
-        raise ValueError("The file does not have the expected ERP columns (Dato, Rev.bud. hiå., Regnskap hiå., Ansvar).")
+    cols = infer.budget_columns(df) or {"units": [], "cumulative": False, "through": None}
+    cols.update({k: v for k, v in (("date", a.date), ("budget", a.budget), ("actual", a.actual)) if v})
+    if a.amounts:
+        cols["cumulative"] = a.amounts == "to-date"
     units = a.units or cols["units"]
-    unknown = [c for c in units if c not in df.columns]
+    if not units or not all(cols.get(k) for k in ("date", "budget", "actual")):
+        raise ValueError("Could not work out which columns hold date, budget, actual and unit. "
+                         "Give them with --date, --budget, --actual and --units.")
+    unknown = [c for c in (cols["date"], cols["budget"], cols["actual"], *units) if c not in df.columns]
     if unknown:
         raise ValueError(f"Unknown columns: {', '.join(unknown)}")
     with reg.run("forecast", input_name=Path(a.file).name, input_hash=sha256_file(a.file)) as run:
-        through = df[cols["through"]].dropna().max() if cols["through"] else None
-        monthly = fc.monthly_budget_actual(df, cols["date"], cols["budget"], cols["actual"], units, True, through)
+        monthly = fc.monthly_budget_actual(df, cols["date"], cols["budget"], cols["actual"], units, cols["cumulative"],
+                                           cols["through"])
         res = fc.forecast_year(monthly, units, a.method)
         reg.save_forecast(run["run_id"], res["rows"])
         run.update(row_count=len(df), message=res["method"])
     t = res["total"]
+    print(f"Columns used: date '{cols['date']}', budget '{cols['budget']}', actual '{cols['actual']}', "
+          f"units {', '.join(map(str, units))}; amounts {'to date' if cols['cumulative'] else 'per period'}")
     print(f"Run {run['run_id']}: actuals through {res['origin']:%Y-%m}, method: {res['method']}")
     print(res["backtest"].to_string(index=False, float_format="%.2f"))
     print(f"Year-end forecast {t.forecast_year:,.0f} against budget {t.budget_year:,.0f}: variance {t.variance_year:+,.0f} "
@@ -179,7 +188,8 @@ def build_parser() -> argparse.ArgumentParser:
     cmd(train, "train", "Train and save a candidate model", ("file", {}), ("--target", req), ("--name", req),
         ("--algorithm", {"choices": list(ALGORITHMS), "default": "logistic"}), ("--features", {"nargs": "+"}),
         ("--group", {"help": "Column whose rows must stay together in the split, e.g. customer id"}),
-        ("--threshold", {"type": float, "default": 0.5}))
+        ("--threshold", {"type": float, "default": 0.5}),
+        ("--drop-duplicates", {"action": "store_true", "help": "Use rows that are equal in every column only once"}))
     for func, name in ((approve, "approve"), (retire, "retire")):
         cmd(func, name, f"{name.capitalize()} a model", ("model_id", {}), ("--by", req), ("--comment", req))
     cmd(models, "models", "List models")
@@ -188,7 +198,9 @@ def build_parser() -> argparse.ArgumentParser:
     cmd(add_actuals, "add-actuals", "Register outcomes for a scoring run", ("run_id", {}), ("file", {}),
         ("--key", req), ("--value", req))
     cmd(monitor, "monitor", "Show drift and performance", ("--model", req))
-    cmd(forecast, "forecast", "Year-end forecast from an ERP extract", ("file", {}), ("--units", {"nargs": "+"}),
+    cmd(forecast, "forecast", "Year-end forecast from budget and actuals", ("file", {}), ("--units", {"nargs": "+"}),
+        ("--date", {"help": "Date column (found from the values when left out)"}), ("--budget", {}), ("--actual", {}),
+        ("--amounts", {"choices": ["to-date", "per-period"], "help": "Whether amounts are running totals"}),
         ("--method", {"choices": list(fc.METHODS)}), ("--out", {}))
     cmd(verify_audit, "verify-audit", "Check the audit trail", ("--expect", {"help": "Hash noted earlier"}))
     return p

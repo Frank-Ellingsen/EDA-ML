@@ -4,31 +4,21 @@ import streamlit as st
 
 from src import time_profile as tp
 from src import viz_interactive as vi
+from src.ui import facts
+from src.ui.facts import leave_out_unreported, parsed as _parsed
 
 AUTO = "auto"
 ROLLING, EXPONENTIAL, SINGLE = "Rolling mean", "Exponential smoothing", "One value per period"
 MAX_COLUMNS = 6
-_METHOD_HELP = ("Year-to-date amounts (hiå., HIA, YTD) must not be added across months. "
+MAX_UNUSUAL = 0.02      # a larger share than this is a pattern in the data, not single unusual points
+_METHOD_HELP = ("The suggestion comes from the values in the column. Running totals (year to date) must not be added across months. "
                 "'Last value' takes the last amount per account line in each period and then adds the lines up.")
 
 
-@st.cache_data(show_spinner=False, max_entries=8)
-def _parsed(dates: pd.Series) -> pd.Series:
-    """Reading text dates takes seconds on long files, so it is done once per column."""
-    return tp.parse_dates(dates)
-
-
-def _prepare(df: pd.DataFrame) -> pd.DataFrame:
-    df, through = tp.hide_unreported(df)
-    if through is not None:
-        st.caption(f"Actuals and variances after {through:%d %b %Y} are not reported yet and are left out.")
-    return df
-
-
-def _line_picker(df: pd.DataFrame, exclude: list, key: str) -> list:
+def _line_picker(df: pd.DataFrame, date, exclude: list, key: str) -> list:
     options = [c for c in df.columns if c not in exclude]
     return st.multiselect("Columns that identify one account line", options,
-                          default=[c for c in tp.guess_line_columns(df) if c in options], key=key,
+                          default=[c for c in facts.line_columns(df, date) if c in options], key=key,
                           help="Used by 'Last value': the last amount is taken per line before the lines are added up.")
 
 
@@ -37,10 +27,11 @@ def _frequency(box, dates: pd.Series, key: str) -> str:
     return box.selectbox("Period", options, index=options.index(tp.suggest_frequency(dates)), key=key)
 
 
-def _incomplete_note(ends: tuple, freq: str):
+def _incomplete_note(ends: tuple, freq: str, methods):
     which = " and ".join(w for w, cut in zip(("first", "last"), ends) if cut)
     if which:
-        st.caption(f"The data does not cover the whole {which} {freq.lower()}, so amounts there may be too low.")
+        st.caption(f"The data does not cover the whole {which} {freq.lower()}, so "
+                   + ("sums there may be too low." if "sum" in methods else "values there rest on less data."))
 
 
 def _table(data: pd.DataFrame, key: str):
@@ -87,14 +78,18 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     if not chosen:
         st.info("Choose at least one numeric column.")
         return
-    methods = {v: tp.suggest_method(v) if how == AUTO else how for v in chosen}
-    lines = _line_picker(df, [date_col, *chosen], "tp_lines") if "last" in methods.values() else []
+    kinds = {v: facts.measure_kind(df, date_col, v) for v in chosen}
+    methods = {v: k.how if how == AUTO else how for v, k in kinds.items()}
+    if how == AUTO:
+        st.caption("Combined automatically · " + " · ".join(
+            f"**{v}**: {tp.METHODS[k.how].lower()}, {k.reason}" for v, k in kinds.items()))
+    lines = _line_picker(df, date_col, [date_col, *chosen], "tp_lines") if "last" in methods.values() else []
 
-    df = _prepare(df)
+    df = leave_out_unreported(df, date_col, "tp_unreported")
     series = {}
     for v in chosen:
         try:
-            series[v] = tp.aggregate(df, date_col, v, freq, methods[v], lines=lines).iloc[:, 0]
+            series[v] = tp.aggregate(df, date_col, v, freq, methods[v], lines=lines, average=kinds[v].average).iloc[:, 0]
         except ValueError as e:
             st.warning(str(e))
     if not series:
@@ -105,6 +100,10 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     rolled = smoother(pd.DataFrame(series), window) if window > 1 else None
     trend = {v: tp.local_trend(s) if rolled is None else rolled[v] for v, s in series.items()}
     odd = {v: tp.unusual_points(s, tp.day_length(freq)) for v, s in series.items()}
+    noisy = [v for v, u in odd.items() if tp.day_length(freq) > 1 and u.mean() > MAX_UNUSUAL]
+    if noisy:
+        st.caption(f"Unusual points are not marked for {', '.join(noisy)}: these values jump so often that a jump is normal.")
+        odd.update({v: pd.Series(False, index=odd[v].index) for v in noisy})
     gaps = {v: tp.count_gaps(s) for v, s in series.items()}
 
     m = st.columns([1.6, 1.6, 1, 1.1, 1.1, 1.4])
@@ -117,7 +116,7 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     m[4].metric("Unusual points", f"{sum(int(u.sum()) for u in odd.values()):,}",
                 help="More than 3 robust standard deviations from the local trend (median of 7 periods). "
                      "Needs at least 8 periods. The first and last period cannot be judged. Data within a day is compared "
-                     "with the same time on the days around it, with 5 deviations as the limit.")
+                     "with the same time on the days around it, with 6 deviations as the limit.")
     if parsed.isna().any():
         st.warning(f"{int(parsed.isna().sum()):,} rows have no valid date in '{date_col}' and are left out.")
 
@@ -132,10 +131,10 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     formula = f"ewm(span={window}).mean()" if mode == EXPONENTIAL else f"rolling({window}).mean()"
     subtitle = f"{how_text} per {freq.lower()} · " + (f"{formula} · " if window > 1 else "") + "shaded = no data"
     st.plotly_chart(vi.profile_figure(series, trend, odd, title, subtitle, freq, label),
-                    theme=None, key="tp_chart")
-    _incomplete_note(ends, freq)
+                    theme=None, key="profile_chart")
+    _incomplete_note(ends, freq, methods.values())
     data = pd.DataFrame(series)
-    _table(data if rolled is None else data.join(rolled.add_suffix(f" · {label}")), "tp_csv")
+    _table(data if rolled is None else data.join(rolled.add_suffix(f" · {label}")), "profile_csv")
 
 
 def render_trend(df: pd.DataFrame, group_cols: list, value: str):
@@ -156,16 +155,19 @@ def render_trend(df: pd.DataFrame, group_cols: list, value: str):
     df[date_col] = _parsed(df[date_col])
     freq = _frequency(a, df[date_col], f"tr_freq_{date_col}")
     methods = list(tp.METHODS)
-    how = b.selectbox("Combine rows by", methods, index=methods.index(tp.suggest_method(value)), key=f"tr_how_{value}",
+    kind = facts.measure_kind(df, date_col, value)
+    how = b.selectbox("Combine rows by", methods, index=methods.index(kind.how), key=f"tr_how_{value}",
                       format_func=tp.METHODS.get, help=_METHOD_HELP)
     view = c.selectbox("Show as", tp.VIEWS, key="tr_view")
     window = d.number_input("Rolling average (periods)", 1, 60, 1, key="tr_window", help="1 = no rolling average")
     layout = st.radio("Groups as", ["Lines in one chart", "Small panels"], horizontal=True, key="tr_layout") if groups else None
-    lines = _line_picker(df, [value, date_col, *groups], "tr_lines") if how == "last" else []
+    if how == kind.how:
+        st.caption(f"**{tp.METHODS[how]}** is suggested for {value}: {kind.reason}.")
+    lines = _line_picker(df, date_col, [value, date_col, *groups], "tr_lines") if how == "last" else []
 
-    df = _prepare(df)
+    df = leave_out_unreported(df, date_col, "tr_unreported")
     try:
-        wide = tp.by_size(tp.aggregate(df, date_col, value, freq, how, groups, lines), how)
+        wide = tp.by_size(tp.aggregate(df, date_col, value, freq, how, groups, lines, kind.average), how)
     except ValueError as e:
         st.warning(str(e))
         return
@@ -191,5 +193,5 @@ def render_trend(df: pd.DataFrame, group_cols: list, value: str):
         subtitle += f" · {min(limit, data.shape[1])} of {n} groups, largest first" + ("" if panels else ", top 3 in colour")
     draw = vi.panels_figure if panels else vi.trend_figure
     st.plotly_chart(draw(data, smooth, title, subtitle, freq, view), theme=None, key="tr_chart")
-    _incomplete_note(ends, freq)
+    _incomplete_note(ends, freq, [how])
     _table(data, "tr_csv")

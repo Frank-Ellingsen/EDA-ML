@@ -5,12 +5,10 @@ One row per period on a complete time axis. Periods without data are NaN, never 
 """
 from __future__ import annotations
 
-import re
-
 import numpy as np
 import pandas as pd
 
-from src.forecasting import detect_columns
+from src.infer import date_columns, line_columns, measure_kind, parse_dates, unreported  # noqa: F401
 
 # label -> (pandas period, date_range frequency)
 FREQUENCIES = {"Day": ("D", "D"), "Week": ("W", "W-MON"), "Month": ("M", "MS"), "Quarter": ("Q", "QS"),
@@ -26,58 +24,8 @@ VIEWS = ["Values", "Index (start = 100)", "% change"]
 MAX_PERIODS = 150_000
 MAX_CELLS = 5_000_000
 
-_DATE_TEXT = re.compile(r"^(\d{4}[-/.]\d{1,2}([-/.]\d{1,2})?([T ].*)?|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}( .*)?|(19|20)\d{6})$")
-_YEAR_NAME = re.compile(r"(^|[^a-zæøå])(year|år|aar)([^a-zæøå]|$)")
-_YEAR_TO_DATE = re.compile(r"(^|[^a-zæøå])(hiå|hia|ytd)([^a-zæøå]|$)|hittil|year.to.date|^(års|ars|annual.?)bud")
-_RATIO = re.compile(r"%|(^|[^a-zæøå])(pct|percent|prosent|rate|ratio|price|pris|score|temp|temperature|temperatur|humidity|"
-                    r"pressure|speed|direction|radiation)([^a-zæøå]|$)")
-_LINE_NAME = re.compile(r"^(ansvar|funksjon|prosjekt|aktivitet|konto|avdeling|account|department|project|cost.?cent(er|re)|"
-                        r"vendor|product)")
-_REPORTED = re.compile(r"regnskap|avvik|forbruk")
-
 
 # ---- Dates ------------------------------------------------------------------
-def _is_year(s: pd.Series) -> bool:
-    if not (pd.api.types.is_numeric_dtype(s) and _YEAR_NAME.search(str(s.name).lower())):
-        return False
-    v = s.dropna()
-    return len(v) > 0 and bool(((v % 1 == 0) & v.between(1900, 2100)).all())
-
-
-def date_columns(df: pd.DataFrame) -> list:
-    """Date columns first, then text with dates, then year columns. Columns with a single date are left out."""
-    real, text, years = [], [], []
-    for c in df.columns:
-        s = df[c]
-        if pd.api.types.is_datetime64_any_dtype(s):
-            found = real
-        elif _is_year(s):
-            found = years
-        elif s.dtype == object:
-            sample = s.dropna().head(50).astype(str).str.strip()
-            if not len(sample) or sample.str.match(_DATE_TEXT).mean() <= 0.9 or parse_dates(sample).notna().mean() <= 0.9:
-                continue
-            found = text
-        else:
-            continue
-        if s.nunique() > 1:
-            found.append(c)
-    return real + text + years
-
-
-def parse_dates(s: pd.Series) -> pd.Series:
-    """Dates without time zone. Text is read day first (31.12.2026) unless a value like 03/25/2026 shows otherwise."""
-    if pd.api.types.is_datetime64_any_dtype(s):
-        out = s
-    elif pd.api.types.is_numeric_dtype(s):
-        out = pd.to_datetime(s.astype("Int64").astype("string"), format="%Y", errors="coerce")
-    else:
-        t = s.astype("string").str.strip()
-        second = pd.to_numeric(t.str.extract(r"^\d{1,2}/(\d{1,2})/", expand=False), errors="coerce")
-        out = pd.to_datetime(t.astype(object), errors="coerce", format="mixed", dayfirst=not (second > 12).any())
-    return out.dt.tz_localize(None) if out.dt.tz is not None else out
-
-
 def _spacing_days(dates: pd.Series) -> float:
     d = pd.Series(dates.dropna().dt.normalize().unique()).sort_values()
     return float(d.diff().dt.days.median()) if len(d) > 1 else 1.0
@@ -145,43 +93,25 @@ def movement(s: pd.Series, name: str, ends=(False, False)) -> str:
     return f"{name} {word}: {span}"
 
 
-# ---- Columns ----------------------------------------------------------------
-def suggest_method(column) -> str:
-    """'mean' for percentages and rates, 'last' for year-to-date and annual amounts, otherwise 'sum'."""
-    name = str(column).lower()
-    return "mean" if _RATIO.search(name) else "last" if _YEAR_TO_DATE.search(name) else "sum"
-
-
-def guess_line_columns(df: pd.DataFrame) -> list:
-    """Columns that together identify one account line, by name."""
-    return [c for c in df.columns if _LINE_NAME.search(str(c).lower())]
-
-
-def hide_unreported(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Timestamp | None]:
-    """
-    The municipal extract stores 0 for actuals and variances in months that are not reported yet.
-    Returns a copy where these are empty, and the last reported date; other files are returned as they are.
-    """
-    found = detect_columns(df)
-    through = pd.to_datetime(df[found["through"]], errors="coerce").max() if found and found["through"] else pd.NaT
-    if pd.isna(through):
-        return df, None
-    late = parse_dates(df[found["date"]]) > through
-    if not late.any():
-        return df, None
-    cols = [c for c in df.select_dtypes("number").columns if _REPORTED.search(str(c).lower())]
-    out = df.copy()
-    out[cols] = out[cols].astype(float).mask(late)
-    return out, through
+def hide_unreported(df: pd.DataFrame, date) -> tuple[pd.DataFrame, dict]:
+    """A copy where amounts stored as 0 after the last reported date are empty, and {column: last reported date}."""
+    last = unreported(df, date)
+    if not last:
+        return df, {}
+    out, t = df.copy(), parse_dates(df[date])
+    for c, through in last.items():
+        out[c] = out[c].astype(float).mask(t > through)
+    return out, last
 
 
 # ---- Series -----------------------------------------------------------------
-def aggregate(df: pd.DataFrame, date, value, freq: str, how: str, groups=(), lines=()) -> pd.DataFrame:
+def aggregate(df: pd.DataFrame, date, value, freq: str, how: str, groups=(), lines=(), average=None) -> pd.DataFrame:
     """
     Wide table: one row per period (start date), one column per group.
 
     how='last' takes the last date of each line in the period and then adds the lines up. A line without a new row
-    keeps its value until the end of the calendar year. Percentages are averaged instead of added.
+    keeps its value until the end of the calendar year. With `average` (percentages, rates) lines are averaged instead
+    of added; None works it out from the values.
     """
     label = lambda cols: df[list(cols)].astype("string").fillna("(missing)").agg(" | ".join, axis=1)
     d = pd.DataFrame({"t": parse_dates(df[date]), "v": pd.to_numeric(df[value], errors="coerce").astype(float),
@@ -206,7 +136,7 @@ def aggregate(df: pd.DataFrame, date, value, freq: str, how: str, groups=(), lin
     axis = pd.date_range(d.p.min(), d.p.max(), freq="B" if weekdays_only else step, name=str(date))
 
     d = d.dropna(subset=["v"])
-    ratio = suggest_method(value) == "mean"
+    ratio = how == "last" and (measure_kind(df, date, value, list(lines)).average if average is None else average)
     if how == "last":
         by_date = d.groupby(["g", "l", "p", "t"]).v
         per_date = by_date.mean() if ratio else by_date.sum()
@@ -274,14 +204,18 @@ def day_length(freq: str) -> int:
 def unusual_points(s: pd.Series, per_day: int = 1) -> pd.Series:
     """
     Points far from the local trend (centred rolling median): more than 3 robust standard deviations.
-    Data within a day (`per_day` > 1) is compared with the same time on the days around it, so the normal daily
-    swing is not flagged. The limit is then 5, since long series always have some points beyond 3.
+    Data within a day (`per_day` > 1) is compared with the same time on the days around it, and with how much that
+    time of day normally varies, so neither the daily swing nor a quiet night makes the day look unusual. The limit
+    is then 6, since long series always have some points beyond 3.
     """
     if per_day > 1 and len(s) >= 8 * per_day:
-        limit, slot = 5.0, np.arange(len(s)) % per_day
+        slot = np.arange(len(s)) % per_day
         off = s - pd.concat([local_trend(g) for _, g in s.groupby(slot)]).reindex(s.index)
-    else:
-        limit, off = 3.0, s - local_trend(s)
+        off = off - off.median()
+        # At least 10 % of the total variation: solar radiation at night hardly varies at all
+        spread = (off.abs().groupby(slot).median() * 1.4826).clip(lower=0.1 * s.std()).to_numpy()[slot]
+        return (off.abs() > 6 * spread) & (off.abs() > 1e-9 * max(1.0, s.abs().max()))
+    limit, off = 3.0, s - local_trend(s)
     if off.notna().sum() < 8:
         return pd.Series(False, index=s.index)
     off = off - off.median()

@@ -54,7 +54,10 @@ from src.time_series import (
     compute_acf_pacf
 )
 from src.model_pipeline import suggest_features
-from src.ui import budget_page, monitoring_page, sarimax_page, time_charts
+from src import infer
+from src import time_profile as tp
+from src.ui import budget_page, chart_finder_page, facts, monitoring_page, sarimax_page, time_charts
+from src.ui.lazy_tabs import lazy_tabs
 
 # -----------------------------------------------------------------------------
 # App Configuration
@@ -82,22 +85,7 @@ if st.sidebar.button("🧹 Clear Parquet Cache", key="btn_clear_cache"):
             shutil.rmtree(cache_dir)
     st.rerun()
 
-with st.sidebar.expander("📐 Chart Guide (FT Visual Vocabulary)"):
-    st.caption("Pick the chart from the relationship you want to show. "
-               "Rules applied throughout: zero baselines on bars, ≤ 4 semantic colours, "
-               "takeaway titles, subtle value-axis grid, direct labels.")
-    for objective, info in ft.CHART_CATALOG.items():
-        st.markdown(f"**{objective}**: {info['when']}  \n"
-                    f"*Charts:* {', '.join(info['charts'])}  \n"
-                    f"*In this app:* {info['in_app']}")
-    st.markdown(
-        f"<span style='color:{ft.TEAL}'>■</span> primary &nbsp; "
-        f"<span style='color:{ft.POSITIVE}'>■</span> positive &nbsp; "
-        f"<span style='color:{ft.NEGATIVE}'>■</span> negative/alert &nbsp; "
-        f"<span style='color:{ft.WARNING}'>■</span> warning &nbsp; "
-        f"<span style='color:{ft.REFERENCE}'>■</span> reference",
-        unsafe_allow_html=True
-    )
+st.sidebar.caption("📐 Which chart fits? Open **Chart Finder** in PART II.")
 
 active_file_path = None
 if uploaded_file:
@@ -111,11 +99,16 @@ elif selected_file:
 if active_file_path:
     # Load and process data
     df_clean, df_exceptions, dup_count = run_cleaning_pipeline(active_file_path)
-    st.sidebar.success(f"Loaded {len(df_clean)} clean rows ({dup_count} duplicates removed)")
+    if dup_count and st.sidebar.checkbox(
+            f"Remove {dup_count:,} repeated rows", value=False, key="chk_drop_duplicates",
+            help="These rows are equal to an earlier row in every column. That can be an error in the file, but also "
+                 "two real sales or two people, so they are kept unless you remove them."):
+        df_clean = df_clean.drop_duplicates()
+    st.sidebar.success(f"Loaded {len(df_clean):,} rows" + (f" ({dup_count:,} are repeats)" if dup_count else ""))
 
-    num_cols = df_clean.select_dtypes(include=['number']).columns.tolist()
+    # Identifiers and years come last, so the first choice in each list is something that can be measured
+    num_cols = facts.measures(df_clean)
     cat_cols = df_clean.select_dtypes(include=['object', 'category']).columns.tolist()
-    date_cols = df_clean.select_dtypes(include=['datetime']).columns.tolist()
 
     # Automatiskt detekter binære målkolonner (f.eks. 0/1 verdier) og lav-kardinalitets variabler
     binary_target_cols = [col for col in num_cols if set(df_clean[col].dropna().unique()).issubset({0, 1, 0.0, 1.0})]
@@ -124,6 +117,8 @@ if active_file_path:
     # Kombinert kategoriliste som inkluderer 0/1 målvariabler i Hue / Gruppering
     hue_options = list(dict.fromkeys(cat_cols + binary_target_cols + low_card_num_cols))
     group_options = list(dict.fromkeys(hue_options + df_clean.columns.tolist()))
+
+    class_cols = facts.class_targets(df_clean)      # columns that can be predicted as classes
 
     # Major Sections Navigation
     main_section = st.radio(
@@ -147,271 +142,281 @@ if active_file_path:
     # (Based on MachineLearningPart1QAProfiling.pdf)
     # =========================================================================
     if main_section == "PART I: Data QA & Profiling":
-        tab_qa, tab_uni, tab_multi, tab_time = st.tabs([
-            "1️⃣ Preliminary Data QA",
-            "2️⃣ Univariate Profiling",
-            "3️⃣ Multivariate Profiling",
-            "4️⃣ Time Profile"
-        ])
+        tab_qa, tab_uni, tab_multi, tab_time = lazy_tabs("part1_tab", {
+            "1️⃣ Preliminary Data QA": ("radio_qa_",),
+            "2️⃣ Univariate Profiling": ("radio_uni_", "select_uni_"),
+            "3️⃣ Multivariate Profiling": ("select_multi_", "radio_multi_", "select_scatter_", "mselect_pair_",
+                                          "select_pair_", "chk_format_binary_"),
+            "4️⃣ Time Profile": ("tp_",)
+        }, active_file_path)
 
-        with tab_time:
-            time_charts.render_profile(df_clean, num_cols)
+        if tab_time.open:
+            with tab_time:
+                time_charts.render_profile(df_clean, num_cols)
 
         # ---------------------------------------------------------------------
         # 1. Preliminary Data QA
         # -------------------------------------------------------------------- summit
-        with tab_qa:
-            st.subheader("1. Preliminary Data QA (Quality Assurance)")
+        if tab_qa.open:
+            with tab_qa:
+                st.subheader("1. Preliminary Data QA (Quality Assurance)")
             
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Total Rows", len(df_clean))
-            col2.metric("Total Columns", len(df_clean.columns))
-            col3.metric("Numeric Fields", len(num_cols))
-            col4.metric("Categorical/Text Fields", len(cat_cols))
+                col1, col2, col3, col4 = st.columns(4)
+                col1.metric("Total Rows", len(df_clean))
+                col2.metric("Total Columns", len(df_clean.columns))
+                col3.metric("Numeric Fields", len(num_cols))
+                col4.metric("Categorical/Text Fields", len(cat_cols))
 
-            st.write("### Data Quality & Schema Health")
-            qa_summary = []
-            for col in df_clean.columns:
-                qa_summary.append({
-                    "Column": col,
-                    "Data Type": str(df_clean[col].dtype),
-                    "Null Count": int(df_clean[col].isna().sum()),
-                    "Null %": f"{(df_clean[col].isna().mean() * 100):.1f}%",
-                    "Unique Values": int(df_clean[col].nunique()),
-                    "Sample Value": str(df_clean[col].dropna().iloc[0]) if not df_clean[col].dropna().empty else "N/A"
-                })
-            st.dataframe(pd.DataFrame(qa_summary), use_container_width=True)
+                st.write("### Data Quality & Schema Health")
+                qa_summary = []
+                for col in df_clean.columns:
+                    qa_summary.append({
+                        "Column": col,
+                        "Data Type": str(df_clean[col].dtype),
+                        "Null Count": int(df_clean[col].isna().sum()),
+                        "Null %": f"{(df_clean[col].isna().mean() * 100):.1f}%",
+                        "Unique Values": int(df_clean[col].nunique()),
+                        "Sample Value": str(df_clean[col].dropna().iloc[0]) if not df_clean[col].dropna().empty else "N/A"
+                    })
+                st.dataframe(pd.DataFrame(qa_summary), use_container_width=True)
 
-            # 📊 Pandas describe() Summary Statistics, Skewness & Kurtosis
-            st.divider()
-            st.write("### 📈 Deskriptiv Statistikk, Skjevhet (Skewness) & Kurtose (Kurtosis)")
-            desc_mode = st.radio(
-                "Velg datasettomfang for df.describe()",
-                ["Numeriske variabler (Standard + Skew & Kurtosis)", "Alle variabler (include='all')"],
-                horizontal=True,
-                key="radio_qa_describe_mode"
-            )
-            if desc_mode == "Numeriske variabler (Standard + Skew & Kurtosis)":
-                if num_cols:
-                    desc_df = df_clean[num_cols].describe()
-                    skew_s = df_clean[num_cols].skew()
-                    kurt_s = df_clean[num_cols].kurtosis()
-                    skew_df = pd.Series(skew_s, name='skewness').to_frame().T
-                    kurt_df = pd.Series(kurt_s, name='kurtosis').to_frame().T
-                    desc_extended = pd.concat([desc_df, skew_df, kurt_df])
-                    st.dataframe(desc_extended, use_container_width=True)
-                    st.caption("""💡 **Forklaring på formmål:**
+                # 📊 Pandas describe() Summary Statistics, Skewness & Kurtosis
+                st.divider()
+                st.write("### 📈 Deskriptiv Statistikk, Skjevhet (Skewness) & Kurtose (Kurtosis)")
+                desc_mode = st.radio(
+                    "Velg datasettomfang for df.describe()",
+                    ["Numeriske variabler (Standard + Skew & Kurtosis)", "Alle variabler (include='all')"],
+                    horizontal=True,
+                    key="radio_qa_describe_mode"
+                )
+                if desc_mode == "Numeriske variabler (Standard + Skew & Kurtosis)":
+                    if num_cols:
+                        desc_df = df_clean[num_cols].describe()
+                        skew_s = df_clean[num_cols].skew()
+                        kurt_s = df_clean[num_cols].kurtosis()
+                        skew_df = pd.Series(skew_s, name='skewness').to_frame().T
+                        kurt_df = pd.Series(kurt_s, name='kurtosis').to_frame().T
+                        desc_extended = pd.concat([desc_df, skew_df, kurt_df])
+                        st.dataframe(desc_extended, use_container_width=True)
+                        st.caption("""💡 **Forklaring på formmål:**
 - **Skjevhet (Skewness):** > 0 indikerer høyre-skjevhet (lang høyre hale), < 0 indikerer venstre-skjevhet.
 - **Kurtose (Kurtosis):** Høy verdi indikerer tung-halede distribusjoner med flere uteliggere (outliers) enn en normalfordeling.""")
 
-                    # Visualisering av Skjevhet og Kurtose med fargekoding
-                    st.write("#### 📊 Visualisering av Skjevhet (Skewness) og Kurtose (Kurtosis)")
-                    n_skewed = int((skew_s.abs() > 1).sum())
-                    fig_sk = ft.severity_barh_pair(
-                        skew_s, kurt_s,
-                        "Skewness (red: |x| > 1, orange: > 0.5)",
-                        "Excess kurtosis (red: |x| > 3, orange: > 1)",
-                        left_thr=(0.5, 1), right_thr=(1, 3),
-                        suptitle=f"{n_skewed} of {len(num_cols)} numeric columns are highly skewed",
-                        subtitle="Deviation from a symmetric, normal-tailed distribution (0 = normal)"
-                    )
-                    st.pyplot(fig_sk)
+                        # Visualisering av Skjevhet og Kurtose med fargekoding
+                        st.write("#### 📊 Visualisering av Skjevhet (Skewness) og Kurtose (Kurtosis)")
+                        n_skewed = int((skew_s.abs() > 1).sum())
+                        fig_sk = ft.severity_barh_pair(
+                            skew_s, kurt_s,
+                            "Skewness (red: |x| > 1, orange: > 0.5)",
+                            "Excess kurtosis (red: |x| > 3, orange: > 1)",
+                            left_thr=(0.5, 1), right_thr=(1, 3),
+                            suptitle=f"{n_skewed} of {len(num_cols)} numeric columns are highly skewed",
+                            subtitle="Deviation from a symmetric, normal-tailed distribution (0 = normal)"
+                        )
+                        st.pyplot(fig_sk)
+                    else:
+                        st.warning("Ingen numeriske kolonner funnet i dette datasettet.")
                 else:
-                    st.warning("Ingen numeriske kolonner funnet i dette datasettet.")
-            else:
-                st.dataframe(df_clean.describe(include='all').astype(str), use_container_width=True)
+                    st.dataframe(df_clean.describe(include='all').astype(str), use_container_width=True)
 
-            # Markdown & PDF Quality Report Generators
-            st.divider()
-            st.write("### 📜 Data Quality Report & Audit Checklist Generator")
-            markdown_report = generate_data_quality_report(df_clean, os.path.basename(active_file_path), dup_count)
+                # Markdown & PDF Quality Report Generators
+                st.divider()
+                st.write("### 📜 Data Quality Report & Audit Checklist Generator")
+                markdown_report = generate_data_quality_report(df_clean, os.path.basename(active_file_path), dup_count)
 
-            with st.expander("👁️ Forhåndsvis Datakvalitetsrapport"):
-                st.markdown(markdown_report)
+                with st.expander("👁️ Forhåndsvis Datakvalitetsrapport"):
+                    st.markdown(markdown_report)
 
-            col_dl1, col_dl2 = st.columns(2)
-            report_filename_md = f"{os.path.splitext(os.path.basename(active_file_path))[0]}_data_quality_report.md"
-            col_dl1.download_button(
-                label="📥 Last ned Datakvalitetsrapport (.md)",
-                data=markdown_report,
-                file_name=report_filename_md,
-                mime="text/markdown",
-                use_container_width=True,
-                key="btn_download_qa_md"
-            )
-
-            try:
-                pdf_buffer = generate_executive_pdf_report_bytes(df_clean, os.path.basename(active_file_path), dup_count)
-                report_filename_pdf = f"{os.path.splitext(os.path.basename(active_file_path))[0]}_executive_audit_report.pdf"
-                col_dl2.download_button(
-                    label="📄 Last ned Executive Audit PDF (.pdf)",
-                    data=pdf_buffer,
-                    file_name=report_filename_pdf,
-                    mime="application/pdf",
+                col_dl1, col_dl2 = st.columns(2)
+                report_filename_md = f"{os.path.splitext(os.path.basename(active_file_path))[0]}_data_quality_report.md"
+                col_dl1.download_button(
+                    label="📥 Last ned Datakvalitetsrapport (.md)",
+                    data=markdown_report,
+                    file_name=report_filename_md,
+                    mime="text/markdown",
                     use_container_width=True,
-                    key="btn_download_qa_pdf"
+                    key="btn_download_qa_md"
                 )
-            except Exception as e:
-                col_dl2.error(f"Kunne ikke generere PDF: {e}")
 
-            st.divider()
-            st.write("### Raw Data Preview")
-            st.dataframe(df_clean.head(25), use_container_width=True)
+                try:
+                    pdf_buffer = generate_executive_pdf_report_bytes(df_clean, os.path.basename(active_file_path), dup_count)
+                    report_filename_pdf = f"{os.path.splitext(os.path.basename(active_file_path))[0]}_executive_audit_report.pdf"
+                    col_dl2.download_button(
+                        label="📄 Last ned Executive Audit PDF (.pdf)",
+                        data=pdf_buffer,
+                        file_name=report_filename_pdf,
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="btn_download_qa_pdf"
+                    )
+                except Exception as e:
+                    col_dl2.error(f"Kunne ikke generere PDF: {e}")
+
+                st.divider()
+                st.write("### Raw Data Preview")
+                st.dataframe(df_clean.head(25), use_container_width=True)
 
         # ---------------------------------------------------------------------
         # 2. Univariate Profiling
         # ---------------------------------------------------------------------
-        with tab_uni:
-            st.subheader("2. Univariate Profiling (Single Variable Distributions)")
+        if tab_uni.open:
+            with tab_uni:
+                st.subheader("2. Univariate Profiling (Single Variable Distributions)")
             
-            sub_type = st.radio("Select Column Type to Profile", ["Numeric Variables", "Categorical Variables"], horizontal=True, key="radio_uni_type")
-            if sub_type == "Numeric Variables":
-                if not num_cols:
-                    st.warning("No numeric columns available for univariate profiling.")
-                else:
-                    selected_num = st.selectbox("Select Numeric Variable", num_cols, key="select_uni_num")
-                    valid_data = df_clean[selected_num].dropna()
+                sub_type = st.radio("Select Column Type to Profile", ["Numeric Variables", "Categorical Variables"], horizontal=True, key="radio_uni_type")
+                if sub_type == "Numeric Variables":
+                    if not num_cols:
+                        st.warning("No numeric columns available for univariate profiling.")
+                    else:
+                        selected_num = st.selectbox("Select Numeric Variable", num_cols, key="select_uni_num")
+                        valid_data = df_clean[selected_num].dropna()
                     
-                    col_m1, col_m2, col_m3, col_m4, col_m5 = st.columns(5)
-                    col_m1.metric("Mean", f"{valid_data.mean():.2f}")
-                    col_m2.metric("Std Dev", f"{valid_data.std():.2f}")
-                    col_m3.metric("Min", f"{valid_data.min():.2f}")
-                    col_m4.metric("Median (Q2)", f"{valid_data.median():.2f}")
-                    col_m5.metric("Max", f"{valid_data.max():.2f}")
+                        col_m1, col_m2, col_m3, col_m4, col_m5 = st.columns(5)
+                        col_m1.metric("Mean", f"{valid_data.mean():.2f}")
+                        col_m2.metric("Std Dev", f"{valid_data.std():.2f}")
+                        col_m3.metric("Min", f"{valid_data.min():.2f}")
+                        col_m4.metric("Median (Q2)", f"{valid_data.median():.2f}")
+                        col_m5.metric("Max", f"{valid_data.max():.2f}")
 
-                    chart_choice = st.radio(
-                        "Distribution Plot Type",
-                        ["Histogram", "Box Plot", "Violin Plot", "Cumulative (ECDF)"],
-                        horizontal=True, key="radio_uni_plot",
-                        help="FT Visual Vocabulary · Distribution: histogram for shape, box plot for outliers, "
-                             "violin for shape + quartiles, ECDF for percentile thresholds."
-                    )
-                    skew_v = valid_data.skew() if len(valid_data) > 2 else 0.0
-                    shape = "right-skewed" if skew_v > 0.5 else "left-skewed" if skew_v < -0.5 else "roughly symmetric"
-                    fig = ft.distribution_plot(
-                        valid_data, kind=chart_choice,
-                        title=f"{selected_num} is {shape}" if chart_choice == "Histogram" else None,
-                        subtitle=f"n = {len(valid_data):,} non-missing values · skewness {skew_v:+.2f}",
-                        xlabel=selected_num
-                    )
-                    st.pyplot(fig)
+                        chart_choice = st.radio(
+                            "Distribution Plot Type",
+                            ["Histogram", "Box Plot", "Violin Plot", "Cumulative (ECDF)"],
+                            horizontal=True, key="radio_uni_plot",
+                            help="FT Visual Vocabulary · Distribution: histogram for shape, box plot for outliers, "
+                                 "violin for shape + quartiles, ECDF for percentile thresholds."
+                        )
+                        skew_v = valid_data.skew() if len(valid_data) > 2 else 0.0
+                        shape = "right-skewed" if skew_v > 0.5 else "left-skewed" if skew_v < -0.5 else "roughly symmetric"
+                        fig = ft.distribution_plot(
+                            valid_data, kind=chart_choice,
+                            title=f"{selected_num} is {shape}" if chart_choice == "Histogram" else None,
+                            subtitle=f"n = {len(valid_data):,} non-missing values · skewness {skew_v:+.2f}",
+                            xlabel=selected_num
+                        )
+                        st.pyplot(fig)
 
-            else:
-                if not cat_cols:
-                    st.warning("No categorical columns available.")
                 else:
-                    selected_cat = st.selectbox("Select Categorical Variable", cat_cols, key="select_uni_cat")
-                    st.write("### Frequency Counts")
-                    vc = df_clean[selected_cat].value_counts()
-                    st.dataframe(vc.reset_index())
+                    if not cat_cols:
+                        st.warning("No categorical columns available.")
+                    else:
+                        selected_cat = st.selectbox("Select Categorical Variable", cat_cols, key="select_uni_cat")
+                        st.write("### Frequency Counts")
+                        vc = df_clean[selected_cat].value_counts()
+                        st.dataframe(vc.reset_index())
 
-                    top_share = vc.iloc[0] / vc.sum() if len(vc) else 0
-                    fig = ft.ranked_barh(
-                        vc, title=f"“{vc.index[0]}” accounts for {top_share:.0%} of records" if len(vc) else selected_cat,
-                        subtitle=f"Record count per category, top 15 of {len(vc):,} · {selected_cat}",
-                        xlabel="Records", fmt="{:,.0f}", top_n=15
-                    )
-                    st.pyplot(fig)
+                        top_share = vc.iloc[0] / vc.sum() if len(vc) else 0
+                        fig = ft.ranked_barh(
+                            vc, title=f"“{vc.index[0]}” accounts for {top_share:.0%} of records" if len(vc) else selected_cat,
+                            subtitle=f"Record count per category, top 15 of {len(vc):,} · {selected_cat}",
+                            xlabel="Records", fmt="{:,.0f}", top_n=15
+                        )
+                        st.pyplot(fig)
 
         # ---------------------------------------------------------------------
         # 3. Multivariate Profiling & Seaborn Pair Plots
         # ---------------------------------------------------------------------
-        with tab_multi:
-            st.subheader("3. Multivariate Profiling (Multi-Variable Relationships)")
+        if tab_multi.open:
+            with tab_multi:
+                st.subheader("3. Multivariate Profiling (Multi-Variable Relationships)")
             
-            multi_mode = st.selectbox(
-                "Analysis Type",
-                ["Correlation Matrix", "Grouped Box / Violin Plot", "Scatter Plot", "Seaborn Pair Plot"],
-                key="select_multi_mode"
-            )
+                multi_mode = st.selectbox(
+                    "Analysis Type",
+                    ["Correlation Matrix", "Grouped Box / Violin Plot", "Scatter Plot", "Seaborn Pair Plot"],
+                    key="select_multi_mode"
+                )
 
-            if multi_mode == "Correlation Matrix":
-                if len(num_cols) < 2:
-                    st.warning("Requires at least 2 numeric columns.")
-                else:
-                    corr = df_clean[num_cols].corr()
-                    st.pyplot(ft.correlation_heatmap(corr))
-
-            elif multi_mode == "Grouped Box / Violin Plot":
-                if not num_cols or not cat_cols:
-                    st.warning("Requires at least 1 numeric and 1 categorical column.")
-                else:
-                    num_v = st.selectbox("Numeric Value Column", num_cols, key="select_multi_box_num")
-                    cat_v = st.selectbox("Category Column (X-Axis)", hue_options if hue_options else cat_cols, key="select_multi_box_cat")
-                    plot_kind = st.radio("Type", ["Boxplot", "Violin Plot"], horizontal=True, key="radio_multi_box_kind")
-                    
-                    st.pyplot(ft.grouped_distribution(df_clean, cat_v, num_v, kind=plot_kind))
-
-            elif multi_mode == "Scatter Plot":
-                if len(num_cols) < 2:
-                    st.warning("Requires at least 2 numeric columns.")
-                else:
-                    x_v = st.selectbox("X-Axis Variable", num_cols, index=0, key="select_scatter_x")
-                    y_v = st.selectbox("Y-Axis Variable", num_cols, index=min(1, len(num_cols)-1), key="select_scatter_y")
-                    hue_v = st.selectbox("Hue (Color Grouping)", [None] + hue_options, key="select_scatter_hue")
-                    st.caption("FT Visual Vocabulary · Correlation. Hue is capped at 4 colours (3 largest groups + 'Other'); "
-                               "without hue, > 5,000 points switch to a density hexbin.")
-                    st.pyplot(ft.scatter_relationship(df_clean, x_v, y_v, hue=hue_v))
-
-            elif multi_mode == "Seaborn Pair Plot":
-                if len(num_cols) < 2:
-                    st.warning("Seaborn Pair Plot krever minst 2 numeriske kolonner.")
-                else:
-                    st.markdown("**Seaborn Pair Plot** viser parvise relasjoner og distribusjoner for valgte numeriske variabler (Ref: *FT Visual Guide / Multivariate Profiling*).")
-                    col_pp1, col_pp2 = st.columns(2)
-                    selected_pair_cols = col_pp1.multiselect(
-                        "Velg variabler som skal inkluderes (2-6 anbefales)",
-                        num_cols,
-                        default=num_cols[:min(4, len(num_cols))],
-                        key="mselect_pair_vars"
-                    )
-                    pair_hue = col_pp2.selectbox(
-                        "Kategorisk gruppering (Hue) [Inkl. 0/1 Målkolonner]",
-                        [None] + hue_options,
-                        key="select_pair_hue"
-                    )
-
-                    format_binary_hue = st.checkbox(
-                        "🏷️ Formater 0/1 som diskrete kategoriske klasser",
-                        value=True,
-                        help="Konverterer numeriske 0/1 verdier til diskrete streng-kategorier slik at Seaborn fargekoder dem som adskilte klasser.",
-                        key="chk_format_binary_hue"
-                    )
-
-                    if len(selected_pair_cols) < 2:
-                        st.warning("Velg minst 2 variabler for å generere Pair Plot.")
+                if multi_mode == "Correlation Matrix":
+                    if len(num_cols) < 2:
+                        st.warning("Requires at least 2 numeric columns.")
                     else:
-                        with st.spinner("Genererer Seaborn Pair Plot..."):
-                            try:
-                                df_pair_plot = df_clean.copy()
-                                if pair_hue and format_binary_hue:
-                                    df_pair_plot[pair_hue] = df_pair_plot[pair_hue].astype(str)
+                        corr = df_clean[num_cols].corr()
+                        st.pyplot(ft.correlation_heatmap(corr))
 
-                                pair_kws = {}
-                                if pair_hue:
-                                    pair_kws["palette"] = ft.categorical_palette(df_pair_plot[pair_hue].nunique())
-                                else:
-                                    pair_kws["plot_kws"] = {"color": ft.TEAL, "alpha": 0.5, "s": 14}
-                                    pair_kws["diag_kws"] = {"color": ft.TEAL}
-                                pair_grid = sns.pairplot(df_pair_plot, vars=selected_pair_cols, hue=pair_hue,
-                                                         corner=True, **pair_kws)
-                                pair_grid.figure.suptitle("Pairwise relationships", x=0.01, ha="left",
-                                                          fontweight="bold", fontsize=14, y=1.01)
-                                st.pyplot(pair_grid.figure)
-                            except Exception as e:
-                                st.error(f"Kunne ikke generere Pair Plot: {e}")
+                elif multi_mode == "Grouped Box / Violin Plot":
+                    if not num_cols or not cat_cols:
+                        st.warning("Requires at least 1 numeric and 1 categorical column.")
+                    else:
+                        num_v = st.selectbox("Numeric Value Column", num_cols, key="select_multi_box_num")
+                        cat_v = st.selectbox("Category Column (X-Axis)", hue_options if hue_options else cat_cols, key="select_multi_box_cat")
+                        plot_kind = st.radio("Type", ["Boxplot", "Violin Plot"], horizontal=True, key="radio_multi_box_kind")
+                    
+                        st.pyplot(ft.grouped_distribution(df_clean, cat_v, num_v, kind=plot_kind))
+
+                elif multi_mode == "Scatter Plot":
+                    if len(num_cols) < 2:
+                        st.warning("Requires at least 2 numeric columns.")
+                    else:
+                        x_v = st.selectbox("X-Axis Variable", num_cols, index=0, key="select_scatter_x")
+                        y_v = st.selectbox("Y-Axis Variable", num_cols, index=min(1, len(num_cols)-1), key="select_scatter_y")
+                        hue_v = st.selectbox("Hue (Color Grouping)", [None] + hue_options, key="select_scatter_hue")
+                        st.caption("FT Visual Vocabulary · Correlation. Hue is capped at 4 colours (3 largest groups + 'Other'); "
+                                   "without hue, > 5,000 points switch to a density hexbin.")
+                        st.pyplot(ft.scatter_relationship(df_clean, x_v, y_v, hue=hue_v))
+
+                elif multi_mode == "Seaborn Pair Plot":
+                    if len(num_cols) < 2:
+                        st.warning("Seaborn Pair Plot krever minst 2 numeriske kolonner.")
+                    else:
+                        st.markdown("**Seaborn Pair Plot** viser parvise relasjoner og distribusjoner for valgte numeriske variabler (Ref: *FT Visual Guide / Multivariate Profiling*).")
+                        col_pp1, col_pp2 = st.columns(2)
+                        selected_pair_cols = col_pp1.multiselect(
+                            "Velg variabler som skal inkluderes (2-6 anbefales)",
+                            num_cols,
+                            default=num_cols[:min(4, len(num_cols))],
+                            key="mselect_pair_vars"
+                        )
+                        pair_hue = col_pp2.selectbox(
+                            "Kategorisk gruppering (Hue) [Inkl. 0/1 Målkolonner]",
+                            [None] + hue_options,
+                            key="select_pair_hue"
+                        )
+
+                        format_binary_hue = st.checkbox(
+                            "🏷️ Formater 0/1 som diskrete kategoriske klasser",
+                            value=True,
+                            help="Konverterer numeriske 0/1 verdier til diskrete streng-kategorier slik at Seaborn fargekoder dem som adskilte klasser.",
+                            key="chk_format_binary_hue"
+                        )
+
+                        if len(selected_pair_cols) < 2:
+                            st.warning("Velg minst 2 variabler for å generere Pair Plot.")
+                        else:
+                            with st.spinner("Genererer Seaborn Pair Plot..."):
+                                try:
+                                    df_pair_plot = df_clean.copy()
+                                    if pair_hue and format_binary_hue:
+                                        df_pair_plot[pair_hue] = df_pair_plot[pair_hue].astype(str)
+
+                                    pair_kws = {}
+                                    if pair_hue:
+                                        pair_kws["palette"] = ft.categorical_palette(df_pair_plot[pair_hue].nunique())
+                                    else:
+                                        pair_kws["plot_kws"] = {"color": ft.TEAL, "alpha": 0.5, "s": 14}
+                                        pair_kws["diag_kws"] = {"color": ft.TEAL}
+                                    pair_grid = sns.pairplot(df_pair_plot, vars=selected_pair_cols, hue=pair_hue,
+                                                             corner=True, **pair_kws)
+                                    pair_grid.figure.suptitle("Pairwise relationships", x=0.01, ha="left",
+                                                              fontweight="bold", fontsize=14, y=1.01)
+                                    st.pyplot(pair_grid.figure)
+                                except Exception as e:
+                                    st.error(f"Kunne ikke generere Pair Plot: {e}")
 
     # =========================================================================
     # PART II: EXPLORATORY DATA ANALYSIS (EDA)
     # (Based on DataScienceinPythonDataPrepEDA-230717-120846.pdf)
     # =========================================================================
     elif main_section == "PART II: Exploratory Data Analysis (EDA)":
-        tab_slice, tab_auto, tab_prep, tab_duck = st.tabs([
-            "📊 Data Grouping & Aggregations",
-            "🧩 Interactive & Automated Reports",
-            "🛠️ Modeling Preparation & Feature Engineering",
-            "🦆 DuckDB SQL Workspace"
-        ])
+        tab_slice, tab_auto, tab_prep, tab_duck, tab_finder = lazy_tabs("part2_tab", {
+            "📊 Data Grouping & Aggregations": (),
+            "🧩 Interactive & Automated Reports": (),
+            "🛠️ Modeling Preparation & Feature Engineering": (),
+            "🦆 DuckDB SQL Workspace": (),
+            "📐 Chart Finder": ("cf_",)
+        }, active_file_path)
+
+        if tab_finder.open:
+            with tab_finder:
+                chart_finder_page.render(df_clean)
 
         # ---------------------------------------------------------------------
         # 1. Grouping & Aggregations
@@ -569,8 +574,9 @@ if active_file_path:
             if prep_mode == "Variance Analysis":
                 if len(num_cols) >= 2:
                     col1, col2 = st.columns(2)
-                    b_col = col1.selectbox("Budget Column", num_cols, index=0, key="select_audit_budget")
-                    a_col = col2.selectbox("Actual Column", num_cols, index=min(1, len(num_cols)-1), key="select_audit_actual")
+                    pair = facts.budget_columns(df_clean) or {"budget": num_cols[0], "actual": num_cols[1]}
+                    b_col = col1.selectbox("Budget Column", num_cols, index=num_cols.index(pair["budget"]), key="select_audit_budget")
+                    a_col = col2.selectbox("Actual Column", num_cols, index=num_cols.index(pair["actual"]), key="select_audit_actual")
                     res_df = calculate_variances(df_clean, b_col, a_col)
                     st.dataframe(res_df[['variance', 'variance_pct', 'status', 'exception_flag']].head(20))
 
@@ -669,8 +675,8 @@ if active_file_path:
 
             all_cols_list = df_clean.columns.tolist()
             default_y_idx = 0
-            if binary_target_cols:
-                default_y_idx = all_cols_list.index(binary_target_cols[0])
+            if class_cols:
+                default_y_idx = all_cols_list.index(class_cols[0])
 
             target_col = col_target.selectbox(
                 "Select Target Variable (y)",
@@ -714,7 +720,7 @@ if active_file_path:
                 num_cols_fe = df_x.select_dtypes(include=['number']).columns.tolist()
                 cat_cols_fe = df_x.select_dtypes(include=['object', 'category']).columns.tolist() + [c for c in all_cols_list if c in cat_cols or c in binary_target_cols or c in low_card_num_cols]
                 cat_cols_fe = list(dict.fromkeys(cat_cols_fe))
-                date_cols_fe = [c for c in all_cols_list if pd.api.types.is_datetime64_any_dtype(df_clean[c]) or 'date' in c.lower() or 'dato' in c.lower() or 'time' in c.lower()]
+                date_cols_fe = infer.date_columns(df_clean)
 
                 with tab_fe_math:
                     st.write("##### 📐 Mathematical Calculations Between Features")
@@ -1124,7 +1130,8 @@ if active_file_path:
             st.markdown("Forutsig diskrete kategorier eller binære utfall (Ref: *Data Science in Python - Classification*).")
 
             col_c1, col_c2 = st.columns(2)
-            cls_target = col_c1.selectbox("Velg Målkolonne (Target y)", num_cols + cat_cols, index=0, key="ml_cls_target")
+            cls_target = col_c1.selectbox("Velg Målkolonne (Target y)", list(dict.fromkeys(class_cols + cat_cols + num_cols)), index=0, key="ml_cls_target",
+                                            help="Kolonner med få ulike verdier står først, siden de kan forutsies som klasser.")
             cls_algo = col_c2.selectbox(
                 "Velg Klassifiseringsalgoritme",
                 ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes", "Voting Classifier (Soft Ensemble)"],
@@ -1511,7 +1518,8 @@ if active_file_path:
                 col_py1, col_py2 = st.columns(2)
                 py_task_type = col_py1.selectbox("Select Machine Learning Task", ["Classification", "Regression"], key="select_pycaret_task")
                 
-                target_options = num_cols + cat_cols if (num_cols + cat_cols) else df_clean.columns.tolist()
+                target_options = (list(dict.fromkeys(class_cols + cat_cols + num_cols)) if py_task_type == "Classification"
+                                  else num_cols) or df_clean.columns.tolist()
                 py_target = col_py2.selectbox("Select Target Variable (y)", target_options, index=0 if target_options else None, key="select_pycaret_target")
 
                 available_py_feats = [c for c in df_clean.columns if c != py_target]
@@ -1751,7 +1759,7 @@ if active_file_path:
         ])
 
         # Find text columns
-        text_cols = cat_cols if cat_cols else df_clean.select_dtypes(include=['object']).columns.tolist()
+        text_cols = infer.text_columns(df_clean)     # the column with the most words first
 
         with tab_nlp_dtm:
             st.subheader("1. Text Vectorization & Document-Term Matrix (DTM)")
@@ -1767,11 +1775,11 @@ if active_file_path:
                     with st.spinner("Vektoriserer tekst..."):
                         try:
                             text_series = df_clean[selected_text_col].dropna().astype(str)
-                            dtm_df, top_words = build_dtm_matrix(text_series, method="tfidf" if "TF-IDF" in vec_method else "count", max_features=max_features_val)
+                            dtm_df, _, fig_terms = build_dtm_matrix(text_series, method="tfidf" if "TF-IDF" in vec_method else "word_count", max_features=max_features_val)
 
                             st.success(f"DTM generert med suksess ({dtm_df.shape[0]} dokumenter, {dtm_df.shape[1]} ord)!")
                             st.write("#### 📊 Topp Frekvente Ord / TF-IDF Vekter")
-                            st.dataframe(top_words, use_container_width=True)
+                            st.pyplot(fig_terms)
 
                             st.write("#### 📄 Preview av Document-Term Matrix (DTM)")
                             st.dataframe(dtm_df.head(15), use_container_width=True)
@@ -1788,9 +1796,14 @@ if active_file_path:
                     with st.spinner("Analyserer tekstsentiment..."):
                         try:
                             text_series = df_clean[selected_sent_col].dropna().astype(str)
-                            sent_df = analyze_lexicon_sentiment(text_series)
+                            sent_df, fig_sent = analyze_lexicon_sentiment(text_series)
+                            covered = ((sent_df['Pos_Words'] + sent_df['Neg_Words']) > 0).mean()
                             
                             st.success("Sentimentanalyse fullført!")
+                            (st.warning if covered < 0.5 else st.caption)(
+                                f"{covered:.0%} av tekstene inneholder ord fra den innebygde engelske ordlisten. "
+                                "Resten vises som nøytrale fordi ordene er ukjente, ikke fordi teksten er nøytral.")
+                            st.pyplot(fig_sent)
                             
                             st.write("#### 📊 Sentiment-fordeling")
                             st.dataframe(sent_df['Sentiment'].value_counts().reset_index())
@@ -1813,7 +1826,7 @@ if active_file_path:
                     with st.spinner("Identifiserer gjennomgående temaer i teksten..."):
                         try:
                             text_series = df_clean[selected_topic_col].dropna().astype(str)
-                            topics_summary, doc_topics = run_nmf_topic_modeling(text_series, n_topics=n_topics_val)
+                            topics_summary, doc_topics, _, _ = run_nmf_topic_modeling(text_series, n_topics=n_topics_val)
 
                             st.success(f"Funnet {n_topics_val} gjennomgående temaer!")
                             st.write("#### 🏷️ Ekstraherte Temaer og Nøkkelord")
@@ -1845,12 +1858,13 @@ if active_file_path:
         with tab_ts_prof:
             st.subheader("1. Time Series Profiling & Decomposition")
 
+            ts_dates = infer.date_columns(df_clean)
             col_ts1, col_ts2, col_ts3 = st.columns(3)
             
             date_col_choice = col_ts1.selectbox(
                 "Velg Dato / Tidskolonne",
-                [None] + date_cols + [c for c in df_clean.columns if c not in date_cols],
-                index=1 if date_cols else 0,
+                [None] + ts_dates,
+                index=1 if ts_dates else 0,
                 key="ts_date_col_select"
             )
 
@@ -1861,18 +1875,22 @@ if active_file_path:
                 key="ts_target_select"
             )
 
+            # Several rows per date are not a series until they are combined
+            freq_names = ["Ingen (Rådata)", "Daglig (D)", "Ukentlig (W)", "Månedlig (MS)", "Kvartalsvis (QS)", "Årlig (YS)"]
+            ts_when = facts.parsed(df_clean[date_col_choice]) if date_col_choice else None
+            repeated = ts_when is not None and ts_when.dropna().duplicated().any()
             resample_freq = col_ts3.selectbox(
                 "Aggregeringsfrekvens (Resample)",
-                ["Ingen (Rådata)", "Daglig (D)", "Ukentlig (W)", "Månedlig (MS)", "Kvartalsvis (QS)", "Årlig (YS)"],
-                index=0,
-                key="ts_resample_freq"
+                freq_names,
+                index=1 + list(tp.FREQUENCIES).index(tp.suggest_frequency(ts_when)) if repeated else 0,
+                key=f"ts_resample_freq_{date_col_choice}"
             )
 
             if ts_target:
                 df_ts = df_clean.copy()
 
                 if date_col_choice:
-                    df_ts[date_col_choice] = pd.to_datetime(df_ts[date_col_choice], errors='coerce')
+                    df_ts[date_col_choice] = ts_when
                     df_ts = df_ts.dropna(subset=[date_col_choice]).sort_values(by=date_col_choice).set_index(date_col_choice)
 
                 series_y = df_ts[ts_target].dropna()
@@ -1885,7 +1903,13 @@ if active_file_path:
                     "Årlig (YS)": "YS"
                 }
                 if resample_freq != "Ingen (Rådata)" and isinstance(series_y.index, pd.DatetimeIndex):
-                    series_y = series_y.resample(freq_map[resample_freq]).mean().dropna()
+                    ts_kind = facts.measure_kind(df_clean, date_col_choice, ts_target)
+                    series_y = tp.aggregate(
+                        df_clean, date_col_choice, ts_target, list(tp.FREQUENCIES)[freq_names.index(resample_freq) - 1], ts_kind.how,
+                        lines=facts.line_columns(df_clean, date_col_choice) if ts_kind.how == "last" else (),
+                        average=ts_kind.average).iloc[:, 0].dropna()
+                    st.caption(f"Radene er samlet med {({'sum': 'sum', 'mean': 'snitt', 'last': 'siste verdi'})[ts_kind.how]} "
+                               f"({ts_kind.reason}).")
 
                 st.write(f"### 📈 Tidsserie: `{ts_target}` ({len(series_y)} observasjoner)")
 

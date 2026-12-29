@@ -10,15 +10,32 @@ from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.decomposition import NMF
 
 
+def _stop_words(texts: pd.Series):
+    """English stop words for English text; for other languages the short words that are found in many of the texts."""
+    words = texts.head(500).str.lower().str.findall(r"\w+")
+    if words.map(lambda w: bool({"the", "and", "is", "of"} & set(w))).mean() > 0.3:
+        return "english"
+    seen = words.map(set).explode().value_counts() / max(len(words), 1)
+    return [w for w, share in seen.items() if isinstance(w, str) and len(w) <= 4 and share > 0.1] or None
+
+
+def _need_words(texts: pd.Series):
+    if texts.str.count(r"\w\w+").sum() == 0:
+        raise ValueError("Kolonnen har ingen ord å analysere. Velg en kolonne med tekst.")
+
+
 # =============================================================================
 # 1. TEXT VECTORIZATION & DOCUMENT-TERM MATRIX (DTM)
 # =============================================================================
-def build_dtm_matrix(series: pd.Series, method="tfidf", max_features=30, ngram_range=(1, 1), stop_words="english"):
+def build_dtm_matrix(series: pd.Series, method="tfidf", max_features=30, ngram_range=(1, 1), stop_words="auto"):
     """
     Renser tekst, vektoriserer og genererer Document-Term Matrix (DTM).
     Ref: Natural Language Processing in Python.pdf
     """
     clean_series = series.dropna().astype(str)
+    _need_words(clean_series)
+    if stop_words == "auto":
+        stop_words = _stop_words(clean_series)
 
     if method == "word_count":
         vectorizer = CountVectorizer(max_features=max_features, ngram_range=ngram_range, stop_words=stop_words)
@@ -143,9 +160,12 @@ def run_nmf_topic_modeling(series: pd.Series, n_topics=3, top_n_words=8, max_fea
     """
     clean_series = series.dropna().astype(str)
 
-    tfidf = TfidfVectorizer(max_features=max_features, stop_words="english")
+    _need_words(clean_series)
+    tfidf = TfidfVectorizer(max_features=max_features, stop_words=_stop_words(clean_series))
     dtm = tfidf.fit_transform(clean_series)
     feature_names = tfidf.get_feature_names_out()
+    if min(dtm.shape) < n_topics:
+        raise ValueError(f"Teksten har for få ulike ord eller rader til {n_topics} temaer. Velg færre temaer eller en kolonne med mer tekst.")
 
     nmf = NMF(n_components=n_topics, random_state=42)
     topic_matrix = nmf.fit_transform(dtm)

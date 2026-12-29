@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from src import forecasting as fc
+from src import infer
 from src.cli import main
 from src.time_series import build_dated_series, fit_sarimax
 
@@ -12,8 +13,8 @@ ERP = "data/simulated_erp_oppvekst_2026.csv"
 @pytest.fixture(scope="module")
 def erp():
     df = pd.read_csv(ERP, sep=";", encoding="utf-8-sig")
-    c = fc.detect_columns(df)
-    m = fc.monthly_budget_actual(df, c["date"], c["budget"], c["actual"], c["units"], True, df[c["through"]].max())
+    c = infer.budget_columns(df)
+    m = fc.monthly_budget_actual(df, c["date"], c["budget"], c["actual"], c["units"], c["cumulative"], c["through"])
     return m, c["units"]
 
 
@@ -56,3 +57,10 @@ def test_dated_series_and_sarimax():
     _, table, _, metrics, _ = fit_sarimax(s.y, forecast_steps=5)
     assert table.index[0] == pd.Timestamp("2026-03-02")
     assert metrics["MAE"] < metrics["Naive MAE"] and abs(table.forecast.iloc[0] - 60) < 2
+
+
+def test_units_that_do_not_exist_together_are_not_invented():
+    rows = [(a, b, p, 100.0, 110.0 if p.month <= 8 else np.nan) for a, b in (("x", "1"), ("y", "2"))
+            for p in pd.date_range("2026-01-01", periods=12, freq="MS")]
+    r = fc.forecast_year(pd.DataFrame(rows, columns=["a", "b", "period", "budget", "actual"]), ["a", "b"], "remaining_budget")
+    assert len(r["summary"]) == 2 and r["path"].forecast.iloc[-1] == 2 * (8 * 110 + 4 * 100)

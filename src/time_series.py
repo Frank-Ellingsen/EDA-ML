@@ -1,5 +1,7 @@
 import numpy as np
 import pandas as pd
+
+from src.infer import parse_dates
 import matplotlib.pyplot as plt
 
 from src import viz_style as ft
@@ -14,6 +16,9 @@ def run_adf_test(series: pd.Series) -> dict:
     if len(clean_s) < 10:
         return {"error": "Under 10 datapunkter er tilgjengelig for ADF-test."}
     
+    if clean_s.nunique() == 1:
+        return {"error": "Alle verdiene er like, så det er ingenting å teste."}
+
     res = adfuller(clean_s)
     p_val = res[1]
     is_stat = p_val < 0.05
@@ -69,7 +74,7 @@ def build_dated_series(df: pd.DataFrame, date_col: str, value_cols: list, freq: 
     One row per period, in date order. Periods without data stay empty (NaN), not 0,
     so missing data is not read as zero activity.
     """
-    dates = pd.to_datetime(df[date_col], errors="coerce")
+    dates = parse_dates(df[date_col])
     if dates.isna().all():
         raise ValueError(f"'{date_col}' inneholder ingen gyldige datoer.")
     data = df.loc[dates.notna(), value_cols].set_index(pd.DatetimeIndex(dates[dates.notna()]))
