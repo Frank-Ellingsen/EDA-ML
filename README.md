@@ -64,8 +64,6 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 .venv\Scripts\Activate.ps1
 ```
 
-> **Merk:** `requirements.txt` låser `setuptools` under 82, slik at `ydata-profiling` kan laste `pkg_resources` uten feil.
-
 ### 2. Generer testdata (valgfritt)
 
 ```powershell
