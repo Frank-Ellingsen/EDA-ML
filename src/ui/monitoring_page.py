@@ -4,6 +4,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+from src.glossary import tip
 from src import monitoring as mon
 from src import service
 from src import viz_style as ft
@@ -53,7 +54,7 @@ def save_model(key: str):
 
 
 def scoring_tab():
-    st.subheader("4. Prediksjon på nye data")
+    st.subheader("4. Prediksjon på nye data", help=tip("H: 4. Prediksjon"))
     st.markdown("Filen må ha de samme kolonnene som modellen ble trent på. Alle rader beholdes, og kjøringen logges.")
     reg = Registry()
     models = _models(reg).query("status != 'retired'")
@@ -61,10 +62,12 @@ def scoring_tab():
         st.info("Ingen lagrede modeller ennå. Tren en modell og lagre den først.")
         return
     options = {m["model_id"]: m for m in models.sort_values("status").to_dict("records")}    # approved first
-    model_id = st.selectbox("Modell", list(options), format_func=lambda i: _label(options[i]), key="score_model")
+    model_id = st.selectbox("Modell", list(options), format_func=lambda i: _label(options[i]), key="score_model",
+        help=tip("score_model"))
     if options[model_id]["status"] != "approved":
         st.warning("Modellen er ikke godkjent. Bruk resultatet bare til test.")
-    file = st.file_uploader("Nytt datasett (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_unseen_file")
+    file = st.file_uploader("Nytt datasett (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_unseen_file",
+        help=tip("uploader_unseen_file"))
     if not file:
         return
     path = save_upload(file)
@@ -74,7 +77,7 @@ def scoring_tab():
         st.error(f"Kunne ikke lese filen: {e}")
         return
     key = st.selectbox("Unik rad-ID (trengs for å koble på fasit senere)", [None] + columns,
-                       format_func=lambda c: c or "Radnummer", key="score_key")
+                       format_func=lambda c: c or "Radnummer", key="score_key", help=tip("score_key"))
     if st.button("🚀 Beregn prediksjoner", key="btn_score"):
         try:
             st.session_state["score_result"] = service.score_file(reg, model_id, path, key, allow_unapproved=True)
@@ -101,7 +104,8 @@ def _model_tab(reg, models):
     show = models[["model_id", "name", "version", "algorithm", "target", "status", "created_at", "created_by"]]
     st.dataframe(show.assign(status=show.status.map(STATUS)), width="stretch", hide_index=True)
     options = {m["model_id"]: m for m in models.to_dict("records")}
-    m = reg.get(st.selectbox("Modell", list(options), format_func=lambda i: _label(options[i]), key="mon_model"))
+    m = reg.get(st.selectbox("Modell", list(options), format_func=lambda i: _label(options[i]), key="mon_model",
+        help=tip("mon_model")))
     left, right = st.columns(2)
     left.write("**Resultat på testdata**")
     left.dataframe(pd.Series(m["metrics"], name="Verdi", dtype=float).round(4), width="stretch")
@@ -121,8 +125,8 @@ def _model_tab(reg, models):
         return
     with st.form("status_form", clear_on_submit=True):
         st.write("**Godkjenn eller fas ut**")
-        actor = st.text_input("Navn eller rolle")
-        comment = st.text_input("Begrunnelse")
+        actor = st.text_input("Navn eller rolle", help=tip("Navn eller rolle"))
+        comment = st.text_input("Begrunnelse", help=tip("Begrunnelse"))
         a, b = st.columns(2)
         ok = a.form_submit_button("✅ Godkjenn", disabled=m["status"] == "approved")
         out = b.form_submit_button("Fas ut")
@@ -136,7 +140,7 @@ def _model_tab(reg, models):
 
 def _drift_tab(reg, models):
     names = models.name.unique().tolist()
-    name = st.selectbox("Modellnavn", names, key="mon_drift_name")
+    name = st.selectbox("Modellnavn", names, key="mon_drift_name", help=tip("Drift"))
     runs = reg.query("SELECT r.run_id, r.model_id, r.started_at, r.row_count, r.drift_level, m.version FROM run r "
                      "JOIN model m USING (model_id) WHERE m.name = ? AND r.kind = 'scoring' AND r.status = 'ok' "
                      "ORDER BY r.started_at, r.rowid", (name,))
@@ -145,7 +149,8 @@ def _drift_tab(reg, models):
         return
     info = runs.set_index("run_id")
     run_id = st.selectbox("Kjøring", runs.run_id[::-1].tolist(), key="mon_run", format_func=lambda i: (
-        f"{info.started_at[i][:16].replace('T', ' ')} · v{info.version[i]} · {info.row_count[i]:,.0f} rader · {LEVEL[info.drift_level[i]]}"))
+        f"{info.started_at[i][:16].replace('T', ' ')} · v{info.version[i]} · {info.row_count[i]:,.0f} rader · {LEVEL[info.drift_level[i]]}"),
+            help=tip("mon_run"))
     drift = reg.query("SELECT feature, measure, value, level FROM drift_metric WHERE run_id = ?", (run_id,))
     psi = drift[drift.measure == "psi"].set_index("feature")["value"]
     title = (f"{psi.idxmax()} har endret seg mest siden trening" if psi.max() > mon.PSI_WATCH
@@ -166,7 +171,7 @@ def _drift_tab(reg, models):
                                       [(mon.PSI_WATCH, "Følg med"), (mon.PSI_ALERT, "Varsel")]))
 
     st.divider()
-    st.write("#### Treffsikkerhet når fasiten er kjent")
+    st.markdown("#### Treffsikkerhet når fasiten er kjent", help=tip("H: Treffsikkerhet når"))
     now, comparison = service.run_performance(reg, run_id)
     if now:
         st.caption(f"{now['n']:,} rader med fasit i denne kjøringen")
@@ -175,13 +180,14 @@ def _drift_tab(reg, models):
         shown = [c for c in ("ROC-AUC", "Precision", "Recall", "MAE") if c in history]
         if len(history) > 1:
             st.pyplot(vt.metric_over_runs(history, shown, "Treffsikkerhet per kjøring", "Målt mot registrert fasit"))
-    file = st.file_uploader("Fasit for kjøringen (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_actuals")
+    file = st.file_uploader("Fasit for kjøringen (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_actuals",
+        help=tip("uploader_actuals"))
     if file:
         try:
             df = read_and_clean(save_upload(file))
             a, b = st.columns(2)
-            key = a.selectbox("Rad-ID", df.columns, key="act_key")
-            value = b.selectbox("Faktisk utfall", df.columns, index=len(df.columns) - 1, key="act_value")
+            key = a.selectbox("Rad-ID", df.columns, key="act_key", help=tip("act_key"))
+            value = b.selectbox("Faktisk utfall", df.columns, index=len(df.columns) - 1, key="act_value", help=tip("act_value"))
             if st.button("Registrer fasit", key="btn_actuals"):
                 if df[key].isna().any() or df[key].duplicated().any():
                     st.error("Rad-ID må være utfylt og unik.")
@@ -198,8 +204,8 @@ def _log_tab(reg):
     st.dataframe(reg.query("SELECT started_at, kind, status, model_id, input_name, row_count, seconds, drift_level, os_user, "
                            "message, run_id FROM run ORDER BY started_at DESC, rowid DESC LIMIT 500"),
                  width="stretch", hide_index=True)
-    st.write("#### Revisjonsspor")
-    noted = st.text_input("Tidligere notert kontrollsum (valgfritt)", key="audit_expected").strip()
+    st.markdown("#### Revisjonsspor", help=tip("H: Revisjonsspor"))
+    noted = st.text_input("Tidligere notert kontrollsum (valgfritt)", key="audit_expected", help=tip("audit_expected")).strip()
     ok, message, head = reg.verify_audit(noted or None)
     (st.success if ok else st.error)(f"{'Kjeden er hel' if ok else 'Kontrollen feilet'}: {message}")
     st.caption("Noter kontrollsummen et annet sted. Uten den kan ikke fjernede hendelser på slutten oppdages.")

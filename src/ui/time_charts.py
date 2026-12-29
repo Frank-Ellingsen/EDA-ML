@@ -2,6 +2,7 @@
 import pandas as pd
 import streamlit as st
 
+from src.glossary import tip
 from src import time_profile as tp
 from src import viz_interactive as vi
 from src.ui import facts
@@ -24,7 +25,8 @@ def _line_picker(df: pd.DataFrame, date, exclude: list, key: str) -> list:
 
 def _frequency(box, dates: pd.Series, key: str) -> str:
     options = list(tp.FREQUENCIES)
-    return box.selectbox("Period", options, index=options.index(tp.suggest_frequency(dates)), key=key)
+    return box.selectbox("Period", options, index=options.index(tp.suggest_frequency(dates)), key=key,
+                         help=tip("period"))
 
 
 def _incomplete_note(ends: tuple, freq: str, methods):
@@ -42,7 +44,7 @@ def _table(data: pd.DataFrame, key: str):
 
 
 def render_profile(df: pd.DataFrame, num_cols: list):
-    st.subheader("4. Time Profile (Trend, Gaps & Unusual Points)")
+    st.subheader("4. Time Profile (Trend, Gaps & Unusual Points)", help=tip("H: 4. Time Profile"))
     dates = tp.date_columns(df)
     if not dates or not num_cols:
         st.info("A time profile needs a column with dates and at least one numeric column. "
@@ -50,13 +52,13 @@ def render_profile(df: pd.DataFrame, num_cols: list):
         return
 
     a, b, c, d = st.columns([1, 2, 1, 1])
-    date_col = a.selectbox("Date column", dates, key="tp_date")
+    date_col = a.selectbox("Date column", dates, key="tp_date", help=tip("tp_date"))
     values = [n for n in num_cols if n != date_col]
     if not values:
         st.info("No numeric column besides the date column.")
         return
     chosen = b.multiselect("Numeric columns", values, default=values[:1], max_selections=MAX_COLUMNS,
-                           key="tp_values_" + "|".join(map(str, values)))
+                           key="tp_values_" + "|".join(map(str, values)), help=tip("tp_values"))
     parsed = _parsed(df[date_col])
     df = df.copy()
     df[date_col] = parsed
@@ -107,10 +109,10 @@ def render_profile(df: pd.DataFrame, num_cols: list):
     gaps = {v: tp.count_gaps(s) for v, s in series.items()}
 
     m = st.columns([1.6, 1.6, 1, 1.1, 1.1, 1.4])
-    m[5].metric("Detected granularity", base)
-    m[0].metric("First date", f"{parsed.min():%d %b %Y}")
-    m[1].metric("Last date", f"{parsed.max():%d %b %Y}")
-    m[2].metric("Periods", f"{len(next(iter(series.values()))):,}")
+    m[5].metric("Detected granularity", base, help=tip("Detected granularity"))
+    m[0].metric("First date", f"{parsed.min():%d %b %Y}", help=tip("First date"))
+    m[1].metric("Last date", f"{parsed.max():%d %b %Y}", help=tip("Last date"))
+    m[2].metric("Periods", f"{len(next(iter(series.values()))):,}", help=tip("Periods"))
     m[3].metric("Missing periods", f"{max(gaps.values()):,}",
                 help="Periods without a value. With several columns: the column with the most.")
     m[4].metric("Unusual points", f"{sum(int(u.sum()) for u in odd.values()):,}",
@@ -158,9 +160,10 @@ def render_trend(df: pd.DataFrame, group_cols: list, value: str):
     kind = facts.measure_kind(df, date_col, value)
     how = b.selectbox("Combine rows by", methods, index=methods.index(kind.how), key=f"tr_how_{value}",
                       format_func=tp.METHODS.get, help=_METHOD_HELP)
-    view = c.selectbox("Show as", tp.VIEWS, key="tr_view")
+    view = c.selectbox("Show as", tp.VIEWS, key="tr_view", help=tip("tr_view"))
     window = d.number_input("Rolling average (periods)", 1, 60, 1, key="tr_window", help="1 = no rolling average")
-    layout = st.radio("Groups as", ["Lines in one chart", "Small panels"], horizontal=True, key="tr_layout") if groups else None
+    layout = st.radio("Groups as", ["Lines in one chart", "Small panels"], horizontal=True, key="tr_layout",
+        help=tip("tr_layout")) if groups else None
     if how == kind.how:
         st.caption(f"**{tp.METHODS[how]}** is suggested for {value}: {kind.reason}.")
     lines = _line_picker(df, date_col, [value, date_col, *groups], "tr_lines") if how == "last" else []

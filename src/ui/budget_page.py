@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from src.glossary import tip
 from src import forecasting as fc
 from src import infer
 from src import viz_style as ft
@@ -24,7 +25,8 @@ def _columns(df: pd.DataFrame):
     elif not found["sure"]:
         st.info("Budsjett og regnskap er gjettet ut fra tallene. Kontroller valget.")
     found = found or {"date": dates[0], "budget": nums[0], "actual": nums[1], "units": [], "cumulative": False, "through": None}
-    pick = lambda box, label, options, value, key: box.selectbox(label, options, index=options.index(value), key=key)
+    pick = lambda box, label, options, value, key: box.selectbox(label, options, index=options.index(value), key=key,
+                                                                help=tip(key))
     a, b, c = st.columns(3)
     date = pick(a, "Datokolonne", dates, found["date"], "bud_date")
     budget = pick(b, "Budsjett", nums, found["budget"], "bud_budget")
@@ -32,7 +34,7 @@ def _columns(df: pd.DataFrame):
     used = (date, budget, actual)
     lines = [c for c in found["units"] if c not in used]
     texts = lines + [c for c in df.columns if c not in (*used, *lines) and df[c].dtype == object and 2 <= df[c].nunique() <= 50]
-    unit = st.selectbox("Enhet", texts, key="bud_unit") if texts else None
+    unit = st.selectbox("Enhet", texts, key="bud_unit", help=tip("bud_unit")) if texts else None
     cumulative = st.checkbox("Beløpene er akkumulert hittil i år", value=found["cumulative"], key="bud_cumulative",
                              help="Forslaget bygger på om tallene vokser fra null gjennom året. "
                                   "Akkumulerte tall gjøres om til beløp per måned.")
@@ -46,7 +48,7 @@ def _columns(df: pd.DataFrame):
 
 
 def render(df: pd.DataFrame, path: str):
-    st.subheader("Budsjett, regnskap og årsprognose")
+    st.subheader("Budsjett, regnskap og årsprognose", help=tip("Avvik"))
     st.caption("Avvik = regnskap − budsjett. Merforbruk er positivt og rødt.")
     chosen = _columns(df)
     if chosen is None:
@@ -74,16 +76,16 @@ def render(df: pd.DataFrame, path: str):
     forecast = None
     if len(known) < len(b.columns):
         label = {None: "Velg automatisk (lavest feil i test)", **fc.METHODS}
-        method = st.selectbox("Prognosemetode", list(label), format_func=label.get, key="bud_method")
+        method = st.selectbox("Prognosemetode", list(label), format_func=label.get, key="bud_method", help=tip("bud_method"))
         forecast = fc.forecast_year(monthly, units, method)
 
     m = st.columns(4)
-    m[0].metric("Regnskap hittil", vt.compact(ak.sum().sum()))
-    m[1].metric("Avvik hittil", vt.signed(var_total))
+    m[0].metric("Regnskap hittil", vt.compact(ak.sum().sum()), help=tip("Regnskap hittil"))
+    m[1].metric("Avvik hittil", vt.signed(var_total), help=tip("Avvik"))
     if forecast:
         t = forecast["total"]
-        m[2].metric("Årsprognose", vt.compact(t.forecast_year))
-        m[3].metric("Ventet avvik ved årsslutt", vt.signed(t.variance_year))
+        m[2].metric("Årsprognose", vt.compact(t.forecast_year), help=tip("Årsprognose"))
+        m[3].metric("Ventet avvik ved årsslutt", vt.signed(t.variance_year), help=tip("Ventet avvik ved årsslutt"))
 
     charts = {}
     if forecast:
@@ -136,7 +138,7 @@ def render(df: pd.DataFrame, path: str):
         charts["Ukedagsmønster"] = lambda: vt.cycle_plot(
             spend, "Regnskap per ukedag", "Linje = utvikling over tid · svart strek = snitt for dagen")
 
-    choice = st.selectbox("Diagram", list(charts), key="bud_chart")
+    choice = st.selectbox("Diagram", list(charts), key="bud_chart", help=tip("bud"))
     st.pyplot(charts[choice]())
     if len(b) > MAX_UNITS:
         st.caption(f"Diagrammer per enhet viser de {MAX_UNITS} største av {len(b)}.")

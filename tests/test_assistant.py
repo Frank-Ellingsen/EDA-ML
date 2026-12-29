@@ -1,0 +1,130 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src import assistant as ai
+from test_app import clean, open_app
+
+PAGE = "PART VIII: AI Assistant"
+
+
+@pytest.fixture
+def base(monkeypatch, tmp_path):
+    folder = tmp_path / "kb"
+    folder.mkdir()
+    (folder / "metrics.md").write_text("Recall and precision\n" + "Recall is the share of actual positives that the model finds. Use it when misses are costly. " * 2, encoding="utf-8")
+    (folder / "other.txt").write_text("Dendrograms\n" + "A dendrogram shows how clusters are merged step by step into a tree. " * 3, encoding="utf-8")
+    monkeypatch.setattr(ai, "FOLDER", folder)
+    monkeypatch.setenv("EDA_ML_HOME", str(tmp_path / "home"))
+    return folder
+
+
+def ollama(monkeypatch, reply):
+    """A local model that always answers with `reply`. Returns the prompts it was given."""
+    seen = []
+
+    class Answer:
+        status_code, text = 200, ""
+        __enter__ = lambda s: s
+        __exit__ = lambda s, *a: None
+        json = lambda s: {"models": [{"name": "small:1b", "size": 10 ** 9, "capabilities": ["completion"]}]}
+        iter_lines = lambda s: [json.dumps({"message": {"content": reply(seen) if callable(reply) else reply}}).encode()]
+
+    def post(url, json, **kw):
+        assert url.startswith(("http://localhost:", "http://127.0.0.1:"))
+        seen.append(json["messages"][1]["content"])
+        return Answer()
+    monkeypatch.setattr(ai.requests, "get", lambda *a, **k: Answer())
+    monkeypatch.setattr(ai.requests, "post", post)
+    return seen
+
+
+def offline(monkeypatch):
+    def fail(*a, **k):
+        raise ai.requests.ConnectionError
+    monkeypatch.setattr(ai.requests, "get", fail)
+    monkeypatch.setattr(ai.requests, "post", fail)
+
+
+def test_search_finds_the_page_in_both_languages(base, monkeypatch):
+    offline(monkeypatch)
+    s = ai.Search(ai.usable(ai.load_index()))
+    assert "metrics.md" in set(s.ask("Når er recall viktig?").document)
+    assert s.ask("hierarkisk klynging").document.isin(["other.txt", ai.GLOSSARY]).all()
+    assert "other.txt" in set(s.ask("hierarkisk klynging").document)            # Norwegian question, English page
+    assert s.ask("xqzw").empty
+
+
+def test_only_changed_files_are_read_again(base, monkeypatch):
+    ai.load_index()
+    read, real = [], ai._pages
+    monkeypatch.setattr(ai, "_pages", lambda p: read.append(p.name) or real(p))
+    (base / "new.txt").write_text("Fresh text " * 20, encoding="utf-8")
+    (base / "other.txt").unlink()
+    index = ai.load_index()
+    assert read == ["new.txt"] and set(index.document) == {"metrics.md", "new.txt"}
+
+
+def test_only_one_read_only_query():
+    assert ai.pick_sql("Sure!\n```sql\nSELECT 1;\n```") == "SELECT 1"
+    assert ai.pick_sql("<think>drop it</think>SELECT ';' AS a; DROP TABLE x") == "SELECT ';' AS a"
+    with pytest.raises(ValueError):
+        ai.pick_sql("DROP TABLE df_clean")
+
+
+@pytest.mark.parametrize("sql", ["SELECT * FROM read_csv('requirements.txt')", "SELECT * FROM 'data/insurance.csv'"])
+def test_the_model_cannot_read_files(monkeypatch, sql):
+    ollama(monkeypatch, sql)
+    with pytest.raises(ValueError, match="virket ikke"):
+        ai.ask_data(pd.DataFrame({"a": [1]}), "hva", "small:1b")
+
+
+def test_a_failed_query_gets_one_correction(monkeypatch):
+    seen = ollama(monkeypatch, lambda seen: "SELECT nope FROM df_clean" if len(seen) == 1 else 'SELECT SUM("a") AS s FROM df_clean')
+    sql, out = ai.ask_data(pd.DataFrame({"a": [1, 2]}), "sum", "small:1b")
+    assert out.s[0] == 3 and "nope" in seen[1] and len(seen) == 2
+
+
+def test_overspend_follows_the_sign_rule():
+    n = np.arange(60)
+    d = pd.DataFrame({"d": pd.date_range("2026-01-01", periods=60), "x1": 100.0 + n * 7 % 50, "g": ["p", "q"] * 30})
+    d["x2"] = d.x1 * 1.05
+    from src.infer import budget_columns
+    pair = budget_columns(d)
+    if pair:
+        assert f'SUM("{pair["actual"]}") - SUM("{pair["budget"]}")' in ai.describe(d) and "ORDER BY avvik DESC" in ai.examples(d)
+    from src.data_pipeline import run_sql
+    for line in ai.examples(d).split("\n"):
+        if line.startswith("SQL: "):
+            assert len(run_sql(d, line[5:]))
+
+
+def test_sources_model_choice_and_routing():
+    assert ai.clean_sources("Ja [1], nei [7].", 4) == "Ja [1], nei."
+    found = [("a:1b", 1e9), ("b:4b", 4e9), ("c-coder:7b", 5e9)]
+    assert ai.suggest_model(found, 3e9) == "a:1b" and ai.suggest_model(found, 9e9) == "b:4b" and ai.suggest_model([], 1) is None
+    d = pd.DataFrame({"Region": ["Agder", "Oslo"], "Sales": [1, 2]})
+    assert ai.is_about_data("sum sales?", d) and ai.is_about_data("hva med Agder", d) and not ai.is_about_data("hva er recall?", d)
+
+
+def test_page_with_and_without_ollama(base, monkeypatch, tmp_path):
+    offline(monkeypatch)
+    at = clean(open_app(monkeypatch, tmp_path / "home", "financial_test_data.csv", PAGE))
+    clean(at.chat_input[0].set_value("Når er recall viktig?").run())
+    assert any("metrics.md" in e.label for e in at.expander)
+    ollama(monkeypatch, "Når det er dyrt å overse noe [1]. Ellers ikke [9].")
+    clean(at.chat_input[0].set_value("Forklar recall").run())
+    assert any("dyrt å overse noe [1]. Ellers ikke." in m.value for m in at.markdown)
+    ollama(monkeypatch, "SELECT COUNT(*) AS antall FROM df_clean")
+    clean(at.chat_input[0].set_value("Hvor mange rader har datasettet?").run())
+    assert [m.value for m in at.metric if m.label == "antall"] == ["250"]
+
+
+def test_vectors_continue_where_they_stopped(base, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ai, "embed", lambda t: calls.append(len(t)) or np.eye(4, dtype=np.float32)[[len(x) % 4 for x in t]])
+    texts = pd.Series([f"text {i}" for i in range(20)])
+    assert ai.build_vectors(texts, most=8) == (8, 20)
+    assert ai.build_vectors(texts) == (20, 20) and sum(calls) == 20

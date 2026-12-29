@@ -34,6 +34,19 @@ def signed(v) -> str:
     return ("+" if v > 0 else "") + compact(v)
 
 
+def when(t, freq: str = "M") -> str:
+    """Date as text, as exact as the frequency: hour, day or month."""
+    return f"{t:{'%d.%m.%Y kl. %H' if freq[0] == 'H' else '%d.%m.%Y' if freq[0] in 'DW' else '%m.%Y'}}"
+
+
+def _dates(ax, first, last):
+    """Day and month for short spans, month and year for long ones."""
+    short = (last - first).days < 100
+    if short:
+        ax.xaxis.set_major_locator(plt.MaxNLocator(8))
+    ax.xaxis.set_major_formatter(DateFormatter("%d.%m kl. %H" if (last - first).days < 4 else "%d.%m" if short else "%m.%Y"))
+
+
 def _variance_colors(v):
     return np.where(np.asarray(v, float) > 0, NEGATIVE, POSITIVE)
 
@@ -342,7 +355,7 @@ def backtest_chart(series: pd.Series, rows: pd.DataFrame, title, subtitle=None, 
     pad = 0.35 * ((values.max() - values.min()) or 1)
     ax.set_ylim(values.min() - pad, values.max() + pad)
     style_axes(ax, title, subtitle, ylabel=ylabel, grid_axis="y")
-    ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+    _dates(ax, shown.index[0], shown.index[-1])
     ax.legend(loc="upper left", fontsize=8.5)
     _money(ax)
     return _finish(fig)
@@ -355,9 +368,14 @@ def forecast_parts(parts: pd.DataFrame, start, names: dict, share: bool, title):
     for ax, c in zip(axes[0], cols):
         v = parts[c]
         if c == "weekly":
-            v = v.iloc[-7:].groupby(v.index[-7:].dayofweek).mean()
+            v = v[v.index > v.index[-1] - pd.Timedelta(days=7)]
+            v = v.groupby(v.index.dayofweek).mean()
             ax.bar(range(len(v)), v, color=TEAL, width=0.6)
             ax.set_xticks(range(len(v)), [WEEKDAYS[i] for i in v.index])
+        elif c == "daily":
+            v = v[v.index > v.index[-1] - pd.Timedelta(days=1)]
+            ax.bar(v.index.hour, v, color=TEAL, width=0.7)
+            ax.set_xticks(range(0, 24, 6))
         else:
             if c != "trend":
                 v = v[v.index > v.index[-1] - pd.Timedelta(days=366)]
@@ -377,6 +395,45 @@ def forecast_parts(parts: pd.DataFrame, start, names: dict, share: bool, title):
     return _finish(fig)
 
 
+def season_levels(seasons: dict, names: dict, share: bool):
+    """Each hour, weekday or month against the average of its season, one panel per season."""
+    text = {"weekday": lambda v: WEEKDAYS[v], "month": lambda v: MONTHS[v - 1], "quarter": lambda v: f"K{v}", "hour": str}
+    fig, axes = plt.subplots(1, len(seasons), figsize=(11, 3.2), squeeze=False)
+    for ax, (s, v) in zip(axes[0], seasons.items()):
+        ax.bar(range(len(v)), v, color=TEAL, width=0.65)
+        every = 3 if s == "hour" else 1
+        ax.set_xticks(range(0, len(v), every), [text[s](i) for i in v.index[::every]])
+        ax.axhline(0, color=INK, lw=0.8)
+        style_axes(ax, names[s], f"Høyest: {text[s](v.idxmax())} · lavest: {text[s](v.idxmin())}", xlabel="", ylabel="", grid_axis="y")
+        if share:
+            ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        else:
+            _money(ax)
+    return _finish(fig)
+
+
+MODEL_COLORS = [TEAL, NAVY, WARNING]
+
+
+def holdout_chart(series: pd.Series, tests: dict, order: list, title, subtitle=None, ylabel=""):
+    """Actual values and what each model forecast for the last periods without having seen them."""
+    fig, ax = plt.subplots(figsize=(11, 4.2))
+    one = next(iter(tests.values()))
+    shown = series.iloc[-4 * len(one) - 8:]
+    ax.plot(shown.index, shown, color=INK, lw=2, label="Faktisk")
+    ax.plot(one.index, one.naive, color=REFERENCE, lw=1.4, ls="--", label="Enkel prognose")
+    for model, t in tests.items():
+        ax.plot(t.index, t.forecast, color=MODEL_COLORS[order.index(model)], lw=2, marker="o" if len(t) < 40 else None, ms=3,
+                label=model)
+    if len(one) < len(series):
+        ax.axvline(series.index[len(series) - len(one) - 1], color=REFERENCE, ls=":", lw=1.2)
+    style_axes(ax, title, subtitle, ylabel=ylabel, grid_axis="y")
+    _dates(ax, shown.index[0], shown.index[-1])
+    ax.legend(loc="upper left", fontsize=8.5)
+    _money(ax)
+    return _finish(fig)
+
+
 def error_by_step(steps: pd.DataFrame, title, subtitle=None):
     """Average error by number of periods ahead, against the naive forecast."""
     fig, ax = plt.subplots(figsize=(11, 3.2))
@@ -392,7 +449,11 @@ def error_by_step(steps: pd.DataFrame, title, subtitle=None):
 
 
 def dated_forecast(series: pd.Series, table: pd.DataFrame, title, subtitle=None, ylabel=""):
-    """SARIMAX forecast on a real date axis."""
+    """Forecast on a real date axis. A long history is cut so the forecast stays visible."""
+    shown = max(60, 30 * len(table))
+    if len(series) > shown:
+        subtitle = f"{subtitle or ''} · viser de siste {shown} av {len(series)} periodene".lstrip(" ·")
+        series = series.iloc[-shown:]
     fig, ax = plt.subplots(figsize=(11, 4.5))
     ax.plot(series.index, series, color=NAVY, lw=1.8, label="Faktisk")
     ax.fill_between(table.index, table.lower_ci, table.upper_ci, color=TEAL, alpha=0.18)
@@ -400,9 +461,13 @@ def dated_forecast(series: pd.Series, table: pd.DataFrame, title, subtitle=None,
     ax.axvline(series.index[-1], color=REFERENCE, ls=":", lw=1.2)
     style_axes(ax, title, subtitle, ylabel=ylabel, grid_axis="y")
     ax.margins(x=0.08)
-    if (table.index[-1] - series.index[0]).days < 800:
+    if (table.index[-1] - series.index[0]).days < 100:
+        _dates(ax, series.index[0], table.index[-1])
+    elif (table.index[-1] - series.index[0]).days < 800:
         ax.xaxis.set_major_locator(MonthLocator(interval=1 + (table.index[-1] - series.index[0]).days // 370))
-    ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+        ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+    else:
+        ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
     direct_label_lines(ax)
     _money(ax)
     return _finish(fig)

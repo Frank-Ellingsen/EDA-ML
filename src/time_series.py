@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 
 from src.infer import parse_dates
+from src.time_profile import INTRADAY, detect_granularity, suggest_frequency
 import matplotlib.pyplot as plt
 
 from src import viz_style as ft
@@ -77,7 +78,77 @@ def compute_acf_pacf(series: pd.Series, nlags: int = 20, diff: int = 1):
     return fig, acf_vals, pacf_vals
 
 
-FREQUENCIES = {"Daglig (D)": "D", "Ukentlig (W)": "W", "Månedlig (MS)": "MS", "Kvartalsvis (QS)": "QS", "Årlig (YS)": "YS"}
+def _repeats(v: np.ndarray, period: int) -> float:
+    """Share of the movement around a moving average that is the same in every round. About 0 for noise."""
+    c = np.cumsum(np.r_[0, v])
+    half = period // 2
+    if period % 2:
+        trend = (c[period:] - c[:-period]) / period
+    else:       # an even window has no middle: average two neighbouring ones
+        trend = (c[period:] - c[:-period]) / period
+        trend = (trend[1:] + trend[:-1]) / 2
+    rest = v[half:half + len(trend)] - trend
+    n, phase = len(rest), np.arange(len(rest)) % period
+    total = ((rest - rest.mean()) ** 2).sum()
+    if n < 1.5 * period or total <= 1e-18 * max(1.0, (v ** 2).sum()):
+        return 0.0
+    level = np.bincount(phase, rest) / np.bincount(phase)
+    left = ((rest - level[phase]) ** 2).sum()
+    return float(1 - left / total * (n - 1) / max(1, n - period))
+
+
+def season_length(series: pd.Series) -> int:
+    """
+    Periods between repeats, or 0 when nothing repeats clearly. Short lengths are all tried; longer ones where the
+    autocorrelation peaks. Twice the season repeats just as well, so the shortest good length is used.
+    """
+    v = series.dropna().to_numpy(float)
+    top = min(len(v) // 2, 1000)
+    if top < 3 or v.std() <= 1e-9 * max(1.0, np.abs(v).max()):
+        return 0
+    tries = set(range(2, min(top, 60) + 1))
+    if top > 60:
+        line = v - np.polyval(np.polyfit(np.arange(len(v)), v, 1), np.arange(len(v)))
+        for x in (np.diff(v), line):
+            if x.std() > 1e-9 * max(1.0, np.abs(v).max()):
+                a = acf(x, nlags=top, fft=True)
+                peaks = [k for k in range(61, top) if a[k] >= a[k - 1] and a[k] >= a[k + 1] and a[k] > 0.1]
+                tries |= {n for k in sorted(peaks, key=lambda k: -a[k])[:15] for n in range(k - 3, k + 4) if n <= top}
+    # Two or three alike rounds can be chance, so few rounds must agree much more than many
+    score = {k: r for k in sorted(tries) if (r := _repeats(v, k)) >= max(0.25, 4 / np.sqrt(len(v)), min(0.9, 2.4 * k / len(v)))}
+    if not score:
+        return 0
+    best = max(score.values())
+    first = next(k for k in score if score[k] >= 0.8 * best)
+    return max((k for k in score if first <= k <= 1.3 * first), key=score.get)
+
+
+def season_type(series: pd.Series, period: int) -> str:
+    """'multiplicative' when the swings follow the level: that split then leaves clearly less unexplained."""
+    s = series.dropna()
+    if period < 2 or len(s) < 2 * period or not (s > 0).all():
+        return "additive"
+    add = seasonal_decompose(s, model="additive", period=period)
+    mul = seasonal_decompose(s, model="multiplicative", period=period)
+    left = (add.resid ** 2).sum()
+    left_mul = ((s - mul.trend * mul.seasonal) ** 2).sum()
+    return "multiplicative" if left_mul < 0.9 * left else "additive"
+
+
+FREQUENCIES = {"Per time (H)": "H", "Daglig (D)": "D", "Ukentlig (W)": "W", "Månedlig (MS)": "MS", "Kvartalsvis (QS)": "QS", "Årlig (YS)": "YS"}
+
+
+FREQUENCY_LABELS = dict(zip(FREQUENCIES, ["Hour", "Day", "Week", "Month", "Quarter", "Year"]))      # names in time_profile
+
+
+def frequency_choices(dates: pd.Series) -> tuple[list, str]:
+    """Frequencies that make sense for the dates, and the suggested one. Hours only when the data is measured within the day."""
+    step = detect_granularity(dates)
+    hourly = step in INTRADAY and INTRADAY[step] <= 60
+    best = suggest_frequency(dates)
+    if hourly and (dates.max() - dates.min()).days <= 31:
+        best = "Hour"
+    return [f for f in FREQUENCIES if hourly or FREQUENCIES[f] != "H"], next(k for k, v in FREQUENCY_LABELS.items() if v == best)
 
 
 def build_dated_series(df: pd.DataFrame, date_col: str, value_cols: list, freq: str, how: str = "sum") -> pd.DataFrame:
@@ -123,17 +194,28 @@ def with_data(series: pd.Series) -> pd.Series:
     return series.loc[series.first_valid_index():series.last_valid_index()]
 
 
+def mape(actual: pd.Series, forecast: pd.Series) -> float:
+    """Average error in per cent of each actual value. Not defined when an actual value is 0."""
+    a = actual.dropna()
+    return np.nan if a.empty or (a == 0).any() else float(100 * ((a - forecast[a.index]) / a).abs().mean())
+
+
 def holdout_metrics(y, exog, predict, steps, season: int = 0) -> dict:
     """Fits without the last periods and compares the forecast for them with a naive forecast."""
     h = min(steps, max(1, len(y) // 5))
     train, test = y.iloc[:-h], y.iloc[-h:]
     if len(train) < 8 or test.notna().sum() == 0:
-        return {"MAE": np.nan, "Naive MAE": np.nan, "Holdout periods": 0}
+        return {"MAE": np.nan, "Naive MAE": np.nan, "MAPE": np.nan, "Holdout periods": 0}
     x, ahead = (None, None) if exog is None else (exog.iloc[:-h], exog.iloc[-h:])
-    pred = predict(train, x, ahead, h).forecast.to_numpy()
-    return {"MAE": float(np.nanmean(np.abs(test.to_numpy() - pred))),
-            "Naive MAE": float(np.nanmean(np.abs(test.to_numpy() - _naive(train, h, season)))),
-            "Holdout periods": h}
+    out = pd.DataFrame({"actual": test, "forecast": predict(train, x, ahead, h).forecast.to_numpy(),
+                        "naive": _naive(train, h, season)}, index=test.index)
+    return {"MAE": float((out.actual - out.forecast).abs().mean()), "Naive MAE": float((out.actual - out.naive).abs().mean()),
+            "MAPE": mape(out.actual, out.forecast), "Holdout periods": h, "Holdout": out}
+
+
+def recent(predict, window: int):
+    """The same model, trained on only the last `window` periods it is given."""
+    return lambda train, x, ahead, steps: predict(train.iloc[-window:], None if x is None else x.iloc[-window:], ahead, steps)
 
 
 SCENARIOS = {
@@ -148,7 +230,7 @@ def future_exog(exog: pd.DataFrame, steps: int, scenario: str) -> pd.DataFrame:
     return pd.DataFrame([SCENARIOS[scenario](exog, i) for i in range(1, steps + 1)], columns=exog.columns)
 
 
-SEASONS = {"D": 7, "W": 52, "MS": 12, "QS": 4}
+SEASONS = {"H": 24, "D": 7, "W": 52, "MS": 12, "QS": 4}
 
 
 def season_hint(series: pd.Series, freq: str) -> int:
@@ -231,12 +313,13 @@ def backtest(series: pd.Series, predict, exog: pd.DataFrame = None, scenario: st
             "summary": {"MAE": done.abs_error.mean(), "Naive MAE": done.naive_abs_error.mean(),
                         "RMSE": float(np.sqrt((done.error ** 2).mean())), "Bias": done.error.mean(),
                         "Error %": 100 * done.abs_error.sum() / size if size else np.nan,
+                        "MAPE": mape(done.actual, done.forecast),
                         "Coverage": done.inside.mean(), "Tests": len(folds), "Wins": int((folds.mae < folds.naive_mae).sum())}}
 
 
 def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.DataFrame = None,
                 p: int = 1, d: int = 1, q: int = 1, P: int = 0, D: int = 0, Q: int = 0, s: int = 0,
-                forecast_steps: int = 10):
+                forecast_steps: int = 10, naive_season: int = 0):
     """
     SARIMAX on a dated series from build_dated_series, with or without exogenous factors.
     Returns (fitted, forecast table, in-sample fit, metrics, exogenous summary). MAE is measured on held-out periods.
@@ -259,7 +342,7 @@ def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.Da
     index = pd.date_range(y.index[-1], periods=forecast_steps + 1, freq=y.index.freq)[1:]
     forecast_df = pd.DataFrame({"forecast": np.asarray(fc.predicted_mean), "lower_ci": ci[:, 0], "upper_ci": ci[:, 1]},
                                index=index)
-    metrics = {**holdout_metrics(y, exog, sarimax_predictor(order, seasonal), forecast_steps, s),
+    metrics = {**holdout_metrics(y, exog, sarimax_predictor(order, seasonal), forecast_steps, s or naive_season),
                "AIC": float(fitted.aic), "BIC": float(fitted.bic)}
     summary = pd.DataFrame([{
         "Exogenous Feature": c, "Coefficient": float(fitted.params[c]), "p-value": float(fitted.pvalues[c]),

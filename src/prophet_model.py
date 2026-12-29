@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 
 MIN_TRAIN = 12
-PER_YEAR = {"D": 365, "W": 52, "M": 12, "Q": 4, "Y": 1, "A": 1}     # pandas 2.1 calls yearly data A
-PARTS = {"trend": "Trend", "yearly": "Årssesong", "weekly": "Ukesesong", "holidays": "Helligdager"}
+PER_YEAR = {"H": 8760, "D": 365, "W": 52, "M": 12, "Q": 4, "Y": 1, "A": 1}     # pandas 2.1 calls yearly data A
+PARTS = {"trend": "Trend", "yearly": "Årssesong", "weekly": "Ukesesong", "daily": "Døgnsesong", "holidays": "Helligdager"}
 
 
 def available() -> bool:
@@ -26,7 +26,8 @@ def _seasons(index: pd.DatetimeIndex) -> dict:
     per_year = PER_YEAR[index.freqstr[0]] if index.freqstr[0] in PER_YEAR else 12
     days = (index[-1] - index[0]).days
     return {"yearly_seasonality": min(10, per_year // 2) if days >= 725 and per_year > 1 else False,
-            "weekly_seasonality": bool(index.freqstr == "D" and days >= 14), "daily_seasonality": False}
+            "weekly_seasonality": bool(index.freqstr in ("H", "D") and days >= 14),
+            "daily_seasonality": bool(index.freqstr == "H" and days >= 2)}
 
 
 def _train(y: pd.Series, x: pd.DataFrame | None, flexibility: float, mode: str, country: str | None):

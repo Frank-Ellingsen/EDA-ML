@@ -14,7 +14,7 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 
 ## 📁 Prosjektstruktur
 
-- `app.py`: Hovedapplikasjon i Streamlit, seks deler fra datakvalitet til overvåking.
+- `app.py`: Hovedapplikasjon i Streamlit, ni deler fra datakvalitet til statistikk.
 - `app/index.html`: Dataprofil som kjører i nettleseren. Publiseres til GitHub Pages ved push.
 - `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), tolking av tall og datoer lagret som tekst, og Parquet-caching. Like rader telles, men fjernes bare hvis du velger det.
 - `infer.py`: Finner ut hva kolonnene er ut fra verdiene (se under).
@@ -27,6 +27,12 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 - `service.py`, `cli.py`: Trening, prediksjon og overvåking, felles for appen og kommandolinjen.
 - `chart_finder.py`: Katalog over diagrammer etter formål, tegnet på egne data.
 - `prophet_model.py`: Prophet-prognoser, valgfri modell ved siden av SARIMAX i Part V.
+- `trend_season.py`: Regresjon med trend og sesong, tredje prognosemodell i Part V.
+- `quality.py`, `model_checks.py`: Kvalitetssjekk av kolonner, og kontroll av forutsetningene bak modellene.
+- `stats_tests.py`, `viz_stats.py`: Statistikk i Part IX.
+- `text_models.py`: Tekstklassifisering og søk etter lignende tekster.
+- `kaggle.py`: Fra `train.csv` og `test.csv` til ferdig innlevering.
+- `assistant.py`, `glossary.py`: Lokal assistent, og forklaringene som vises når pekeren holdes over et begrep.
 - `forecasting.py`: Årsprognose fra budsjett og regnskap.
 - `automated_eda.py`: Generering av YData Profiling og Sweetviz HTML-rapporter.
 - `create_test_data.py`: Skript for generering av syntetiske finansielle testdata (`financial_test_data.csv`).
@@ -116,6 +122,18 @@ Kjør testene med `python -m pytest`.
    - **Train/Test Split** (valgfri splitt-% og seed) med direkte nedlasting av `train.parquet`, `test.parquet` og `full_ml.parquet`.
 4. **DuckDB SQL Workspace**: Kjøring av direkte SQL-spørringer mot datasettet i minnet.
 5. **Chart Finder**: Velg hva du vil vise, se hvilke diagrammer som passer datasettet, og få diagrammet tegnet på egne data med PNG-nedlasting.
+
+### Part V: Time Series & Forecasting
+SARIMAX, Prophet og regresjon med trend og sesong kan sammenlignes på samme testperiode og i backtesting. Appen foreslår periode og sesong ut fra verdiene.
+
+### Part VII: Kaggle Competitions
+Legg inn konkurransens filer, eller øv på et datasett du har. Appen finner målkolonnen ved å sammenligne filene, validerer tre modeller og snittet av dem, og kontrollerer innleveringen mot eksempelfilen. Den logger ikke inn på Kaggle.
+
+### Part VIII: AI Assistant
+Svarer på spørsmål om datasettet og om dokumenter i mappen `knowledge base/`, med sidehenvisning. Tall regnes ut av DuckDB, og modellen skriver bare spørringen, som vises. Kjører lokalt med [Ollama](https://ollama.com), og ingenting sendes ut. Uten Ollama virker søket og ordlisten fortsatt.
+
+### Part IX: Statistics
+Seks steg: beskrive en kolonne, sannsynlighet og normalkurven, utvalg og snitt, konfidensintervall og hypotesetest, hvor mange rader som trengs, og regresjon med prognose. Du velger spørsmål, og appen velger test, sjekker forutsetningene og forklarer svaret.
 
 ## 📐 Visualiseringsstandard (FT Visual Vocabulary)
 

@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
 
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.base import clone
@@ -9,7 +10,10 @@ from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, StratifiedK
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge, Lasso, ElasticNet
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import RandomForestClassifier, IsolationForest, VotingClassifier
+from sklearn.ensemble import (HistGradientBoostingClassifier, HistGradientBoostingRegressor, IsolationForest, RandomForestClassifier,
+                              RandomForestRegressor, VotingClassifier)
+from sklearn.inspection import permutation_importance
+from sklearn.manifold import TSNE
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.cluster import KMeans, DBSCAN
@@ -21,6 +25,7 @@ from sklearn.metrics import (
 )
 
 from src import viz_style as ft
+from src.model_checks import calibration_plot, regression_checks
 from src.model_pipeline import build_preprocessor, build_schema, coerce_frame, split_data, validate_input
 from src.monitoring import build_profile, prediction_profile
 
@@ -29,6 +34,17 @@ from src.monitoring import build_profile, prediction_profile
 # 1. SUPERVISED CLASSIFICATION
 # =============================================================================
 MAX_CLASSES = 50
+
+
+GRADIENT_BOOSTING = "Gradient Boosting"
+
+
+def shuffled_importance(model, X, y) -> pd.Series:
+    """How much worse the model gets when one column is shuffled. For models without their own importance."""
+    if len(X) > 2000:
+        X = X.sample(2000, random_state=42)
+        y = pd.Series(y).loc[X.index]
+    return pd.Series(permutation_importance(model, X, y, n_repeats=3, random_state=42).importances_mean, index=X.columns)
 
 
 def train_and_eval_classifier(*args, **kwargs):
@@ -84,6 +100,8 @@ def train_and_eval_classifier(*args, **kwargs):
     n_est_val = kwargs.get('n_estimators', kwargs.get('params', {}).get('n_estimators', 100))
     n_neighbors_val = kwargs.get('n_neighbors', kwargs.get('params', {}).get('n_neighbors', 5))
 
+    weights = 'balanced' if kwargs.get('balanced') else None      # errors on rare classes count more
+
     best_params = {}
     best_cv_score = None
     fig_knn_elbow = None
@@ -91,11 +109,13 @@ def train_and_eval_classifier(*args, **kwargs):
     # Base model initialization
     def _create_base_model(m_type):
         if m_type in ['Logistic Regression', 'lr']:
-            return LogisticRegression(C=C_val, max_iter=1000, random_state=42)
+            return LogisticRegression(C=C_val, max_iter=1000, class_weight=weights, random_state=42)
         elif m_type in ['Decision Tree', 'dt']:
-            return DecisionTreeClassifier(max_depth=max_depth_val, random_state=42)
+            return DecisionTreeClassifier(max_depth=max_depth_val, class_weight=weights, random_state=42)
         elif m_type in ['Random Forest', 'rf']:
-            return RandomForestClassifier(n_estimators=n_est_val, max_depth=max_depth_val, random_state=42)
+            return RandomForestClassifier(n_estimators=n_est_val, max_depth=max_depth_val, class_weight=weights, random_state=42)
+        elif m_type == GRADIENT_BOOSTING:
+            return HistGradientBoostingClassifier(class_weight=weights, random_state=42)
         elif m_type in ['K-Nearest Neighbors (KNN)', 'knn']:
             return KNeighborsClassifier(n_neighbors=n_neighbors_val)
         elif m_type in ['Naïve Bayes', 'nb']:
@@ -124,14 +144,17 @@ def train_and_eval_classifier(*args, **kwargs):
     
     elif use_grid_search:
         if model_name == "Logistic Regression":
-            base_m = LogisticRegression(max_iter=1000, random_state=42)
+            base_m = LogisticRegression(max_iter=1000, class_weight=weights, random_state=42)
             param_grid = {'C': [0.01, 0.1, 1.0, 10.0]}
         elif model_name in ["Decision Tree", "Random Forest"]:
-            base_m = DecisionTreeClassifier(random_state=42) if model_name == "Decision Tree" else RandomForestClassifier(random_state=42)
+            base_m = (DecisionTreeClassifier if model_name == "Decision Tree" else RandomForestClassifier)(class_weight=weights, random_state=42)
             param_grid = {'max_depth': [3, 5, 10, None]}
         elif model_name == "K-Nearest Neighbors (KNN)":
             base_m = KNeighborsClassifier()
             param_grid = {'n_neighbors': [1, 3, 5, 7, 9, 11, 13, 15], 'weights': ['uniform', 'distance']}
+        elif model_name == GRADIENT_BOOSTING:
+            base_m = HistGradientBoostingClassifier(class_weight=weights, random_state=42)
+            param_grid = {'learning_rate': [0.03, 0.1, 0.3], 'max_leaf_nodes': [7, 31]}
         else:
             base_m = LogisticRegression(max_iter=1000, random_state=42)
             param_grid = {'C': [0.1, 1.0, 10.0]}
@@ -291,6 +314,13 @@ def train_and_eval_classifier(*args, **kwargs):
             xlabel="Coefficient", fmt="{:+.3f}"
         )
 
+    elif model_name == GRADIENT_BOOSTING:
+        importances = shuffled_importance(model, X_test, y_test)
+        feat_df = importances.sort_values(ascending=False).rename_axis("Feature").reset_index(name="Importance")
+        fig_feat = ft.ranked_barh(importances.clip(lower=0), title=f"{importances.idxmax()} matters most to the model",
+                                  subtitle="Loss of score when the column is shuffled, top 15", xlabel="Importance",
+                                  fmt="{:.3f}", top_n=15)
+
     # ROC Curve
     fig_roc = None
     if is_binary and y_proba is not None and y_proba.shape[1] == 2:
@@ -389,6 +419,11 @@ def train_and_eval_classifier(*args, **kwargs):
         'fig_thresh': fig_thresh,
         'fig_proba': fig_proba,
         'fig_knn_elbow': fig_knn_elbow,
+        'fig_calibration': (calibration_plot(np.asarray(y_test) == unique_classes[1], y_proba[:, 1])
+                            if is_binary and y_proba is not None and len(y_test) >= 60 else None),
+        'baseline_accuracy': float(pd.Series(y_test).value_counts(normalize=True).max()),
+        'train_accuracy': float(accuracy_score(y_train, model.predict(X_train))),
+        'rare_share': float(pd.Series(y_train).value_counts(normalize=True).min()),
         'df': pd.DataFrame({"Actual": y_test, "Predicted": y_pred}),
         'y_test': y_test,
         'y_pred': y_pred,
@@ -455,6 +490,10 @@ def train_and_eval_regressor(*args, **kwargs):
         model = Lasso(alpha=alpha, random_state=42)
     elif "ElasticNet" in model_type:
         model = ElasticNet(alpha=alpha, l1_ratio=l1_ratio, random_state=42)
+    elif "Forest" in model_type:
+        model = RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=42, n_jobs=2)
+    elif model_type == GRADIENT_BOOSTING:
+        model = HistGradientBoostingRegressor(random_state=42)
     else:
         model = LinearRegression()
 
@@ -487,14 +526,21 @@ def train_and_eval_regressor(*args, **kwargs):
     residuals = y_test - y_pred
     fig_res = ft.residual_plot(y_pred, residuals)
 
-    coefs = pd.Series(model.coef_, index=X_train.columns)
-    top_coef = coefs.abs().idxmax() if len(coefs) else ""
-    fig_coef = ft.diverging_barh(
-        coefs,
-        title=f"{top_coef} has the largest coefficient" if top_coef else "Regression coefficients",
-        subtitle="Change in target per standard deviation (numbers) or category (0/1) · green = positive, red = negative",
-        xlabel="Coefficient", fmt="{:+,.3g}"
-    )
+    linear = hasattr(model, "coef_")
+    if linear:
+        coefs = pd.Series(model.coef_, index=X_train.columns)
+        top_coef = coefs.abs().idxmax() if len(coefs) else ""
+        fig_coef = ft.diverging_barh(
+            coefs,
+            title=f"{top_coef} has the largest coefficient" if top_coef else "Regression coefficients",
+            subtitle="Change in target per standard deviation (numbers) or category (0/1) · green = positive, red = negative",
+            xlabel="Coefficient", fmt="{:+,.3g}"
+        )
+    else:
+        importances = shuffled_importance(model, X_test, y_test)
+        fig_coef = ft.ranked_barh(importances.clip(lower=0), title=f"{importances.idxmax()} matters most to the model",
+                                  subtitle="Loss of R² when the column is shuffled, top 15", xlabel="Importance", fmt="{:.3f}", top_n=15)
+    numeric = [c for c, i in schema.items() if i["kind"] != "category"]
 
     res_dict = {
         'model': Pipeline([("prep", prep), ("model", model)]),
@@ -505,6 +551,7 @@ def train_and_eval_regressor(*args, **kwargs):
         'fig_pred': fig_pred,
         'fig_res': fig_res,
         'fig_coef': fig_coef,
+        'checks': regression_checks(X_train, y_train, model.predict(X_train), r2, numeric) if linear else None,
         'df': pd.DataFrame({"Actual": y_test, "Predicted": y_pred, "Residual": residuals}),
         'y_test': y_test,
         'y_pred': y_pred,
@@ -611,6 +658,7 @@ def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
                   xlabel="Number of clusters (k)", ylabel="Inertia", grid_axis="y")
     fig_elbow.tight_layout()
 
+    by_k = silhouette_by_k(X_scaled)
     centroids = pd.DataFrame(scaler.inverse_transform(kmeans.cluster_centers_), columns=num_cols)
 
     return {
@@ -618,9 +666,78 @@ def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
         'silhouette_score': sil_score,
         'fig': fig,
         'fig_elbow': fig_elbow,
+        'fig_silhouette': silhouette_plot(by_k, k) if len(by_k) else None,
+        'best_k': int(by_k.idxmax()) if len(by_k) else None,
         'labels': labels,
         'centroids': centroids
     }
+
+
+def silhouette_by_k(X_scaled, most: int = 10) -> pd.Series:
+    """How well separated the groups are for each number of groups. The highest value is the best supported."""
+    ks = range(2, min(most, len(X_scaled) - 1) + 1)
+    return pd.Series({k: silhouette_score(X_scaled, KMeans(k, random_state=42, n_init=5).fit_predict(X_scaled),
+                                          sample_size=min(len(X_scaled), 3000), random_state=42) for k in ks}, dtype=float)
+
+
+def silhouette_plot(scores: pd.Series, k: int):
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    ax.plot(scores.index, scores, color=ft.TEAL, marker="o", ms=5, lw=2)
+    best = int(scores.idxmax())
+    if k in scores.index:
+        ax.plot([k], [scores[k]], "o", color=ft.NEGATIVE, ms=9, zorder=3)
+    ft.reference_line(ax, k, "x", f"Selected k = {k}", color=ft.INK)
+    ax.set_ylim(min(0, scores.min()), max(0.5, scores.max() * 1.15))
+    ft.style_axes(ax, f"Best separated with {best} clusters (silhouette {scores.max():.2f})",
+                  "Over 0.5 = clear groups · 0.25–0.5 = weak · below 0.25 = hardly any groups",
+                  xlabel="Number of clusters (k)", ylabel="Silhouette", grid_axis="y")
+    fig.tight_layout()
+    return fig
+
+
+def run_hierarchical_clustering(df, num_cols=None, k=3, most: int = 3000):
+    """Groups rows bottom-up (Ward). Needs all distances between rows, so large files are sampled."""
+    num_cols = _resolve_num_cols(df, num_cols)
+    X = df[num_cols].dropna()
+    if len(X) > most:
+        X = X.sample(most, random_state=42)
+    scaler = StandardScaler()
+    scaled = scaler.fit_transform(X)
+    tree = linkage(scaled, method="ward")
+    labels = fcluster(tree, k, criterion="maxclust") - 1
+    df_res = df.loc[X.index].copy()
+    df_res["Cluster"] = labels.astype(str)
+    df_res[["PCA1", "PCA2"]] = PCA(n_components=2, random_state=42).fit_transform(scaled)
+    score = silhouette_score(scaled, labels) if 1 < len(set(labels)) < len(X) else 0.0
+    fig_tree, ax = plt.subplots(figsize=(11, 4.2))
+    cut = (tree[-k, 2] + tree[-k + 1, 2]) / 2 if 1 < k <= len(tree) else None
+    dendrogram(tree, truncate_mode="lastp", p=30, ax=ax, color_threshold=cut, above_threshold_color=ft.REFERENCE, leaf_font_size=8)
+    if cut:
+        ax.axhline(cut, color=ft.INK, ls="--", lw=1)
+    ft.style_axes(ax, f"Cutting at the dashed line gives {k} clusters",
+                  "Tall branches = groups far apart · numbers in brackets = rows in the branch", xlabel="", ylabel="Distance", grid_axis="y")
+    fig_tree.tight_layout()
+    return {"df_res": df_res, "labels": labels, "silhouette_score": float(score), "sampled": len(X), "fig_tree": fig_tree,
+            "centroids": X.groupby(labels).mean().rename_axis("Cluster"),
+            "fig": _cluster_scatter(df_res, "Cluster", f"{k} clusters (silhouette {score:.2f})",
+                                    f"Hierarchical (Ward) on {len(num_cols)} standardised variables, 2D PCA projection")}
+
+
+def run_tsne(df, num_cols=None, color=None, perplexity: int = 30, most: int = 2000):
+    """2D map where similar rows lie close. For looking only: distances between groups mean nothing."""
+    num_cols = _resolve_num_cols(df, num_cols)
+    X = df[num_cols].dropna()
+    if len(X) < 10:
+        raise ValueError("t-SNE trenger minst 10 rader uten manglende verdier.")
+    if len(X) > most:
+        X = X.sample(most, random_state=42)
+    xy = TSNE(2, perplexity=min(perplexity, (len(X) - 1) // 3), random_state=42, init="pca").fit_transform(StandardScaler().fit_transform(X))
+    out = pd.DataFrame(xy, columns=["t-SNE 1", "t-SNE 2"], index=X.index)
+    if color:
+        out[color] = df.loc[X.index, color]
+    fig = ft.scatter_relationship(out, "t-SNE 1", "t-SNE 2", hue=color, trend=False, title="Similar rows lie close together",
+                                  subtitle=f"t-SNE on {len(num_cols)} variables, {len(X):,} rows · distances between groups cannot be compared")
+    return {"df": out, "fig": fig, "sampled": len(X)}
 
 
 def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
@@ -749,7 +866,8 @@ def run_automl_experiment(df, target_col, task_type="Classification", selected_f
             ("Random Forest", RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)),
             ("Decision Tree", DecisionTreeClassifier(max_depth=5, random_state=42)),
             ("K-Nearest Neighbors (KNN)", KNeighborsClassifier(n_neighbors=5)),
-            ("Naïve Bayes", GaussianNB())
+            ("Naïve Bayes", GaussianNB()),
+            (GRADIENT_BOOSTING, HistGradientBoostingClassifier(random_state=42))
         ]
         scoring = {"Accuracy": "accuracy", "F1": "f1_weighted", "Recall": "recall_weighted",
                    "MCC": "matthews_corrcoef"}
@@ -764,7 +882,9 @@ def run_automl_experiment(df, target_col, task_type="Classification", selected_f
             ("Linear Regression (OLS)", LinearRegression()),
             ("Ridge Regression (L2)", Ridge(random_state=42)),
             ("Lasso Regression (L1)", Lasso(random_state=42)),
-            ("ElasticNet Regression", ElasticNet(random_state=42))
+            ("ElasticNet Regression", ElasticNet(random_state=42)),
+            ("Random Forest", RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=42, n_jobs=2)),
+            (GRADIENT_BOOSTING, HistGradientBoostingRegressor(random_state=42))
         ]
         scoring = {"R2": "r2", "MAE": "neg_mean_absolute_error", "RMSE": "neg_root_mean_squared_error"}
         sort_col, smallest = "R2", len(y_tr)

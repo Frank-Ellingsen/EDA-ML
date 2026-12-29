@@ -57,7 +57,7 @@ def test_both_models_are_tested_on_the_same_dates():
 def test_both_models_in_the_app(monkeypatch, tmp_path, k):
     at = open_app(monkeypatch, tmp_path, "financial_test_data.csv", PARTS[4])
     at.selectbox(key=f"ts_{k}_freq").select("Ukentlig (W)").run()
-    clean(at.radio(key=f"ts_{k}_model").set_value("Begge").run())
+    clean(at.pills(key=f"ts_{k}_model").set_value(["SARIMAX", "Prophet"]).run())
     clean(at.button(key=f"btn_run_{k}_sarimax").click().run())
     clean(at.button(key=f"btn_run_{k}_backtest").click().run())
     assert [m.label for m in at.metric].count("Snittfeil (MAE)") == 2

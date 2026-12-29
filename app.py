@@ -16,6 +16,7 @@ except ImportError:
 
 from sklearn.model_selection import train_test_split
 
+from src.glossary import tip
 from src.data_pipeline import run_cleaning_pipeline, run_sql
 from src.automated_eda import generate_ydata_report, generate_sweetviz_report
 from src.analytics import (
@@ -33,6 +34,8 @@ from src.machine_learning import (
     run_kmeans_clustering,
     run_dbscan_clustering,
     run_pca_decomposition,
+    run_hierarchical_clustering,
+    run_tsne,
     run_automl_experiment
 )
 from src.nlp_engine import (
@@ -51,12 +54,17 @@ from src.feature_engineering import (
 from src.time_series import (
     run_adf_test,
     get_seasonal_decomposition,
-    compute_acf_pacf
+    compute_acf_pacf,
+    frequency_choices,
+    season_length,
+    season_type,
+    FREQUENCY_LABELS
 )
 from src.model_pipeline import suggest_features
 from src import infer
 from src import time_profile as tp
-from src.ui import budget_page, chart_finder_page, facts, monitoring_page, sarimax_page, time_charts
+from src.ui import (assistant_page, budget_page, chart_finder_page, facts, kaggle_page, monitoring_page, quality_page, sarimax_page, stats_page, text_page,
+                    time_charts)
 from src.ui.lazy_tabs import lazy_tabs
 
 # -----------------------------------------------------------------------------
@@ -74,8 +82,10 @@ files = [f for f in os.listdir(DATA_DIR) if f.endswith(('.csv', '.xlsx', '.parqu
 # Sidebar: Data Management & Cache Control
 # -----------------------------------------------------------------------------
 st.sidebar.header("📁 Data Management")
-selected_file = st.sidebar.selectbox("Select Dataset from /data", files, key="select_dataset_sidebar") if files else None
-uploaded_file = st.sidebar.file_uploader("Or Upload New Dataset", type=["csv", "xlsx", "parquet"], key="uploader_sidebar")
+selected_file = st.sidebar.selectbox("Select Dataset from /data", files, key="select_dataset_sidebar",
+    help=tip("select_dataset_sidebar")) if files else None
+uploaded_file = st.sidebar.file_uploader("Or Upload New Dataset", type=["csv", "xlsx", "parquet"], key="uploader_sidebar",
+    help=tip("uploader_sidebar"))
 
 st.sidebar.divider()
 
@@ -129,10 +139,13 @@ if active_file_path:
             "PART III: Machine Learning Suite",
             "PART IV: Natural Language Processing (NLP)",
             "PART V: Time Series & Forecasting",
-            "PART VI: Monitoring & Audit"
+            "PART VI: Monitoring & Audit",
+            "PART VII: Kaggle Competitions",
+            "PART VIII: AI Assistant",
+            "PART IX: Statistics"
         ],
         horizontal=True,
-        key="main_workflow_phase"
+        key="main_workflow_phase", help=tip("main_workflow_phase")
     )
 
     st.divider()
@@ -159,15 +172,15 @@ if active_file_path:
         # -------------------------------------------------------------------- summit
         if tab_qa.open:
             with tab_qa:
-                st.subheader("1. Preliminary Data QA (Quality Assurance)")
+                st.subheader("1. Preliminary Data QA (Quality Assurance)", help=tip("H: 1. Preliminary Data QA"))
             
                 col1, col2, col3, col4 = st.columns(4)
-                col1.metric("Total Rows", len(df_clean))
-                col2.metric("Total Columns", len(df_clean.columns))
-                col3.metric("Numeric Fields", len(num_cols))
-                col4.metric("Categorical/Text Fields", len(cat_cols))
+                col1.metric("Total Rows", len(df_clean), help=tip("Rader"))
+                col2.metric("Total Columns", len(df_clean.columns), help=tip("Kolonner"))
+                col3.metric("Numeric Fields", len(num_cols), help=tip("Numerisk"))
+                col4.metric("Categorical/Text Fields", len(cat_cols), help=tip("Kategorisk"))
 
-                st.write("### Data Quality & Schema Health")
+                st.markdown("### Data Quality & Schema Health", help=tip("Manglende verdier"))
                 qa_summary = []
                 for col in df_clean.columns:
                     qa_summary.append({
@@ -180,14 +193,16 @@ if active_file_path:
                     })
                 st.dataframe(pd.DataFrame(qa_summary), use_container_width=True)
 
+                quality_page.render(df_clean)
+
                 # 📊 Pandas describe() Summary Statistics, Skewness & Kurtosis
                 st.divider()
-                st.write("### 📈 Deskriptiv Statistikk, Skjevhet (Skewness) & Kurtose (Kurtosis)")
+                st.markdown("### 📈 Deskriptiv Statistikk, Skjevhet (Skewness) & Kurtose (Kurtosis)", help=tip("Skjevhet"))
                 desc_mode = st.radio(
                     "Velg datasettomfang for df.describe()",
                     ["Numeriske variabler (Standard + Skew & Kurtosis)", "Alle variabler (include='all')"],
                     horizontal=True,
-                    key="radio_qa_describe_mode"
+                    key="radio_qa_describe_mode", help=tip("radio_qa_describe_mode")
                 )
                 if desc_mode == "Numeriske variabler (Standard + Skew & Kurtosis)":
                     if num_cols:
@@ -203,7 +218,7 @@ if active_file_path:
 - **Kurtose (Kurtosis):** Høy verdi indikerer tung-halede distribusjoner med flere uteliggere (outliers) enn en normalfordeling.""")
 
                         # Visualisering av Skjevhet og Kurtose med fargekoding
-                        st.write("#### 📊 Visualisering av Skjevhet (Skewness) og Kurtose (Kurtosis)")
+                        st.markdown("#### 📊 Visualisering av Skjevhet (Skewness) og Kurtose (Kurtosis)", help=tip("Kurtose"))
                         n_skewed = int((skew_s.abs() > 1).sum())
                         fig_sk = ft.severity_barh_pair(
                             skew_s, kurt_s,
@@ -261,22 +276,24 @@ if active_file_path:
         # ---------------------------------------------------------------------
         if tab_uni.open:
             with tab_uni:
-                st.subheader("2. Univariate Profiling (Single Variable Distributions)")
+                st.subheader("2. Univariate Profiling (Single Variable Distributions)", help=tip("H: 2. Univariate"))
             
-                sub_type = st.radio("Select Column Type to Profile", ["Numeric Variables", "Categorical Variables"], horizontal=True, key="radio_uni_type")
+                sub_type = st.radio("Select Column Type to Profile", ["Numeric Variables", "Categorical Variables"], horizontal=True, key="radio_uni_type",
+                    help=tip("radio_uni_type"))
                 if sub_type == "Numeric Variables":
                     if not num_cols:
                         st.warning("No numeric columns available for univariate profiling.")
                     else:
-                        selected_num = st.selectbox("Select Numeric Variable", num_cols, key="select_uni_num")
+                        selected_num = st.selectbox("Select Numeric Variable", num_cols, key="select_uni_num",
+                            help=tip("select_uni_num"))
                         valid_data = df_clean[selected_num].dropna()
                     
                         col_m1, col_m2, col_m3, col_m4, col_m5 = st.columns(5)
-                        col_m1.metric("Mean", f"{valid_data.mean():.2f}")
-                        col_m2.metric("Std Dev", f"{valid_data.std():.2f}")
-                        col_m3.metric("Min", f"{valid_data.min():.2f}")
-                        col_m4.metric("Median (Q2)", f"{valid_data.median():.2f}")
-                        col_m5.metric("Max", f"{valid_data.max():.2f}")
+                        col_m1.metric("Mean", f"{valid_data.mean():.2f}", help=tip("Snitt"))
+                        col_m2.metric("Std Dev", f"{valid_data.std():.2f}", help=tip("Standardavvik"))
+                        col_m3.metric("Min", f"{valid_data.min():.2f}", help=tip("Minimum"))
+                        col_m4.metric("Median (Q2)", f"{valid_data.median():.2f}", help=tip("Median"))
+                        col_m5.metric("Max", f"{valid_data.max():.2f}", help=tip("Maksimum"))
 
                         chart_choice = st.radio(
                             "Distribution Plot Type",
@@ -299,8 +316,9 @@ if active_file_path:
                     if not cat_cols:
                         st.warning("No categorical columns available.")
                     else:
-                        selected_cat = st.selectbox("Select Categorical Variable", cat_cols, key="select_uni_cat")
-                        st.write("### Frequency Counts")
+                        selected_cat = st.selectbox("Select Categorical Variable", cat_cols, key="select_uni_cat",
+                            help=tip("select_uni_cat"))
+                        st.markdown("### Frequency Counts", help=tip("H: Frequency Counts"))
                         vc = df_clean[selected_cat].value_counts()
                         st.dataframe(vc.reset_index())
 
@@ -317,12 +335,12 @@ if active_file_path:
         # ---------------------------------------------------------------------
         if tab_multi.open:
             with tab_multi:
-                st.subheader("3. Multivariate Profiling (Multi-Variable Relationships)")
+                st.subheader("3. Multivariate Profiling (Multi-Variable Relationships)", help=tip("Korrelasjon"))
             
                 multi_mode = st.selectbox(
                     "Analysis Type",
                     ["Correlation Matrix", "Grouped Box / Violin Plot", "Scatter Plot", "Seaborn Pair Plot"],
-                    key="select_multi_mode"
+                    key="select_multi_mode", help=tip("select_multi_mode")
                 )
 
                 if multi_mode == "Correlation Matrix":
@@ -336,9 +354,12 @@ if active_file_path:
                     if not num_cols or not cat_cols:
                         st.warning("Requires at least 1 numeric and 1 categorical column.")
                     else:
-                        num_v = st.selectbox("Numeric Value Column", num_cols, key="select_multi_box_num")
-                        cat_v = st.selectbox("Category Column (X-Axis)", hue_options if hue_options else cat_cols, key="select_multi_box_cat")
-                        plot_kind = st.radio("Type", ["Boxplot", "Violin Plot"], horizontal=True, key="radio_multi_box_kind")
+                        num_v = st.selectbox("Numeric Value Column", num_cols, key="select_multi_box_num",
+                            help=tip("select_multi_box_num"))
+                        cat_v = st.selectbox("Category Column (X-Axis)", hue_options if hue_options else cat_cols, key="select_multi_box_cat",
+                            help=tip("select_multi_box_cat"))
+                        plot_kind = st.radio("Type", ["Boxplot", "Violin Plot"], horizontal=True, key="radio_multi_box_kind",
+                            help=tip("radio_multi_box_kind"))
                     
                         st.pyplot(ft.grouped_distribution(df_clean, cat_v, num_v, kind=plot_kind))
 
@@ -346,9 +367,11 @@ if active_file_path:
                     if len(num_cols) < 2:
                         st.warning("Requires at least 2 numeric columns.")
                     else:
-                        x_v = st.selectbox("X-Axis Variable", num_cols, index=0, key="select_scatter_x")
-                        y_v = st.selectbox("Y-Axis Variable", num_cols, index=min(1, len(num_cols)-1), key="select_scatter_y")
-                        hue_v = st.selectbox("Hue (Color Grouping)", [None] + hue_options, key="select_scatter_hue")
+                        x_v = st.selectbox("X-Axis Variable", num_cols, index=0, key="select_scatter_x", help=tip("select_scatter_x"))
+                        y_v = st.selectbox("Y-Axis Variable", num_cols, index=min(1, len(num_cols)-1), key="select_scatter_y",
+                            help=tip("select_scatter_y"))
+                        hue_v = st.selectbox("Hue (Color Grouping)", [None] + hue_options, key="select_scatter_hue",
+                            help=tip("select_scatter_hue"))
                         st.caption("FT Visual Vocabulary · Correlation. Hue is capped at 4 colours (3 largest groups + 'Other'); "
                                    "without hue, > 5,000 points switch to a density hexbin.")
                         st.pyplot(ft.scatter_relationship(df_clean, x_v, y_v, hue=hue_v))
@@ -363,12 +386,12 @@ if active_file_path:
                             "Velg variabler som skal inkluderes (2-6 anbefales)",
                             num_cols,
                             default=num_cols[:min(4, len(num_cols))],
-                            key="mselect_pair_vars"
+                            key="mselect_pair_vars", help=tip("mselect_pair_vars")
                         )
                         pair_hue = col_pp2.selectbox(
                             "Kategorisk gruppering (Hue) [Inkl. 0/1 Målkolonner]",
                             [None] + hue_options,
-                            key="select_pair_hue"
+                            key="select_pair_hue", help=tip("select_pair_hue")
                         )
 
                         format_binary_hue = st.checkbox(
@@ -422,17 +445,21 @@ if active_file_path:
         # 1. Grouping & Aggregations
         # ---------------------------------------------------------------------
         with tab_slice:
-            st.subheader("1. Data Slicing, Grouping & Multi-Aggregations")
+            st.subheader("1. Data Slicing, Grouping & Multi-Aggregations", help=tip("H: 1. Data Slicing"))
             
-            group_cols = st.multiselect("Select GroupBy Columns", group_options, key="mselect_group_cols")
-            target_num_col = st.selectbox("Select Target Numeric Column", num_cols, key="select_group_target") if num_cols else None
+            group_cols = st.multiselect("Select GroupBy Columns", group_options, key="mselect_group_cols",
+                help=tip("mselect_group_cols"))
+            target_num_col = st.selectbox("Select Target Numeric Column", num_cols, key="select_group_target",
+                help=tip("select_group_target")) if num_cols else None
 
             if group_cols and target_num_col:
                 st.write("### Aggregation Summary Table")
                 
                 col_agg1, col_agg2 = st.columns([3, 1])
-                agg_funcs = col_agg1.multiselect("Select Aggregation Functions", ["mean", "sum", "min", "max", "count", "nunique"], default=["mean", "count", "sum"], key="mselect_agg_funcs")
-                style_mode = col_agg2.radio("Table Visual Highlight", ["Bar Highlight", "Color Gradient", "Plain Text"], key="radio_agg_style")
+                agg_funcs = col_agg1.multiselect("Select Aggregation Functions", ["mean", "sum", "min", "max", "count", "nunique"], default=["mean", "count", "sum"], key="mselect_agg_funcs",
+                    help=tip("mselect_agg_funcs"))
+                style_mode = col_agg2.radio("Table Visual Highlight", ["Bar Highlight", "Color Gradient", "Plain Text"], key="radio_agg_style",
+                    help=tip("radio_agg_style"))
 
                 if agg_funcs:
                     grouped_df = df_clean.groupby(group_cols)[target_num_col].agg(agg_funcs).reset_index()
@@ -448,10 +475,12 @@ if active_file_path:
                     st.write("### 📊 Visual Aggregation Chart")
                     
                     col_ch1, col_ch2 = st.columns([2, 1])
-                    chart_type = col_ch2.radio("Graf-type", ["Bar Chart", "Line Trend Chart"], horizontal=True, key="radio_chart_type")
+                    chart_type = col_ch2.radio("Graf-type", ["Bar Chart", "Line Trend Chart"], horizontal=True, key="radio_chart_type",
+                        help=tip("radio"))
 
                     if chart_type == "Bar Chart":
-                        selected_chart_metric = col_ch1.selectbox("Velg metrikk som skal plottes", agg_funcs, key="select_chart_metric")
+                        selected_chart_metric = col_ch1.selectbox("Velg metrikk som skal plottes", agg_funcs, key="select_chart_metric",
+                            help=tip("select"))
                         plot_data = grouped_df.copy()
                         if len(group_cols) > 1:
                             plot_data['Group_Label'] = plot_data[group_cols].astype(str).agg(' | '.join, axis=1)
@@ -479,7 +508,8 @@ if active_file_path:
         with tab_auto:
             st.subheader("2. Interactive PyGWalker & Automated HTML Profiling")
             
-            report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", "YData Profiling Report", "Sweetviz Report"], horizontal=True, key="radio_auto_report_choice")
+            report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", "YData Profiling Report", "Sweetviz Report"], horizontal=True, key="radio_auto_report_choice",
+                help=tip("radio_auto_report_choice"))
 
             if report_choice == "PyGWalker Drag-and-Drop":
                 if HAS_PYGWALKER:
@@ -568,24 +598,27 @@ if active_file_path:
                 "Prep & Audit Tool",
                 ["Variance Analysis", "Isolation Forest Outliers", "Benford's Law Test"],
                 horizontal=True,
-                key="radio_prep_audit_mode"
+                key="radio_prep_audit_mode", help=tip("radio_prep_audit_mode")
             )
 
             if prep_mode == "Variance Analysis":
                 if len(num_cols) >= 2:
                     col1, col2 = st.columns(2)
                     pair = facts.budget_columns(df_clean) or {"budget": num_cols[0], "actual": num_cols[1]}
-                    b_col = col1.selectbox("Budget Column", num_cols, index=num_cols.index(pair["budget"]), key="select_audit_budget")
-                    a_col = col2.selectbox("Actual Column", num_cols, index=num_cols.index(pair["actual"]), key="select_audit_actual")
+                    b_col = col1.selectbox("Budget Column", num_cols, index=num_cols.index(pair["budget"]), key="select_audit_budget",
+                        help=tip("select_audit_budget"))
+                    a_col = col2.selectbox("Actual Column", num_cols, index=num_cols.index(pair["actual"]), key="select_audit_actual",
+                        help=tip("select_audit_actual"))
                     res_df = calculate_variances(df_clean, b_col, a_col)
                     st.dataframe(res_df[['variance', 'variance_pct', 'status', 'exception_flag']].head(20))
 
                     # FT Deviation: diverging bars around the zero baseline
                     col_v1, col_v2 = st.columns(2)
                     label_opts = ["(row index)"] + [c for c in df_clean.columns if c not in (b_col, a_col)]
-                    var_label = col_v1.selectbox("Label / group column", label_opts, key="select_var_label")
+                    var_label = col_v1.selectbox("Label / group column", label_opts, key="select_var_label",
+                        help=tip("select_var_label"))
                     var_view = col_v2.radio("Chart", ["Diverging bars (top 20 rows/groups)", "Waterfall (net variance by group)"],
-                                            horizontal=False, key="radio_var_view")
+                                            horizontal=False, key="radio_var_view", help=tip("radio_var_view"))
                     if var_label == "(row index)":
                         var_series = res_df['variance']
                     elif res_df[var_label].nunique() < len(res_df):
@@ -623,8 +656,8 @@ if active_file_path:
                     st.dataframe(scored_df.head(10))
                     if len(num_cols) >= 2:
                         col_if1, col_if2 = st.columns(2)
-                        if_x = col_if1.selectbox("X-axis", num_cols, index=0, key="select_if_x")
-                        if_y = col_if2.selectbox("Y-axis", num_cols, index=1, key="select_if_y")
+                        if_x = col_if1.selectbox("X-axis", num_cols, index=0, key="select_if_x", help=tip("select_if_x"))
+                        if_y = col_if2.selectbox("Y-axis", num_cols, index=1, key="select_if_y", help=tip("select_if_y"))
                         plot_if = scored_df.copy()
                         plot_if['Flag'] = np.where(plot_if['is_anomaly'], 'Anomaly', 'Normal')
                         fig_if = ft.scatter_relationship(
@@ -637,7 +670,8 @@ if active_file_path:
 
             elif prep_mode == "Benford's Law Test":
                 if num_cols:
-                    target = st.selectbox("Select Amount Column", num_cols, key="select_benford_target")
+                    target = st.selectbox("Select Amount Column", num_cols, key="select_benford_target",
+                        help=tip("select_benford_target"))
                     mad, counts, expected = benford_first_digit_test(df_clean[target])
                     # Nigrini (2012) first-digit MAD conformity bands
                     if mad < 0.006:
@@ -649,8 +683,8 @@ if active_file_path:
                     else:
                         conformity = "Nonconformity"
                     col_bf1, col_bf2 = st.columns(2)
-                    col_bf1.metric("Mean Absolute Deviation (MAD)", f"{mad:.4f}")
-                    col_bf2.metric("Conformity (Nigrini)", conformity)
+                    col_bf1.metric("Mean Absolute Deviation (MAD)", f"{mad:.4f}", help=tip("MAD (Benford)"))
+                    col_bf2.metric("Conformity (Nigrini)", conformity, help=tip("Benfords lov"))
                     # FT Magnitude: observed columns vs expected reference markers
                     dev = (counts - expected)
                     worst = int(dev.abs().idxmax())
@@ -667,7 +701,7 @@ if active_file_path:
             # Interactive Feature Engineering & Train/Test Split
             # -----------------------------------------------------------------
             st.divider()
-            st.write("### ⚙️ Interactive Feature Engineering & Data Splitting")
+            st.markdown("### ⚙️ Interactive Feature Engineering & Data Splitting", help=tip("H: ⚙️ Interactive Feature"))
 
             # 0. Target (y) and Feature (X) Selection
             st.write("#### 🎯 0. Target (y) & Feature (X) Selection")
@@ -682,7 +716,7 @@ if active_file_path:
                 "Select Target Variable (y)",
                 [None] + all_cols_list,
                 index=default_y_idx + 1 if all_cols_list else 0,
-                key="select_target_y"
+                key="select_target_y", help=tip("Målkolonne")
             )
 
             available_x_cols = [c for c in all_cols_list if c != target_col]
@@ -690,7 +724,7 @@ if active_file_path:
                 "Select Feature Columns (X)",
                 available_x_cols,
                 default=available_x_cols,
-                key="mselect_feature_cols_x"
+                key="mselect_feature_cols_x", help=tip("Forklaringsvariabel")
             )
 
             if not feature_cols:
@@ -726,11 +760,14 @@ if active_file_path:
                     st.write("##### 📐 Mathematical Calculations Between Features")
                     if len(num_cols_fe) >= 2:
                         cm1, cm2, cm3 = st.columns(3)
-                        m_col1 = cm1.selectbox("Column A", num_cols_fe, index=0, key="fe_m_col1")
-                        m_col2 = cm2.selectbox("Column B", num_cols_fe, index=min(1, len(num_cols_fe)-1), key="fe_m_col2")
-                        m_op = cm3.selectbox("Operation", ["Add (+)", "Subtract (-)", "Multiply (*)", "Ratio / Division (/)"], key="fe_m_op")
+                        m_col1 = cm1.selectbox("Column A", num_cols_fe, index=0, key="fe_m_col1", help=tip("e_m_col1"))
+                        m_col2 = cm2.selectbox("Column B", num_cols_fe, index=min(1, len(num_cols_fe)-1), key="fe_m_col2",
+                            help=tip("e_m_col2"))
+                        m_op = cm3.selectbox("Operation", ["Add (+)", "Subtract (-)", "Multiply (*)", "Ratio / Division (/)"], key="fe_m_op",
+                            help=tip("e_m_op"))
                         
-                        custom_m_name = st.text_input("Custom New Column Name (Optional)", key="fe_m_custom_name")
+                        custom_m_name = st.text_input("Custom New Column Name (Optional)", key="fe_m_custom_name",
+                            help=tip("e_m_custom_name"))
                         if st.button("➕ Generate Math Feature", key="btn_add_math_feat"):
                             st.session_state.custom_features.append({
                                 'type': 'math',
@@ -748,10 +785,12 @@ if active_file_path:
                     st.write("##### 📈 Non-Linear & Curve Transformations")
                     if num_cols_fe:
                         cc1, cc2 = st.columns(2)
-                        c_col = cc1.selectbox("Select Numeric Column", num_cols_fe, key="fe_c_col")
-                        c_type = cc2.selectbox("Curve / Transform Type", ["Log (log1p)", "Square Root (sqrt)", "Square (x^2)", "Cube (x^3)", "Sigmoid (S-Curve)"], key="fe_c_type")
+                        c_col = cc1.selectbox("Select Numeric Column", num_cols_fe, key="fe_c_col", help=tip("e_c_col"))
+                        c_type = cc2.selectbox("Curve / Transform Type", ["Log (log1p)", "Square Root (sqrt)", "Square (x^2)", "Cube (x^3)", "Sigmoid (S-Curve)"], key="fe_c_type",
+                            help=tip("e_c_type"))
                         
-                        custom_c_name = st.text_input("Custom Column Name (Optional)", key="fe_c_custom_name")
+                        custom_c_name = st.text_input("Custom Column Name (Optional)", key="fe_c_custom_name",
+                            help=tip("e_c_custom_name"))
                         if st.button("⚡ Apply Curve Transformation", key="btn_add_curve_feat"):
                             st.session_state.custom_features.append({
                                 'type': 'curve',
@@ -767,7 +806,7 @@ if active_file_path:
                 with tab_fe_date:
                     st.write("##### 📅 Date / Time Feature Extraction")
                     if date_cols_fe:
-                        d_col_sel = st.selectbox("Select Date/Time Column", date_cols_fe, key="fe_d_col_sel")
+                        d_col_sel = st.selectbox("Select Date/Time Column", date_cols_fe, key="fe_d_col_sel", help=tip("e_d_col_sel"))
                         if st.button("🗓️ Extract Date/Time Features", key="btn_add_date_feat"):
                             st.session_state.custom_features.append({
                                 'type': 'date',
@@ -782,10 +821,13 @@ if active_file_path:
                     st.write("##### 📊 Group Aggregation Features (e.g. Mean per Category)")
                     if cat_cols_fe and num_cols_fe:
                         gc1, gc2, gc3 = st.columns(3)
-                        g_group_col = gc1.selectbox("Group By Column (Category)", cat_cols_fe, key="fe_g_group_col")
-                        g_num_col = gc2.selectbox("Value Column (Numeric)", num_cols_fe, key="fe_g_num_col")
-                        g_agg_func = gc3.selectbox("Aggregation Function", ["mean", "sum", "std", "min", "max"], key="fe_g_agg_func")
-                        g_include_diff = st.checkbox("Include Difference from Group Aggregation (val - group_agg)", value=True, key="fe_g_inc_diff")
+                        g_group_col = gc1.selectbox("Group By Column (Category)", cat_cols_fe, key="fe_g_group_col",
+                            help=tip("e_g_group_col"))
+                        g_num_col = gc2.selectbox("Value Column (Numeric)", num_cols_fe, key="fe_g_num_col", help=tip("e_g_num_col"))
+                        g_agg_func = gc3.selectbox("Aggregation Function", ["mean", "sum", "std", "min", "max"], key="fe_g_agg_func",
+                            help=tip("e_g_agg_func"))
+                        g_include_diff = st.checkbox("Include Difference from Group Aggregation (val - group_agg)", value=True, key="fe_g_inc_diff",
+                            help=tip("e_g_inc_diff"))
 
                         if st.button("🧩 Generate Group Feature", key="btn_add_group_feat"):
                             st.session_state.custom_features.append({
@@ -804,8 +846,10 @@ if active_file_path:
                     st.write("##### 🔠 Category Mapping & Encoding")
                     if cat_cols_fe:
                         mc1, mc2 = st.columns(2)
-                        m_cat_col = mc1.selectbox("Select Categorical Column", cat_cols_fe, key="fe_m_cat_col")
-                        m_strategy = mc2.selectbox("Mapping Strategy", ["Frequency Encoding", "Ordinal Frequency Rank", "Target / Mean Encoding"], key="fe_m_strategy")
+                        m_cat_col = mc1.selectbox("Select Categorical Column", cat_cols_fe, key="fe_m_cat_col",
+                            help=tip("e_m_cat_col"))
+                        m_strategy = mc2.selectbox("Mapping Strategy", ["Frequency Encoding", "Ordinal Frequency Rank", "Target / Mean Encoding"], key="fe_m_strategy",
+                            help=tip("e_m_strategy"))
 
                         if st.button("🏷️ Apply Category Mapping", key="btn_add_map_feat"):
                             st.session_state.custom_features.append({
@@ -860,15 +904,17 @@ if active_file_path:
             col_fe1, col_fe2 = st.columns(2)
 
             with col_fe1:
-                st.write("#### 1. Categorical Encoding (X matrix)")
-                apply_ohe = st.checkbox("Apply One-Hot Encoding (pd.get_dummies)", value=False, key="chk_ohe")
+                st.markdown("#### 1. Categorical Encoding (X matrix)", help=tip("One-hot"))
+                apply_ohe = st.checkbox("Apply One-Hot Encoding (pd.get_dummies)", value=False, key="chk_ohe", help=tip("One-hot"))
                 cat_cols_in_x = df_x.select_dtypes(include=['object', 'category']).columns.tolist()
                 if apply_ohe and cat_cols_in_x:
-                    cols_to_encode = st.multiselect("Select Categorical Columns to Encode", cat_cols_in_x, default=cat_cols_in_x, key="mselect_ohe_cols")
+                    cols_to_encode = st.multiselect("Select Categorical Columns to Encode", cat_cols_in_x, default=cat_cols_in_x, key="mselect_ohe_cols",
+                        help=tip("mselect_ohe_cols"))
                     
                     enable_top_n = st.checkbox("🧹 Begrens til Topp-N kategorier (Rare Category Grouping)", value=False, help="Slår sammen sjeldne kategorier utenom Topp-N til 'Other' for å unngå eksplosjon i antall kolonner og redusere støy.", key="chk_top_n")
                     if enable_top_n:
-                        top_n_val = st.slider("Maks antall kategorier per felt (Topp N)", min_value=2, max_value=30, value=10, step=1, key="slider_top_n")
+                        top_n_val = st.slider("Maks antall kategorier per felt (Topp N)", min_value=2, max_value=30, value=10, step=1, key="slider_top_n",
+                            help=tip("slider_top_n"))
                         for c in cols_to_encode:
                             top_cats = df_x[c].value_counts().nlargest(top_n_val).index
                             df_x[c] = np.where(df_x[c].isin(top_cats), df_x[c].astype(str), 'Other')
@@ -879,13 +925,15 @@ if active_file_path:
                         st.caption(f"✅ Enkodet {len(cols_to_encode)} kategoriske felt i X (Totalt {df_x.shape[1]} kolonner i X).")
 
             with col_fe2:
-                st.write("#### 2. Feature Scaling (X matrix)")
+                st.markdown("#### 2. Feature Scaling (X matrix)", help=tip("Skalering"))
                 cols_to_scale = []
-                scaling_choice = st.selectbox("Select Scaling Method", ["None", "StandardScaler (Z-score)", "MinMaxScaler (0-1)"], key="select_scaling_method")
+                scaling_choice = st.selectbox("Select Scaling Method", ["None", "StandardScaler (Z-score)", "MinMaxScaler (0-1)"], key="select_scaling_method",
+                    help=tip("select_scaling_method"))
 
                 num_cols_in_x = df_x.select_dtypes(include=['number']).columns.tolist()
                 if scaling_choice != "None" and num_cols_in_x:
-                    cols_to_scale = st.multiselect("Select Numeric Columns to Scale", num_cols_in_x, default=num_cols_in_x, key="mselect_scale_cols")
+                    cols_to_scale = st.multiselect("Select Numeric Columns to Scale", num_cols_in_x, default=num_cols_in_x, key="mselect_scale_cols",
+                        help=tip("Skalering"))
                     if cols_to_scale:
                         st.caption(f"✅ {scaling_choice} brukes på {len(cols_to_scale)} numeriske felt i X, etter splitten og tilpasset kun på treningsdata.")
 
@@ -900,8 +948,8 @@ if active_file_path:
             # Step 3: Train / Validation / Test Split
             # -----------------------------------------------------------------
             st.divider()
-            st.write("#### ✂️ 3. Data Splitting Strategy (2-Way vs 3-Way Split)")
-            enable_split = st.checkbox("Aktiver Data Splitting", value=True, key="chk_enable_split")
+            st.markdown("#### ✂️ 3. Data Splitting Strategy (2-Way vs 3-Way Split)", help=tip("Trening og test"))
+            enable_split = st.checkbox("Aktiver Data Splitting", value=True, key="chk_enable_split", help=tip("Trening og test"))
 
             split_mode = "2-Way Split (Train / Test)"
             if enable_split:
@@ -909,7 +957,7 @@ if active_file_path:
                     "Velg oppdelingsstruktur",
                     ["2-Way Split (Train / Test)", "3-Way Split (Train / Validation / Test)"],
                     horizontal=True,
-                    key="radio_split_mode"
+                    key="radio_split_mode", help=tip("radio_split_mode")
                 )
 
             X_train, X_val, X_test = None, None, None
@@ -917,11 +965,13 @@ if active_file_path:
             train_df, val_df, test_df = None, None, None
 
             if enable_split and not df_x.empty:
-                random_seed = st.number_input("Random State (Seed)", min_value=0, max_value=9999, value=42, key="num_random_seed")
+                random_seed = st.number_input("Random State (Seed)", min_value=0, max_value=9999, value=42, key="num_random_seed",
+                    help=tip("Tilfeldig frø"))
 
                 if split_mode == "2-Way Split (Train / Test)":
                     col_sp1, _ = st.columns(2)
-                    test_ratio = col_sp1.slider("Test Størrelse (%)", min_value=10, max_value=50, value=20, step=5, key="slider_test_ratio_2w")
+                    test_ratio = col_sp1.slider("Test Størrelse (%)", min_value=10, max_value=50, value=20, step=5, key="slider_test_ratio_2w",
+                        help=tip("slider_test_ratio_2w"))
 
                     if df_y is not None:
                         X_train, X_test, y_train, y_test = train_test_split(
@@ -937,8 +987,10 @@ if active_file_path:
 
                 else:  # 3-Way Split (Train / Validation / Test)
                     col_3w1, col_3w2 = st.columns(2)
-                    val_ratio = col_3w1.slider("Valideringsstørrelse (%)", min_value=10, max_value=30, value=15, step=5, key="slider_val_ratio_3w")
-                    test_ratio = col_3w2.slider("Teststørrelse (%)", min_value=10, max_value=30, value=15, step=5, key="slider_test_ratio_3w")
+                    val_ratio = col_3w1.slider("Valideringsstørrelse (%)", min_value=10, max_value=30, value=15, step=5, key="slider_val_ratio_3w",
+                        help=tip("Validering"))
+                    test_ratio = col_3w2.slider("Teststørrelse (%)", min_value=10, max_value=30, value=15, step=5, key="slider_test_ratio_3w",
+                        help=tip("slider_test_ratio_3w"))
                     train_ratio = 100 - val_ratio - test_ratio
 
                     if train_ratio <= 0:
@@ -1101,7 +1153,8 @@ if active_file_path:
             st.subheader("4. DuckDB On-Demand SQL Query Engine")
             st.dataframe(pd.DataFrame({"Column": df_clean.columns, "Parsed Datatype": df_clean.dtypes.astype(str)}), use_container_width=True)
             
-            user_query = st.text_area("SQL Query (Table name: 'df_clean')", value="SELECT * FROM df_clean LIMIT 10", key="txt_duckdb_query")
+            user_query = st.text_area("SQL Query (Table name: 'df_clean')", value="SELECT * FROM df_clean LIMIT 10", key="txt_duckdb_query",
+                help=tip("txt_duckdb_query"))
             if st.button("Run SQL Query", key="btn_run_duckdb"):
                 try:
                     res = run_sql(df_clean, user_query)
@@ -1126,7 +1179,7 @@ if active_file_path:
         # 1. Supervised Classification
         # ---------------------------------------------------------------------
         with tab_ml_cls:
-            st.subheader("1. Supervised Classification Modeling")
+            st.subheader("1. Supervised Classification Modeling", help=tip("H: 1. Supervised Classification"))
             st.markdown("Forutsig diskrete kategorier eller binære utfall (Ref: *Data Science in Python - Classification*).")
 
             col_c1, col_c2 = st.columns(2)
@@ -1134,12 +1187,13 @@ if active_file_path:
                                             help="Kolonner med få ulike verdier står først, siden de kan forutsies som klasser.")
             cls_algo = col_c2.selectbox(
                 "Velg Klassifiseringsalgoritme",
-                ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes", "Voting Classifier (Soft Ensemble)"],
-                key="ml_cls_algo"
+                ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes", "Gradient Boosting", "Voting Classifier (Soft Ensemble)"],
+                key="ml_cls_algo", help=tip("ml_cls_algo")
             )
 
             available_feats = [c for c in df_clean.columns if c != cls_target]
-            cls_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_feats, default=suggest_features(df_clean, cls_target, 5), key="ml_cls_features")
+            cls_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_feats, default=suggest_features(df_clean, cls_target, 5), key="ml_cls_features",
+                help=tip("Forklaringsvariabel"))
             cls_group = st.selectbox("Hold rader samlet etter (valgfritt)", [None] + available_feats, key="ml_cls_group",
                                      help="Velg f.eks. kunde-ID når samme kunde har flere rader. Da havner kunden bare i trening eller bare i test.")
 
@@ -1147,11 +1201,11 @@ if active_file_path:
             col_m_mode, col_m_thresh = st.columns(2)
             
             with col_m_mode:
-                st.write("#### 🎛️ Klassifiseringsmodus & Beslutningsterskel")
+                st.markdown("#### 🎛️ Klassifiseringsmodus & Beslutningsterskel", help=tip("Terskel"))
                 cls_mode = st.radio(
                     "Velg prediksjonsmodus",
                     ["Hard Classification (Standard argmax / 0.50 Terskel)", "Soft Classification (Justerbar Sannsynlighetsterskel)"],
-                    key="radio_cls_mode"
+                    key="radio_cls_mode", help=tip("radio_cls_mode")
                 )
 
             with col_m_thresh:
@@ -1160,27 +1214,35 @@ if active_file_path:
                     threshold_val = st.slider(
                         "Beslutningsterskel (Decision Threshold)",
                         min_value=0.05, max_value=0.95, value=0.50, step=0.02,
-                        key="slider_cls_threshold"
+                        key="slider_cls_threshold", help=tip("Terskel")
                     )
                     st.caption("💡 **Forklaring på terskeljustering:** Senk terskelen (f.eks. til 0.20) dersom du ønsker å fange opp flere positive tilfeller og redusere Falske Negativer (FN / Type II feil i avviks- og svindelrevisjon).")
 
             st.divider()
             selected_ensemble_models = ["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"]
             if "Voting" in cls_algo or "Ensemble" in cls_algo:
-                st.write("#### 🤝 Ensemble Base Model Selection (Voting='soft')")
+                st.markdown("#### 🤝 Ensemble Base Model Selection (Voting='soft')", help=tip("Ensemble"))
                 selected_ensemble_models = st.multiselect(
                     "Velg 3 Basemodeller til Soft Voting Ensemble",
                     ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes"],
                     default=["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"],
-                    key="mselect_ensemble_base_models"
+                    key="mselect_ensemble_base_models", help=tip("Ensemble")
                 )
                 st.caption("💡 **Soft Voting Ensemble (voting='soft'):** Kombinerer predikerte sannsynligheter P(Y=1) på tvers av de 3 valgte modellene (*Ref: Data Science in Python - Classification.pdf*).")
 
             col_hp1, col_hp2 = st.columns(2)
 
             with col_hp1:
-                st.write("#### ⚡ Hyperparameter Search & Tuning")
-                use_grid_search = st.checkbox("Kjør Automatisk Hyperparametersøk (GridSearchCV)", value=False, key="chk_grid_search")
+                st.markdown("#### ⚡ Hyperparameter Search & Tuning", help=tip("Hyperparameter"))
+                use_grid_search = st.checkbox("Kjør Automatisk Hyperparametersøk (GridSearchCV)", value=False, key="chk_grid_search",
+                    help=tip("chk_grid_search"))
+
+                balance = cls_algo in ("Logistic Regression", "Decision Tree", "Random Forest", "Gradient Boosting") and st.checkbox(
+                    "Gi sjeldne klasser større vekt", value=False, key="chk_balance", help=tip("chk_balance"))
+                shares = df_clean[cls_target].value_counts(normalize=True)
+                if len(shares) > 1 and shares.iloc[-1] < 0.2 / len(shares) * 2 and len(shares) <= 50:
+                    st.caption(f"Ubalansert mål: «{shares.index[0]}» er {shares.iloc[0]:.0%} av radene og «{shares.index[-1]}» bare "
+                               f"{shares.iloc[-1]:.1%}. Se på recall og F1, ikke bare accuracy.")
 
             with col_hp2:
                 cv_folds_val = 5
@@ -1190,16 +1252,16 @@ if active_file_path:
                 n_neighbors_val = 5
 
                 if use_grid_search and "Voting" not in cls_algo:
-                    cv_folds_val = st.slider("Cross-Validation Folds (k-fold)", 3, 10, 5, key="slider_cv")
+                    cv_folds_val = st.slider("Cross-Validation Folds (k-fold)", 3, 10, 5, key="slider_cv", help=tip("Kryssvalidering"))
                 else:
                     if cls_algo in ["Logistic Regression"]:
-                        C_val = st.slider("Regulariseringsstyrke (C)", 0.01, 10.0, 1.0, 0.05, key="hp_C")
+                        C_val = st.slider("Regulariseringsstyrke (C)", 0.01, 10.0, 1.0, 0.05, key="hp_C", help=tip("hp_C"))
                     elif cls_algo in ["Decision Tree", "Random Forest"]:
-                        max_depth_val = st.slider("Maks Trædybde (max_depth)", 1, 20, 5, key="hp_max_depth")
+                        max_depth_val = st.slider("Maks Trædybde (max_depth)", 1, 20, 5, key="hp_max_depth", help=tip("hp_max_depth"))
                         if cls_algo == "Random Forest":
-                            n_est_val = st.slider("Antall Trær (n_estimators)", 10, 300, 100, 10, key="hp_n_est")
+                            n_est_val = st.slider("Antall Trær (n_estimators)", 10, 300, 100, 10, key="hp_n_est", help=tip("hp_n_est"))
                     elif cls_algo in ["K-Nearest Neighbors (KNN)"]:
-                        n_neighbors_val = st.slider("Antall Naboer (k)", 1, 15, 5, key="hp_knn_k")
+                        n_neighbors_val = st.slider("Antall Naboer (k)", 1, 15, 5, key="hp_knn_k", help=tip("hp_knn_k"))
 
             if st.button("🚀 Trene Modell & Evaluer", key="btn_run_cls"):
                 if not cls_features:
@@ -1224,7 +1286,8 @@ if active_file_path:
                                 C=C_val,
                                 max_depth=max_depth_val,
                                 n_estimators=n_est_val,
-                                n_neighbors=n_neighbors_val
+                                n_neighbors=n_neighbors_val,
+                                balanced=balance
                             )
 
                             st.success(f"✅ {cls_algo} ble trent med suksess!")
@@ -1243,28 +1306,39 @@ if active_file_path:
                             # Metrics Cards
                             m = res['metrics']
                             col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
-                            col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}")
-                            col_m2.metric("Precision", f"{m['Precision']:.3f}")
-                            col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}")
-                            col_m4.metric("Specificity", f"{m['Specificity']:.3f}")
-                            col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}")
-                            col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A")
+                            col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}", help=tip("Accuracy"))
+                            col_m2.metric("Precision", f"{m['Precision']:.3f}", help=tip("Precision"))
+                            col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}", help=tip("Recall"))
+                            col_m4.metric("Specificity", f"{m['Specificity']:.3f}", help=tip("Specificity"))
+                            col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}", help=tip("F1"))
+                            col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A", help=tip("ROC-AUC"))
+
+                            gain, gap = m['Accuracy'] - res['baseline_accuracy'], res['train_accuracy'] - m['Accuracy']
+                            (st.caption if gain > 0.02 else st.warning)(
+                                f"Å alltid gjette den vanligste klassen gir accuracy {res['baseline_accuracy']:.3f}. "
+                                + ("Modellen er bedre enn det." if gain > 0.02 else "Modellen er knapt bedre enn det på dette målet. Se på recall og F1."))
+                            if gap > 0.1:
+                                st.warning(f"Accuracy er {res['train_accuracy']:.3f} i trening og {m['Accuracy']:.3f} i test. Modellen er trolig "
+                                           "overtilpasset. Prøv lavere trædybde, sterkere regularisering eller færre variabler.")
 
                             # Audit Error Matrix (FN vs FP)
-                            st.markdown("#### 🛡️ Revisor Audit & Feilmatrise (FN vs FP)")
+                            st.markdown("#### 🛡️ Revisor Audit & Feilmatrise (FN vs FP)", help=tip("H: 🛡️ Revisor"))
                             col_fn1, col_fn2, col_fn3, col_fn4 = st.columns(4)
-                            col_fn1.metric("True Positives (TP)", f"{m['True Positives (TP)']}")
-                            col_fn2.metric("False Negatives (FN - Type II)", f"{m['False Negatives (FN)']}", delta="⚠️ Risiko (Mislikt avvik)" if m['False Negatives (FN)'] > 0 else "Ingen FN", delta_color="inverse")
-                            col_fn3.metric("False Positives (FP - Type I)", f"{m['False Positives (FP)']}", delta="Falsk alarm" if m['False Positives (FP)'] > 0 else "Ingen FP", delta_color="off")
-                            col_fn4.metric("True Negatives (TN)", f"{m['True Negatives (TN)']}")
+                            col_fn1.metric("True Positives (TP)", f"{m['True Positives (TP)']}", help=tip("Sann positiv"))
+                            col_fn2.metric("False Negatives (FN - Type II)", f"{m['False Negatives (FN)']}", delta="⚠️ Risiko (Mislikt avvik)" if m['False Negatives (FN)'] > 0 else "Ingen FN", delta_color="inverse",
+                                help=tip("Falsk negativ"))
+                            col_fn3.metric("False Positives (FP - Type I)", f"{m['False Positives (FP)']}", delta="Falsk alarm" if m['False Positives (FP)'] > 0 else "Ingen FP", delta_color="off",
+                                help=tip("Falsk positiv"))
+                            col_fn4.metric("True Negatives (TN)", f"{m['True Negatives (TN)']}", help=tip("Sann negativ"))
 
                             # Visualizations Tabs
                             st.write("#### 📊 Modellgrafikk & Diagnostikk")
-                            t_cm, t_roc, t_pr, t_thresh, t_elbow, t_feat = st.tabs([
+                            t_cm, t_roc, t_pr, t_thresh, t_calib, t_elbow, t_feat = st.tabs([
                                 "🧱 Confusion Matrix",
                                 "📈 ROC-Kurve",
                                 "🎯 Precision-Recall Kurve",
                                 "⚖️ Threshold Tradeoff (FP vs FN)",
+                                "🌡️ Kalibrering",
                                 "📉 KNN Elbow Plot",
                                 "📊 Feature Importance / Koeffisienter"
                             ])
@@ -1292,6 +1366,14 @@ if active_file_path:
                                         col_th2.pyplot(res.get('fig_proba'))
                                 else:
                                     st.info("Threshold tradeoff diagram krever binært mål og sannsynlighetsmodell.")
+
+                            with t_calib:
+                                if res['fig_calibration'] is not None:
+                                    st.pyplot(res['fig_calibration'])
+                                    st.caption("Viktig når du bruker selve sannsynligheten, for eksempel til forventet tap. "
+                                               "Vekting av sjeldne klasser gjør sannsynlighetene for høye.")
+                                else:
+                                    st.info("Kalibrering krever et mål med to klasser og minst 60 testrader.")
 
                             with t_elbow:
                                 if res.get('fig_knn_elbow') is not None:
@@ -1337,27 +1419,32 @@ if active_file_path:
         # 2. Supervised Regression
         # --------------------------------------------------------------------
         with tab_ml_reg:
-            st.subheader("2. Supervised Regression Modeling")
+            st.subheader("2. Supervised Regression Modeling", help=tip("H: 2. Supervised Regression"))
             st.markdown("Prediker kontinuerlige numeriske verdier (Ref: *Data Science in Python - Regression*).")
 
             col_r1, col_r2 = st.columns(2)
-            reg_target = col_r1.selectbox("Velg Målkolonne (Target y)", num_cols, index=0 if num_cols else None, key="ml_reg_target")
+            reg_target = col_r1.selectbox("Velg Målkolonne (Target y)", num_cols, index=0 if num_cols else None, key="ml_reg_target",
+                help=tip("Målkolonne"))
             reg_algo = col_r2.selectbox(
                 "Velg Regresjonsmodell",
-                ["Linear Regression (OLS)", "Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression"],
-                key="ml_reg_algo"
+                ["Linear Regression (OLS)", "Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression",
+                 "Random Forest", "Gradient Boosting"],
+                key="ml_reg_algo", help=tip("ml_reg_algo")
             )
 
             available_r_feats = [c for c in df_clean.columns if c != reg_target]
-            reg_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_r_feats, default=suggest_features(df_clean, reg_target, 5) if reg_target else [], key="ml_reg_features")
+            reg_features = st.multiselect("Velg Forklaringsvariabler (Features X)", available_r_feats, default=suggest_features(df_clean, reg_target, 5) if reg_target else [], key="ml_reg_features",
+                help=tip("Forklaringsvariabel"))
 
             col_rhp1, col_rhp2 = st.columns(2)
             alpha_val = 1.0
             l1_ratio_val = 0.5
             if reg_algo in ["Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression"]:
-                alpha_val = col_rhp1.slider("Regulariseringsfaktor (alpha)", 0.01, 20.0, 1.0, 0.1, key="reg_alpha")
+                alpha_val = col_rhp1.slider("Regulariseringsfaktor (alpha)", 0.01, 20.0, 1.0, 0.1, key="reg_alpha",
+                    help=tip("Regularisering"))
                 if reg_algo == "ElasticNet Regression":
-                    l1_ratio_val = col_rhp2.slider("L1 Ratio (Lasso/Ridge mix)", 0.0, 1.0, 0.5, 0.05, key="reg_l1_ratio")
+                    l1_ratio_val = col_rhp2.slider("L1 Ratio (Lasso/Ridge mix)", 0.0, 1.0, 0.5, 0.05, key="reg_l1_ratio",
+                        help=tip("reg_l1_ratio"))
 
             if st.button("🚀 Trene Regresjonsmodell", key="btn_run_reg"):
                 if not reg_features:
@@ -1388,17 +1475,26 @@ if active_file_path:
                             # Metrics
                             rm = res_r['metrics']
                             col_rm1, col_rm2, col_rm3, col_rm4, col_rm5 = st.columns(5)
-                            col_rm1.metric("R² Score", f"{rm['R-squared (R2)']:.4f}")
-                            col_rm2.metric("Adjusted R²", f"{rm['Adjusted R2']:.4f}")
-                            col_rm3.metric("MAE", f"{rm['MAE']:.4f}")
-                            col_rm4.metric("MSE", f"{rm['MSE']:.4f}")
-                            col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}")
+                            col_rm1.metric("R² Score", f"{rm['R-squared (R2)']:.4f}", help=tip("R²"))
+                            col_rm2.metric("Adjusted R²", f"{rm['Adjusted R2']:.4f}", help=tip("Justert R²"))
+                            col_rm3.metric("MAE", f"{rm['MAE']:.4f}", help=tip("MAE"))
+                            col_rm4.metric("MSE", f"{rm['MSE']:.4f}", help=tip("MSE"))
+                            col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}", help=tip("RMSE"))
 
                             # Actual vs Predicted & Residual Plots (FT Correlation / Deviation)
                             col_rp1, col_rp2 = st.columns(2)
                             col_rp1.pyplot(res_r['fig_pred'])
                             col_rp2.pyplot(res_r['fig_res'])
                             st.pyplot(res_r['fig_coef'])
+                            if res_r['checks']:
+                                st.markdown("#### 🔎 Kan koeffisientene stoles på?", help=tip("H: 🔎 Kan koeff"))
+                                left, right = st.columns([5, 3])
+                                left.dataframe(res_r['checks']['table'], hide_index=True, width="stretch",
+                                               column_config={"Betyr": st.column_config.TextColumn(width="large")})
+                                if res_r['checks']['fig'] is not None:
+                                    right.pyplot(res_r['checks']['fig'])
+                                st.caption("Vurdert på størrelse, ikke p-verdi: i store filer blir selv ubetydelige avvik signifikante. "
+                                           "En koeffisient viser sammenheng, ikke årsak.")
 
                             try:
                                 audit_pdf_r = generate_ft_model_audit_pdf_bytes(
@@ -1422,14 +1518,16 @@ if active_file_path:
         # 3. Unsupervised Learning & PCA
         # --------------------------------------------------------------------
         with tab_ml_uns:
-            st.subheader("3. Unsupervised Learning, Clustering & Dimensionality Reduction")
+            st.subheader("3. Unsupervised Learning, Clustering & Dimensionality Reduction", help=tip("H: 3. Unsupervised"))
             st.markdown("Applikasjoner for klyngeanalyse og dimensjonsreduksjon uten fasit (Ref: *Data Science in Python - Unsupervised Learning*).")
 
-            uns_algo = st.selectbox("Velg Metodikk", ["K-Means Clustering", "DBSCAN Density Clustering", "PCA Dimensionality Reduction"], key="select_uns_algo")
-            uns_features = st.multiselect("Velg Numeriske Variabler til Analysen", num_cols, default=num_cols[:min(4, len(num_cols))], key="mselect_uns_feats")
+            uns_algo = st.selectbox("Velg Metodikk", ["K-Means Clustering", "Hierarchical Clustering", "DBSCAN Density Clustering", "PCA Dimensionality Reduction", "t-SNE Map"], key="select_uns_algo",
+                help=tip("select_uns_algo"))
+            uns_features = st.multiselect("Velg Numeriske Variabler til Analysen", num_cols, default=num_cols[:min(4, len(num_cols))], key="mselect_uns_feats",
+                help=tip("mselect_uns_feats"))
 
             if uns_algo == "K-Means Clustering":
-                k_val = st.slider("Antall Klynger (k)", 2, 10, 3, key="kmeans_k")
+                k_val = st.slider("Antall Klynger (k)", 2, 10, 3, key="kmeans_k", help=tip("Antall klynger"))
                 if st.button("🚀 Kjøre K-Means", key="btn_run_kmeans"):
                     if len(uns_features) < 2:
                         st.error("Velg minst 2 variabler.")
@@ -1440,24 +1538,61 @@ if active_file_path:
                         
                         col_kp1, col_kp2 = st.columns(2)
                         with col_kp1:
-                            st.write("#### 📍 K-Means 2D PCA Clusters")
+                            st.markdown("#### 📍 K-Means 2D PCA Clusters", help=tip("K-means"))
                             st.pyplot(res_k['fig'])
                         with col_kp2:
-                            st.write("#### 📉 K-Means Elbow Plot (Inertia vs. k)")
+                            st.markdown("#### 📉 K-Means Elbow Plot (Inertia vs. k)", help=tip("Inertia"))
                             st.pyplot(res_k['fig_elbow'])
+                        if res_k['fig_silhouette'] is not None:
+                            col_si1, col_si2 = st.columns(2)
+                            col_si1.pyplot(res_k['fig_silhouette'])
+                            if res_k['best_k'] != k_val:
+                                col_si2.info(f"Tallene støtter {res_k['best_k']} klynger bedre enn {k_val}. Velg likevel det antallet som gir "
+                                             "grupper du kan bruke til noe.")
 
                         col_ks1, col_ks2 = st.columns(2)
                         with col_ks1:
                             st.write("#### 📊 Klynge-størrelser")
                             st.dataframe(pd.Series(res_k['labels']).value_counts().reset_index())
                         with col_ks2:
-                            st.write("#### 🎯 Klynge-sentroider (Gjennomsnitt per klynge)")
+                            st.markdown("#### 🎯 Klynge-sentroider (Gjennomsnitt per klynge)", help=tip("H: 🎯 Klynge-sentroider"))
                             st.dataframe(res_k['centroids'])
+
+            elif uns_algo == "Hierarchical Clustering":
+                k_val = st.slider("Antall Klynger (k)", 2, 10, 3, key="hier_k", help=tip("Antall klynger"))
+                if st.button("🚀 Kjøre hierarkisk klynging", key="btn_run_hier"):
+                    if len(uns_features) < 2:
+                        st.error("Velg minst 2 variabler.")
+                    elif len(df_clean[uns_features].dropna()) <= k_val:
+                        st.error("For få rader uten manglende verdier.")
+                    else:
+                        res_h = run_hierarchical_clustering(df_clean, uns_features, k=k_val)
+                        if res_h['sampled'] < len(df_clean[uns_features].dropna()):
+                            st.caption(f"Bygger på {res_h['sampled']:,} tilfeldige rader, siden metoden trenger avstanden mellom alle par.")
+                        st.pyplot(res_h['fig_tree'])
+                        col_h1, col_h2 = st.columns([3, 2])
+                        col_h1.pyplot(res_h['fig'])
+                        col_h2.write("#### 🎯 Snitt per klynge")
+                        col_h2.dataframe(res_h['centroids'].assign(Rader=pd.Series(res_h['labels']).value_counts()))
+
+            elif uns_algo == "t-SNE Map":
+                col_t1, col_t2 = st.columns(2)
+                tsne_color = col_t1.selectbox("Farge etter", [None] + hue_options, key="tsne_color", help=tip("tsne_color"))
+                tsne_perp = col_t2.slider("Perplexity", 5, 50, 30, key="tsne_perp", help=tip("tsne_perp"))
+                if st.button("🚀 Lag t-SNE-kart", key="btn_run_tsne"):
+                    if len(uns_features) < 2:
+                        st.error("Velg minst 2 variabler.")
+                    else:
+                        try:
+                            with st.spinner("Tegner kart..."):
+                                st.pyplot(run_tsne(df_clean, uns_features, tsne_color, tsne_perp)['fig'])
+                        except ValueError as e:
+                            st.error(str(e))
 
             elif uns_algo == "DBSCAN Density Clustering":
                 col_db1, col_db2 = st.columns(2)
-                eps_val = col_db1.slider("Epsilon (eps)", 0.1, 5.0, 0.5, 0.1, key="dbscan_eps")
-                min_samples_val = col_db2.slider("Min Samples", 2, 20, 5, key="dbscan_min_samples")
+                eps_val = col_db1.slider("Epsilon (eps)", 0.1, 5.0, 0.5, 0.1, key="dbscan_eps", help=tip("dbscan_eps"))
+                min_samples_val = col_db2.slider("Min Samples", 2, 20, 5, key="dbscan_min_samples", help=tip("dbscan_min_samples"))
 
                 if st.button("🚀 Kjøre DBSCAN", key="btn_run_dbscan"):
                     if len(uns_features) < 2:
@@ -1467,11 +1602,11 @@ if active_file_path:
                         res_db = run_dbscan_clustering(df_db, uns_features, eps=eps_val, min_samples=min_samples_val)
                         st.success(f"DBSCAN fullført! Antall klynger: {res_db['n_clusters']} | Outliers/Støy: {res_db['n_noise']}")
                         st.pyplot(res_db['fig'])
-                        st.write("#### 📊 Fordeling av Klynger & Støy (-1)")
+                        st.markdown("#### 📊 Fordeling av Klynger & Støy (-1)", help=tip("DBSCAN"))
                         st.dataframe(pd.Series(res_db['labels']).value_counts().reset_index())
 
             elif uns_algo == "PCA Dimensionality Reduction":
-                n_comp = st.slider("Antall Hovedkomponenter", 2, min(10, len(num_cols)), 2, key="pca_n_comp")
+                n_comp = st.slider("Antall Hovedkomponenter", 2, min(10, len(num_cols)), 2, key="pca_n_comp", help=tip("PCA"))
                 if st.button("🚀 Kjøre PCA", key="btn_run_pca"):
                     if len(uns_features) < 2:
                         st.error("Velg minst 2 variabler.")
@@ -1482,11 +1617,11 @@ if active_file_path:
                         st.success(f"PCA fullført! Totalt forklart varians: {res_p['total_explained_variance']*100:.2f}%")
                         st.pyplot(res_p['fig_var'])
 
-                        st.write("#### 🧭 Komponentladninger (Loadings)")
+                        st.markdown("#### 🧭 Komponentladninger (Loadings)", help=tip("H: 🧭 Komponentladninger"))
                         st.dataframe(res_p['loadings'].style.background_gradient(cmap=ft.DIVERGING_CMAP, vmin=-1, vmax=1),
                                      use_container_width=True)
 
-                        st.write("#### 📊 Forklart Variansandel per Komponent")
+                        st.markdown("#### 📊 Forklart Variansandel per Komponent", help=tip("PCA"))
                         st.dataframe(pd.DataFrame({
                             "Komponent": [f"PC{i+1}" for i in range(n_comp)],
                             "Explained Variance Ratio": res_p['explained_variance_ratio'],
@@ -1503,7 +1638,7 @@ if active_file_path:
         # 5. PyCaret Automated Machine Learning (AutoML) & Interactive Documentation
         # ---------------------------------------------------------------------
         with tab_ml_pycaret:
-            st.subheader("5. Automated Model Comparison (AutoML)")
+            st.subheader("5. Automated Model Comparison (AutoML)", help=tip("H: 5. Automated Model"))
             st.markdown("Compares standard scikit-learn models with cross-validation on the training rows. "
                         "The winner is then tested once on a hold-out set. The second tab is a PyCaret reference; PyCaret itself is not used here.")
 
@@ -1516,18 +1651,23 @@ if active_file_path:
                 st.write("### ⚡ Automated Machine Learning (AutoML) Experiment Engine")
                 
                 col_py1, col_py2 = st.columns(2)
-                py_task_type = col_py1.selectbox("Select Machine Learning Task", ["Classification", "Regression"], key="select_pycaret_task")
+                py_task_type = col_py1.selectbox("Select Machine Learning Task", ["Classification", "Regression"], key="select_pycaret_task",
+                    help=tip("select_pycaret_task"))
                 
                 target_options = (list(dict.fromkeys(class_cols + cat_cols + num_cols)) if py_task_type == "Classification"
                                   else num_cols) or df_clean.columns.tolist()
-                py_target = col_py2.selectbox("Select Target Variable (y)", target_options, index=0 if target_options else None, key="select_pycaret_target")
+                py_target = col_py2.selectbox("Select Target Variable (y)", target_options, index=0 if target_options else None, key="select_pycaret_target",
+                    help=tip("Målkolonne"))
 
                 available_py_feats = [c for c in df_clean.columns if c != py_target]
-                py_features = st.multiselect("Select Feature Columns (X) [empty = all]", available_py_feats, default=suggest_features(df_clean, py_target, 10) if py_target else [], key="mselect_pycaret_feats")
+                py_features = st.multiselect("Select Feature Columns (X) [empty = all]", available_py_feats, default=suggest_features(df_clean, py_target, 10) if py_target else [], key="mselect_pycaret_feats",
+                    help=tip("Forklaringsvariabel"))
 
                 col_pys1, col_pys2 = st.columns(2)
-                py_folds = col_pys1.slider("Cross-Validation Folds (k-fold)", min_value=3, max_value=10, value=5, key="slider_pycaret_fold")
-                py_seed = col_pys2.number_input("Session Random Seed", min_value=0, max_value=9999, value=42, key="num_pycaret_seed")
+                py_folds = col_pys1.slider("Cross-Validation Folds (k-fold)", min_value=3, max_value=10, value=5, key="slider_pycaret_fold",
+                    help=tip("Kryssvalidering"))
+                py_seed = col_pys2.number_input("Session Random Seed", min_value=0, max_value=9999, value=42, key="num_pycaret_seed",
+                    help=tip("Tilfeldig frø"))
 
                 if st.button("🚀 Run AutoML Experiment", key="btn_run_pycaret"):
                     if not py_target:
@@ -1545,7 +1685,7 @@ if active_file_path:
                                 )
 
                                 st.success("✅ Model comparison completed.")
-                                st.write("#### 🏆 AutoML Model Comparison Leaderboard")
+                                st.markdown("#### 🏆 AutoML Model Comparison Leaderboard", help=tip("Kryssvalidering"))
                                 st.dataframe(res_auto['leaderboard'], use_container_width=True)
                                 if res_auto.get('fig_leaderboard') is not None:
                                     st.pyplot(res_auto['fig_leaderboard'])
@@ -1580,20 +1720,25 @@ if active_file_path:
                                     elif py_task_type == "Classification":
                                         m = res_auto['metrics']
                                         col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
-                                        col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}")
-                                        col_m2.metric("Precision", f"{m['Precision']:.3f}")
-                                        col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}")
-                                        col_m4.metric("Specificity", f"{m['Specificity']:.3f}")
-                                        col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}")
-                                        col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A")
+                                        col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}", help=tip("Accuracy"))
+                                        col_m2.metric("Precision", f"{m['Precision']:.3f}", help=tip("Precision"))
+                                        col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}", help=tip("Recall"))
+                                        col_m4.metric("Specificity", f"{m['Specificity']:.3f}", help=tip("Specificity"))
+                                        col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}", help=tip("F1"))
+                                        col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A",
+                                            help=tip("ROC-AUC"))
 
                                         # Audit Error Matrix (FN vs FP)
-                                        st.markdown("#### 🛡️ Revisor Audit & Feilmatrise (FN vs FP)")
+                                        st.markdown("#### 🛡️ Revisor Audit & Feilmatrise (FN vs FP)", help=tip("H: 🛡️ Revisor"))
                                         col_fn1, col_fn2, col_fn3, col_fn4 = st.columns(4)
-                                        col_fn1.metric("True Positives (TP)", f"{m.get('True Positives (TP)', m.get('TP', 0))}")
-                                        col_fn2.metric("False Negatives (FN - Type II)", f"{m.get('False Negatives (FN)', m.get('FN', 0))}", delta="⚠️ Risiko (Mislikt avvik)" if m.get('False Negatives (FN)', 0) > 0 else "Ingen FN", delta_color="inverse")
-                                        col_fn3.metric("False Positives (FP - Type I)", f"{m.get('False Positives (FP)', m.get('FP', 0))}", delta="Falsk alarm" if m.get('False Positives (FP)', 0) > 0 else "Ingen FP", delta_color="off")
-                                        col_fn4.metric("True Negatives (TN)", f"{m.get('True Negatives (TN)', m.get('TN', 0))}")
+                                        col_fn1.metric("True Positives (TP)", f"{m.get('True Positives (TP)', m.get('TP', 0))}",
+                                            help=tip("Sann positiv"))
+                                        col_fn2.metric("False Negatives (FN - Type II)", f"{m.get('False Negatives (FN)', m.get('FN', 0))}", delta="⚠️ Risiko (Mislikt avvik)" if m.get('False Negatives (FN)', 0) > 0 else "Ingen FN", delta_color="inverse",
+                                            help=tip("Falsk negativ"))
+                                        col_fn3.metric("False Positives (FP - Type I)", f"{m.get('False Positives (FP)', m.get('FP', 0))}", delta="Falsk alarm" if m.get('False Positives (FP)', 0) > 0 else "Ingen FP", delta_color="off",
+                                            help=tip("Falsk positiv"))
+                                        col_fn4.metric("True Negatives (TN)", f"{m.get('True Negatives (TN)', m.get('TN', 0))}",
+                                            help=tip("Sann negativ"))
 
                                         # Visual Diagnostics Tabs
                                         t_cm, t_roc, t_pr, t_feat = st.tabs([
@@ -1629,24 +1774,25 @@ if active_file_path:
                                         # Regression Reporting
                                         rm = res_auto['metrics']
                                         col_rm1, col_rm2, col_rm3, col_rm4, col_rm5 = st.columns(5)
-                                        col_rm1.metric("R² Score", f"{rm['R-squared (R2)']:.4f}")
-                                        col_rm2.metric("Adjusted R²", f"{rm['Adjusted R2']:.4f}")
-                                        col_rm3.metric("MAE", f"{rm['MAE']:.4f}")
-                                        col_rm4.metric("MSE", f"{rm['MSE']:.4f}")
-                                        col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}")
+                                        col_rm1.metric("R² Score", f"{rm['R-squared (R2)']:.4f}", help=tip("R²"))
+                                        col_rm2.metric("Adjusted R²", f"{rm['Adjusted R2']:.4f}", help=tip("Justert R²"))
+                                        col_rm3.metric("MAE", f"{rm['MAE']:.4f}", help=tip("MAE"))
+                                        col_rm4.metric("MSE", f"{rm['MSE']:.4f}", help=tip("MSE"))
+                                        col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}", help=tip("RMSE"))
 
                                         col_rp1, col_rp2 = st.columns(2)
                                         with col_rp1:
-                                            st.write("#### 🎯 Actual vs. Predicted")
+                                            st.markdown("#### 🎯 Actual vs. Predicted", help=tip("H: 🎯 Actual"))
                                             if res_auto.get('fig_pred'):
                                                 st.pyplot(res_auto['fig_pred'])
                                         with col_rp2:
-                                            st.write("#### 📉 Residual Plot")
+                                            st.markdown("#### 📉 Residual Plot", help=tip("Residual"))
                                             if res_auto.get('fig_res'):
                                                 st.pyplot(res_auto['fig_res'])
 
                                         if res_auto.get('fig_feat'):
-                                            st.write("#### 📊 Regression Coefficients / Feature Importances")
+                                            st.markdown("#### 📊 Regression Coefficients / Feature Importances",
+                                                help=tip("Variabelviktighet"))
                                             st.pyplot(res_auto['fig_feat'])
 
                             except Exception as e:
@@ -1752,24 +1898,34 @@ if active_file_path:
     # (Based on Natural Language Processing in Python.pdf)
     # =========================================================================
     elif main_section == "PART IV: Natural Language Processing (NLP)":
-        tab_nlp_dtm, tab_nlp_sent, tab_nlp_topic = st.tabs([
+        tab_nlp_dtm, tab_nlp_sent, tab_nlp_topic, tab_nlp_cls, tab_nlp_sim = st.tabs([
             "📝 Document-Term Matrix (DTM)",
             "🎭 Sentiment Analysis",
-            "🏷️ Topic Modeling (NMF)"
+            "🏷️ Topic Modeling (NMF)",
+            "🗂️ Tekstklassifisering",
+            "🔍 Lignende tekster"
         ])
 
         # Find text columns
         text_cols = infer.text_columns(df_clean)     # the column with the most words first
 
+        with tab_nlp_cls:
+            text_page.render_classify(df_clean, text_cols)
+        with tab_nlp_sim:
+            text_page.render_similar(df_clean, text_cols)
+
         with tab_nlp_dtm:
-            st.subheader("1. Text Vectorization & Document-Term Matrix (DTM)")
+            st.subheader("1. Text Vectorization & Document-Term Matrix (DTM)", help=tip("Dokument-term-matrise"))
             if not text_cols:
                 st.warning("Ingen tekstkolonner oppdaget i dette datasettet.")
             else:
                 col_t1, col_t2 = st.columns(2)
-                selected_text_col = col_t1.selectbox("Velg Tekstkolonne", text_cols, key="nlp_dtm_text_col")
-                vec_method = col_t2.radio("Vektoriseringsmetode", ["CountVectorizer (Frekvens)", "TF-IDF Vectorizer"], horizontal=True, key="nlp_vec_method")
-                max_features_val = st.slider("Maks antall ord (Max Features)", 10, 100, 20, key="nlp_max_feats")
+                selected_text_col = col_t1.selectbox("Velg Tekstkolonne", text_cols, key="nlp_dtm_text_col",
+                    help=tip("nlp_dtm_text_col"))
+                vec_method = col_t2.radio("Vektoriseringsmetode", ["CountVectorizer (Frekvens)", "TF-IDF Vectorizer"], horizontal=True, key="nlp_vec_method",
+                    help=tip("nlp_vec_method"))
+                max_features_val = st.slider("Maks antall ord (Max Features)", 10, 100, 20, key="nlp_max_feats",
+                    help=tip("nlp_max_feats"))
 
                 if st.button("🚀 Generer Document-Term Matrix", key="btn_run_dtm"):
                     with st.spinner("Vektoriserer tekst..."):
@@ -1778,7 +1934,7 @@ if active_file_path:
                             dtm_df, _, fig_terms = build_dtm_matrix(text_series, method="tfidf" if "TF-IDF" in vec_method else "word_count", max_features=max_features_val)
 
                             st.success(f"DTM generert med suksess ({dtm_df.shape[0]} dokumenter, {dtm_df.shape[1]} ord)!")
-                            st.write("#### 📊 Topp Frekvente Ord / TF-IDF Vekter")
+                            st.markdown("#### 📊 Topp Frekvente Ord / TF-IDF Vekter", help=tip("TF-IDF"))
                             st.pyplot(fig_terms)
 
                             st.write("#### 📄 Preview av Document-Term Matrix (DTM)")
@@ -1787,11 +1943,12 @@ if active_file_path:
                             st.error(f"Feil under tekstvektorisering: {e}")
 
         with tab_nlp_sent:
-            st.subheader("2. Lexicon & Rule-Based Sentiment Analysis")
+            st.subheader("2. Lexicon & Rule-Based Sentiment Analysis", help=tip("Sentiment"))
             if not text_cols:
                 st.warning("Ingen tekstkolonner oppdaget.")
             else:
-                selected_sent_col = st.selectbox("Velg Tekstkolonne for Sentimentanalyse", text_cols, key="nlp_sent_text_col")
+                selected_sent_col = st.selectbox("Velg Tekstkolonne for Sentimentanalyse", text_cols, key="nlp_sent_text_col",
+                    help=tip("Sentiment"))
                 if st.button("🚀 Kjøre Sentimentanalyse", key="btn_run_sentiment"):
                     with st.spinner("Analyserer tekstsentiment..."):
                         try:
@@ -1814,13 +1971,14 @@ if active_file_path:
                             st.error(f"Feil under sentimentanalyse: {e}")
 
         with tab_nlp_topic:
-            st.subheader("3. Topic Modeling (Non-Negative Matrix Factorization - NMF)")
+            st.subheader("3. Topic Modeling (Non-Negative Matrix Factorization - NMF)", help=tip("Temamodell"))
             if not text_cols:
                 st.warning("Ingen tekstkolonner oppdaget.")
             else:
                 col_top1, col_top2 = st.columns(2)
-                selected_topic_col = col_top1.selectbox("Velg Tekstkolonne for Temaidentifikasjon", text_cols, key="nlp_topic_text_col")
-                n_topics_val = col_top2.slider("Antall Temaer (Topics)", 2, 10, 3, key="nlp_n_topics")
+                selected_topic_col = col_top1.selectbox("Velg Tekstkolonne for Temaidentifikasjon", text_cols, key="nlp_topic_text_col",
+                    help=tip("Temamodell"))
+                n_topics_val = col_top2.slider("Antall Temaer (Topics)", 2, 10, 3, key="nlp_n_topics", help=tip("nlp_n_topics"))
 
                 if st.button("🚀 Kjøre Topic Modeling (NMF)", key="btn_run_topic"):
                     with st.spinner("Identifiserer gjennomgående temaer i teksten..."):
@@ -1856,7 +2014,7 @@ if active_file_path:
         # 1. Time Series Profiling & Decomposition
         # ---------------------------------------------------------------------
         with tab_ts_prof:
-            st.subheader("1. Time Series Profiling & Decomposition")
+            st.subheader("1. Time Series Profiling & Decomposition", help=tip("H: 1. Time Series"))
 
             ts_dates = infer.date_columns(df_clean)
             if not ts_dates:
@@ -1868,25 +2026,26 @@ if active_file_path:
                 "Velg Dato / Tidskolonne",
                 ts_dates,
                 key="ts_date_col_select",
-                disabled=not ts_dates
+                disabled=not ts_dates, help=tip("ts_date_col_select")
             )
 
             ts_target = col_ts2.selectbox(
                 "Velg Målkolonne (Time Series Target y)",
                 num_cols,
                 index=0 if num_cols else None,
-                key="ts_target_select"
+                key="ts_target_select", help=tip("ts_target_select")
             )
 
             # Several rows per date are not a series until they are combined
-            freq_names = ["Ingen (Rådata)", "Daglig (D)", "Ukentlig (W)", "Månedlig (MS)", "Kvartalsvis (QS)", "Årlig (YS)"]
             ts_when = facts.parsed(df_clean[date_col_choice]) if date_col_choice else None
+            ts_freqs, ts_best = frequency_choices(ts_when) if date_col_choice else ([], None)
+            freq_names = ["Ingen (Rådata)", *ts_freqs]
             repeated = ts_when is not None and ts_when.dropna().duplicated().any()
             resample_freq = col_ts3.selectbox(
                 "Aggregeringsfrekvens (Resample)",
                 freq_names,
-                index=1 + list(tp.FREQUENCIES).index(tp.suggest_frequency(ts_when)) if repeated else 0,
-                key=f"ts_resample_freq_{date_col_choice}"
+                index=freq_names.index(ts_best) if repeated else 0,
+                key=f"ts_resample_freq_{date_col_choice}", help=tip("ts_resample_freq")
             )
 
             if ts_target and date_col_choice:
@@ -1896,17 +2055,10 @@ if active_file_path:
 
                 series_y = df_ts[ts_target].dropna()
 
-                freq_map = {
-                    "Daglig (D)": "D",
-                    "Ukentlig (W)": "W",
-                    "Månedlig (MS)": "MS",
-                    "Kvartalsvis (QS)": "QS",
-                    "Årlig (YS)": "YS"
-                }
                 if resample_freq != "Ingen (Rådata)" and isinstance(series_y.index, pd.DatetimeIndex):
                     ts_kind = facts.measure_kind(df_clean, date_col_choice, ts_target)
                     series_y = tp.aggregate(
-                        df_clean, date_col_choice, ts_target, list(tp.FREQUENCIES)[freq_names.index(resample_freq) - 1], ts_kind.how,
+                        df_clean, date_col_choice, ts_target, FREQUENCY_LABELS[resample_freq], ts_kind.how,
                         lines=facts.line_columns(df_clean, date_col_choice) if ts_kind.how == "last" else (),
                         average=ts_kind.average).iloc[:, 0].dropna()
                     st.caption(f"Radene er samlet med {({'sum': 'sum', 'mean': 'snitt', 'last': 'siste verdi'})[ts_kind.how]} "
@@ -1914,15 +2066,25 @@ if active_file_path:
 
                 st.write(f"### 📈 Tidsserie: `{ts_target}` ({len(series_y)} observasjoner)")
 
+                ts_season = season_length(series_y)
+                ts_key = f"{date_col_choice}_{ts_target}_{resample_freq}"      # another series gets its own suggestions
+
                 # Rolling statistics & Line Plot
-                st.write("#### 📊 Tidsserie med Rullende Statistikk (Rolling Mean & Std)")
+                st.markdown("#### 📊 Tidsserie med Rullende Statistikk (Rolling Mean & Std)", help=tip("Glidende snitt"))
                 roll_window = st.slider(
                     "Rullende vindustørrelse (Rolling Window)",
                     min_value=2,
-                    max_value=min(60, max(3, len(series_y) // 2)),
-                    value=min(7, max(2, len(series_y) // 5)),
-                    key="ts_roll_window"
+                    max_value=min(max(60, ts_season), max(3, len(series_y) // 2)),
+                    value=min(ts_season or 7, max(2, len(series_y) // 5)),
+                    key=f"ts_roll_window_{ts_key}",
+                    help="Et vindu like langt som sesongen jevner den ut, så trenden kommer fram."
                 )
+                smooth_exp = st.toggle("Vis eksponentiell utjevning", key="ts_smooth_exp",
+                                       help="Nye verdier teller mest, så linjen følger endringer raskere og mangler ikke starten.")
+                if smooth_exp:
+                    smooth_alpha = st.slider("Vekt på nyeste verdi (alpha)", 0.01, 1.0, round(2 / (roll_window + 1), 2), 0.01,
+                                             key=f"ts_alpha_{ts_key}_{roll_window}",
+                                             help="Høy alpha følger dataene tett. Lav alpha gir en roligere linje.")
 
                 roll_mean = series_y.rolling(roll_window).mean()
                 roll_std = series_y.rolling(roll_window).std()
@@ -1936,10 +2098,11 @@ if active_file_path:
                     series_y.index,
                     {"Actual": series_y.values,
                      f"{roll_window}-pt mean": roll_mean.values,
-                     f"{roll_window}-pt std": roll_std.values},
+                     f"{roll_window}-pt std": roll_std.values,
+                     **({f"Exponential, alpha {smooth_alpha:g}": series_y.ewm(alpha=smooth_alpha).mean().values} if smooth_exp else {})},
                     title=ts_title,
                     subtitle=f"{ts_target} with rolling mean and rolling standard deviation · {len(series_y):,} observations",
-                    ylabel=ts_target, colors=[ft.REFERENCE, ft.NAVY, ft.WARNING]
+                    ylabel=ts_target, colors=[ft.REFERENCE, ft.NAVY, ft.WARNING, ft.TEAL]
                 )
                 ax_ts = fig_ts.axes[0]
                 ax_ts.get_lines()[0].set_alpha(0.6)
@@ -1948,17 +2111,18 @@ if active_file_path:
 
                 # Stationarity Test (ADF)
                 st.divider()
-                st.write("#### 🧪 Stasjonæritetstest (Augmented Dickey-Fuller Test)")
+                st.markdown("#### 🧪 Stasjonæritetstest (Augmented Dickey-Fuller Test)", help=tip("Stasjonær"))
                 adf_res = run_adf_test(series_y)
 
                 if "error" in adf_res:
                     st.warning(adf_res["error"])
                 else:
                     col_adf1, col_adf2, col_adf3, col_adf4 = st.columns(4)
-                    col_adf1.metric("ADF Statistikk", f"{adf_res['adf_statistic']:.4f}")
-                    col_adf2.metric("p-verdi", f"{adf_res['p_value']:.4f}")
-                    col_adf3.metric("Lags Brukt", adf_res['lags_used'])
-                    col_adf4.metric("Konklusjon", "✅ Stasjonær" if adf_res['is_stationary'] else "⚠️ Ikke-stasjonær")
+                    col_adf1.metric("ADF Statistikk", f"{adf_res['adf_statistic']:.4f}", help=tip("ADF Statistikk"))
+                    col_adf2.metric("p-verdi", f"{adf_res['p_value']:.4f}", help=tip("p-verdi"))
+                    col_adf3.metric("Lags Brukt", adf_res['lags_used'], help=tip("Lags Brukt"))
+                    col_adf4.metric("Konklusjon", "✅ Stasjonær" if adf_res['is_stationary'] else "⚠️ Ikke-stasjonær",
+                        help=tip("Stasjonær"))
 
                     if adf_res['is_stationary']:
                         st.success(f"💡 **Tolkning:** {adf_res['interpretation']}")
@@ -1967,16 +2131,23 @@ if active_file_path:
 
                 # Time Series Decomposition
                 st.divider()
-                st.write("#### 🧩 Dekomponering (Trend, Sesong & Residualer)")
+                st.markdown("#### 🧩 Dekomponering (Trend, Sesong & Residualer)", help=tip("Dekomponering"))
                 col_dec1, col_dec2 = st.columns(2)
-                dec_model = col_dec1.radio("Dekomponeringsmodell", ["additive", "multiplicative"], horizontal=True, key="ts_dec_model")
                 dec_period = col_dec2.slider(
                     "Sesongperiode (Period)",
                     min_value=2,
-                    max_value=min(52, max(3, len(series_y) // 2)),
-                    value=min(12, max(2, len(series_y) // 4)),
-                    key="ts_dec_period"
+                    max_value=min(max(52, ts_season), max(3, len(series_y) // 2)),
+                    value=ts_season or min(12, max(2, len(series_y) // 4)),
+                    key=f"ts_dec_period_{ts_key}", help=tip("Sesong")
                 )
+                ts_type = season_type(series_y, dec_period)
+                dec_model = col_dec1.radio("Dekomponeringsmodell", ["additive", "multiplicative"], horizontal=True,
+                                           index=int(ts_type == "multiplicative"), key=f"ts_dec_model_{ts_key}_{dec_period}",
+                                               help=tip("Additiv eller multiplikativ"))
+                st.caption((f"Mønsteret gjentar seg hver {ts_season}. periode, så det er forslaget til sesongperiode. "
+                            if ts_season else "Fant ingen tydelig sesong i tallene. Sesongdelen under kan være tilfeldig støy. ")
+                           + ("Multiplicative er foreslått fordi svingningene vokser med nivået."
+                              if ts_type == "multiplicative" else "Additive er foreslått fordi svingningene ikke følger nivået."))
 
                 try:
                     decomp, used_p = get_seasonal_decomposition(series_y, model_type=dec_model, period=dec_period)
@@ -1992,7 +2163,7 @@ if active_file_path:
 
                 # ACF & PACF Plots
                 st.divider()
-                st.write("#### 📉 Autokorrelasjon (ACF & PACF Plots)")
+                st.markdown("#### 📉 Autokorrelasjon (ACF & PACF Plots)", help=tip("ACF"))
                 col_acf1, col_acf2 = st.columns([1, 2])
                 acf_diff = col_acf1.selectbox(
                     "Fjern trend før plott (differensiering)", [1, 2, 0], key="ts_acf_diff",
@@ -2004,9 +2175,9 @@ if active_file_path:
                 acf_lags = col_acf2.slider(
                     "Antall Lags i ACF/PACF",
                     min_value=5,
-                    max_value=min(50, max(6, (len(series_y) // 2) - 1)),
-                    value=min(20, max(5, (len(series_y) // 3))),
-                    key="ts_acf_lags"
+                    max_value=min(max(50, 2 * ts_season + 2), max(6, (len(series_y) // 2) - 1)),
+                    value=min(max(20, 2 * ts_season + 1), max(5, (len(series_y) // 3))),
+                    key=f"ts_acf_lags_{ts_key}", help=tip("ts_acf_lags")
                 )
                 try:
                     fig_acf, _, _ = compute_acf_pacf(series_y, nlags=acf_lags, diff=acf_diff)
@@ -2030,6 +2201,18 @@ if active_file_path:
     # =========================================================================
     elif main_section == "PART VI: Monitoring & Audit":
         monitoring_page.render()
+
+    # =========================================================================
+    # PART VII: KAGGLE · PART VIII: ASSISTANT · PART IX: STATISTICS
+    # =========================================================================
+    elif main_section == "PART VII: Kaggle Competitions":
+        kaggle_page.render(df_clean, files)
+
+    elif main_section == "PART VIII: AI Assistant":
+        assistant_page.render(df_clean, os.path.basename(active_file_path))
+
+    elif main_section == "PART IX: Statistics":
+        stats_page.render(df_clean, active_file_path)
 
 else:
     st.info("Please select or upload a dataset in the sidebar to begin analysis.")

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.glossary import tip
 from src import chart_finder as cf
 from src import time_profile as tp
 from src.ui import facts
@@ -21,11 +22,11 @@ def _guess(role: str, options: list, budget: dict | None) -> int:
 
 
 def render(df):
-    st.subheader("5. Chart Finder")
+    st.subheader("5. Chart Finder", help=tip("H: 5. Chart Finder"))
     st.caption("Start with what you want to show. The charts are drawn on your own data. Based on the FT Visual Vocabulary "
                "and '60 Ways to Visualize Time' (the Time number refers to that list).")
     roles = cf.column_roles(df)
-    purpose = st.radio("What do you want to show?", list(cf.PURPOSES), horizontal=True, key="cf_purpose")
+    purpose = st.radio("What do you want to show?", list(cf.PURPOSES), horizontal=True, key="cf_purpose", help=tip("cf"))
     st.markdown(f"*{cf.PURPOSES[purpose]}*")
 
     charts = [c for c in cf.CHARTS if c.purpose == purpose]
@@ -39,7 +40,7 @@ def render(df):
     if not fits:
         st.info("None of the charts for this purpose fit the dataset. Try another purpose.")
         return
-    chart = fits[st.radio("Chart", list(fits), horizontal=True, key=f"cf_chart_{purpose}")]
+    chart = fits[st.radio("Chart", list(fits), horizontal=True, key=f"cf_chart_{purpose}", help=tip("cf_2"))]
     good, bad = st.columns(2)
     good.markdown(f"✅ **Use it:** {chart.use}")
     bad.markdown(f"⚠️ **Avoid it:** {chart.avoid}" + (f"  \n:gray[Time {chart.time_no}]" if chart.time_no else ""))
@@ -58,7 +59,7 @@ def render(df):
             st.info(f"No column left for '{_LABEL[role]}'. Choose another column in the other fields.")
             return
         chosen[role] = box.selectbox(_LABEL[role], options, index=_guess(role, options, budget),
-                                     key=f"cf_{role}_{chart.name}")
+                                     key=f"cf_{role}_{chart.name}", help=tip("cf_2"))
     how, freq = "mean", "Day"
     if chart.combine:
         box = boxes[len(needs)]
@@ -67,7 +68,7 @@ def render(df):
         running = kind is not None and kind.how == "last" and "date" not in needs
         best = "sum" if running or purpose == "Part-to-whole" else kind.how if kind and "date" in needs else "mean"
         how = box.selectbox("Combine rows by", options, index=options.index(best) if best in options else 0,
-                            format_func=_HOW.get, key=f"cf_how_{chart.name}_{chosen['num']}")
+                            format_func=_HOW.get, key=f"cf_how_{chart.name}_{chosen['num']}", help=tip("cf_how"))
     if roles["date"] and "date" not in needs:
         # Rows that are not reported yet are left out for every measure, so actuals and budget cover the same months
         known = facts.leave_out_unreported(df, roles["date"][0], "cf_unreported_one")
@@ -85,11 +86,12 @@ def render(df):
             if len(needs) > 2 and "cat" in needs:       # several groups need fewer periods to stay readable
                 span = (df[chosen["date"]].max() - df[chosen["date"]].min()).days
                 best = max(best, options.index("Month") if span > 90 else 0)
-            freq = boxes[-1].selectbox("Period", options, index=best, key=f"cf_freq_{chosen['date']}_{len(needs)}")
+            freq = boxes[-1].selectbox("Period", options, index=best, key=f"cf_freq_{chosen['date']}_{len(needs)}",
+                help=tip("cf_freq"))
             if how in ("sum", "count"):
                 whole, cut = cf.drop_incomplete(df, chosen["date"], freq)
                 if cut and st.checkbox(f"Leave out {' and '.join(cut)}: the data covers only part of it", value=True,
-                                       key=f"cf_whole_{chosen['date']}"):
+                                       key=f"cf_whole_{chosen['date']}", help=tip("cf_whole")):
                     df = whole
     try:
         fig = cf.tidy(chart.draw(df, SimpleNamespace(
