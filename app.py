@@ -1993,7 +1993,15 @@ if active_file_path:
                 # ACF & PACF Plots
                 st.divider()
                 st.write("#### 📉 Autokorrelasjon (ACF & PACF Plots)")
-                acf_lags = st.slider(
+                col_acf1, col_acf2 = st.columns([1, 2])
+                acf_diff = col_acf1.selectbox(
+                    "Fjern trend før plott (differensiering)", [1, 2, 0], key="ts_acf_diff",
+                    format_func={1: "Endring fra forrige periode (d = 1)", 2: "Differensier to ganger (d = 2)",
+                                 0: "Ingen, bruk verdiene som de er"}.get,
+                    help="En trend gjør at nesten alle lags ser viktige ut. Differensen mellom periodene fjerner trenden, "
+                         "så sesong og korttidsmønstre kommer fram. Bruk samme d i ARIMA-modellen."
+                )
+                acf_lags = col_acf2.slider(
                     "Antall Lags i ACF/PACF",
                     min_value=5,
                     max_value=min(50, max(6, (len(series_y) // 2) - 1)),
@@ -2001,8 +2009,10 @@ if active_file_path:
                     key="ts_acf_lags"
                 )
                 try:
-                    fig_acf, _, _ = compute_acf_pacf(series_y, nlags=acf_lags)
+                    fig_acf, _, _ = compute_acf_pacf(series_y, nlags=acf_lags, diff=acf_diff)
                     st.pyplot(fig_acf)
+                except ValueError as e:
+                    st.info(f"ACF/PACF vises ikke: {e}")
                 except Exception as e:
                     st.error(f"Kunne ikke beregne ACF/PACF: {e}")
 

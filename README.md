@@ -26,6 +26,7 @@ Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettles
 - `monitoring.py`: Måler om nye data ligner treningsdataene (PSI), og treffsikkerhet når fasiten er kjent.
 - `service.py`, `cli.py`: Trening, prediksjon og overvåking, felles for appen og kommandolinjen.
 - `chart_finder.py`: Katalog over diagrammer etter formål, tegnet på egne data.
+- `prophet_model.py`: Prophet-prognoser, valgfri modell ved siden av SARIMAX i Part V.
 - `forecasting.py`: Årsprognose fra budsjett og regnskap.
 - `automated_eda.py`: Generering av YData Profiling og Sweetviz HTML-rapporter.
 - `create_test_data.py`: Skript for generering av syntetiske finansielle testdata (`financial_test_data.csv`).
@@ -126,7 +127,7 @@ Alle diagrammer bygges via `src/viz_style.py` og følger `ft_viz_guide.md`:
 | Korrelasjon | Korrelasjonsmatrise (nedre trekant), scatter/hexbin, faktisk vs. predikert | `correlation_heatmap`, `scatter_relationship`, `actual_vs_predicted` |
 | Rangering | Kategorifrekvenser, aggregeringer, feature importance, AutoML-ledertavle | `ranked_barh` |
 | Fordeling | Histogram, boks, fiolin, ECDF, gruppert boks/fiolin | `distribution_plot`, `grouped_distribution` |
-| Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX-prognose | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast` |
+| Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX- og Prophet-prognose og backtesting fra flere tidligere datoer | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast`, `backtest_chart` |
 | Endring over tid, interaktivt | Tidsprofil (Part I), linjer per gruppe og små paneler (Part II) | `viz_interactive.py` |
 | Budsjett over tid | Årsprognose, akkumulert, avvik per måned, kalender, ukedagsmønster, endring, rangering, oversikt per enhet | `viz_time.py` |
 | Størrelse | Benford-test (observert vs. forventet), PCA forklart varians | `column_chart` |

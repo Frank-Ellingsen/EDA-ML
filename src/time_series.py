@@ -44,24 +44,35 @@ def get_seasonal_decomposition(series: pd.Series, model_type: str = 'additive', 
     return decomp, period
 
 
-def compute_acf_pacf(series: pd.Series, nlags: int = 20):
-    """Computes ACF and PACF values and returns Matplotlib figure."""
+def compute_acf_pacf(series: pd.Series, nlags: int = 20, diff: int = 1):
+    """
+    ACF and PACF with a figure. The series is differenced `diff` times first: with a trend left in, nearly every lag
+    looks significant and hides the pattern.
+    """
     clean_s = series.dropna()
+    for _ in range(diff):
+        clean_s = clean_s.diff().dropna()
+    if len(clean_s) < 6:
+        raise ValueError("Minst 6 verdier trengs.")
+    if clean_s.std() <= 1e-9 * max(1.0, series.abs().max()):
+        raise ValueError("Alle verdiene er like" + (" når trenden er fjernet" if diff else "") + ", så det er ingen mønstre å vise.")
+    basis = {0: "", 1: " · change from the period before", 2: " · differenced twice"}[diff]
     max_lags = min(nlags, (len(clean_s) // 2) - 1)
     if max_lags < 2:
         max_lags = 2
     
     acf_vals = acf(clean_s, nlags=max_lags)
-    pacf_vals = pacf(clean_s, nlags=max_lags)
+    # "ywm" stays within -1 to 1; the default can give impossible values for very regular series
+    pacf_vals = pacf(clean_s, nlags=max_lags, method="ywm")
     
     conf = 1.96 / np.sqrt(len(clean_s))
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
     n_sig_acf = int((np.abs(acf_vals[1:]) > conf).sum())
     n_sig_pacf = int((np.abs(pacf_vals[1:]) > conf).sum())
     ft.autocorrelation_bars(acf_vals, conf, f"ACF: {n_sig_acf} significant lags",
-                            "Teal = outside 95% band (shaded)", ax=ax1)
+                            "Teal = outside 95% band (shaded)" + basis, ax=ax1)
     ft.autocorrelation_bars(pacf_vals, conf, f"PACF: {n_sig_pacf} significant lags",
-                            "Partial autocorrelation, direct effect per lag", ax=ax2)
+                            "Direct effect per lag" + basis, ax=ax2)
     fig.tight_layout()
     return fig, acf_vals, pacf_vals
 
@@ -97,17 +108,130 @@ def _naive(y: pd.Series, steps: int, season: int) -> np.ndarray:
     return np.repeat(y.iloc[-1], steps)
 
 
-def holdout_metrics(y, exog, order, seasonal_order, steps) -> dict:
+def sarimax_predictor(order, seasonal_order):
+    """A function (train, x, x_ahead, steps) -> table with forecast, lower_ci and upper_ci."""
+    def predict(train, x, ahead, steps):
+        fc = _fit(train, x, order, seasonal_order).get_forecast(steps, exog=None if ahead is None else np.asarray(ahead))
+        ci = np.asarray(fc.conf_int(alpha=0.05))
+        index = pd.date_range(train.index[-1], periods=steps + 1, freq=train.index.freq)[1:]
+        return pd.DataFrame({"forecast": np.asarray(fc.predicted_mean), "lower_ci": ci[:, 0], "upper_ci": ci[:, 1]}, index=index)
+    return predict
+
+
+def with_data(series: pd.Series) -> pd.Series:
+    """Without empty periods before the first and after the last value."""
+    return series.loc[series.first_valid_index():series.last_valid_index()]
+
+
+def holdout_metrics(y, exog, predict, steps, season: int = 0) -> dict:
     """Fits without the last periods and compares the forecast for them with a naive forecast."""
     h = min(steps, max(1, len(y) // 5))
     train, test = y.iloc[:-h], y.iloc[-h:]
     if len(train) < 8 or test.notna().sum() == 0:
         return {"MAE": np.nan, "Naive MAE": np.nan, "Holdout periods": 0}
-    fitted = _fit(train, None if exog is None else exog.iloc[:-h], order, seasonal_order)
-    pred = fitted.get_forecast(h, exog=None if exog is None else exog.iloc[-h:]).predicted_mean
-    return {"MAE": float(np.nanmean(np.abs(test.to_numpy() - np.asarray(pred)))),
-            "Naive MAE": float(np.nanmean(np.abs(test.to_numpy() - _naive(train, h, seasonal_order[3])))),
+    x, ahead = (None, None) if exog is None else (exog.iloc[:-h], exog.iloc[-h:])
+    pred = predict(train, x, ahead, h).forecast.to_numpy()
+    return {"MAE": float(np.nanmean(np.abs(test.to_numpy() - pred))),
+            "Naive MAE": float(np.nanmean(np.abs(test.to_numpy() - _naive(train, h, season)))),
             "Holdout periods": h}
+
+
+SCENARIOS = {
+    "Siste kjente verdi": lambda x, i: x.iloc[-1],
+    "Vekst +2 % per periode": lambda x, i: x.iloc[-1] * 1.02 ** i,
+    "Historisk snitt": lambda x, i: x.mean(),
+}
+
+
+def future_exog(exog: pd.DataFrame, steps: int, scenario: str) -> pd.DataFrame:
+    """Assumed values for the next periods, built only from the rows in `exog`."""
+    return pd.DataFrame([SCENARIOS[scenario](exog, i) for i in range(1, steps + 1)], columns=exog.columns)
+
+
+SEASONS = {"D": 7, "W": 52, "MS": 12, "QS": 4}
+
+
+def season_hint(series: pd.Series, freq: str) -> int:
+    """The usual season length for the frequency when changes repeat after that many periods, otherwise 0."""
+    s = SEASONS.get(freq, 0)
+    change = series.diff().dropna()
+    if not s or len(change) < 3 * s or change.std() == 0:
+        return 0
+    return s if change.autocorr(s) > 0.5 else 0
+
+
+def backtest_origins(n: int, horizon: int, tests: int, min_train: int) -> list:
+    """
+    Number of training periods in each test, oldest first. The last test ends at the last period. Test periods do not
+    overlap when the series is long enough; otherwise the tests start closer together, and there may be fewer of them.
+    """
+    room = n - horizon - min_train
+    if room < 0:
+        return []
+    step = max(1, min(horizon, room // max(1, tests - 1)))
+    return [n - horizon - i * step for i in range(tests) if n - horizon - i * step >= min_train][::-1]
+
+
+def sarimax_min_train(order, seasonal_order) -> int:
+    s = seasonal_order[3]
+    if s == 1:
+        raise ValueError("Sesongperioden må være 0 eller minst 2.")
+    lost = order[1] + seasonal_order[1] * s
+    return max(12, 2 * s, lost + 3 * (order[0] + order[2] + seasonal_order[0] + seasonal_order[2] + 1))
+
+
+def backtest_sarimax(series, exog=None, scenario=None, order=(1, 1, 1), seasonal_order=(0, 0, 0, 0), horizon=12, tests=5,
+                     progress=None) -> dict:
+    return backtest(series, sarimax_predictor(order, seasonal_order), exog, scenario, horizon, tests,
+                    sarimax_min_train(order, seasonal_order), seasonal_order[3], progress)
+
+
+def backtest(series: pd.Series, predict, exog: pd.DataFrame = None, scenario: str = None, horizon: int = 12, tests: int = 5,
+             min_train: int = 12, season: int = 0, progress=None) -> dict:
+    """
+    Trains a model again from several earlier dates and compares each forecast with what happened.
+
+    Each test only sees data up to its own start, exogenous factors included. Error = actual - forecast.
+    Two models tested with the same `min_train` get the same dates and can be compared.
+    Returns rows (one per test and period), folds, steps (error by periods ahead), summary and failed (start dates).
+    """
+    y = with_data(series)
+    origins = backtest_origins(len(y), horizon, tests, min_train)
+    if not origins:
+        raise ValueError(f"Serien er for kort: {len(y)} perioder, men testen trenger minst {min_train} til trening og "
+                         f"{horizon} til kontroll. Velg færre perioder fram eller en enklere modell.")
+    rows, failed = [], []
+    for i, k in enumerate(origins):
+        train, test = y.iloc[:k], y.iloc[k:k + horizon]
+        try:
+            x = None if exog is None else exog.loc[y.index].iloc[:k].ffill().bfill()
+            ahead = None if exog is None else future_exog(x, horizon, scenario)
+            table = predict(train, x, ahead, horizon)
+            if not np.isfinite(table.forecast).all():
+                raise ValueError("no finite forecast")
+            rows.append(pd.DataFrame({"trained_to": train.index[-1], "period": test.index, "ahead": range(1, horizon + 1),
+                                      "actual": test.to_numpy(), "forecast": table.forecast.to_numpy(),
+                                      "naive": _naive(train, horizon, season), "lower_ci": table.lower_ci.to_numpy(),
+                                      "upper_ci": table.upper_ci.to_numpy()}))
+        except Exception:       # one date where the model cannot be estimated must not stop the others
+            failed.append(train.index[-1])
+        if progress:
+            progress((i + 1) / len(origins))
+    done = pd.concat(rows, ignore_index=True).dropna(subset=["actual"]) if rows else pd.DataFrame()
+    if done.empty:
+        raise ValueError("Modellen kunne ikke trenes på noen av testdatoene. Prøv en enklere modell.")
+    done["error"] = done.actual - done.forecast
+    done["abs_error"], done["naive_abs_error"] = done.error.abs(), (done.actual - done.naive).abs()
+    done["inside"] = done.actual.between(done.lower_ci, done.upper_ci)
+    pick = {"mae": ("abs_error", "mean"), "naive_mae": ("naive_abs_error", "mean"), "bias": ("error", "mean")}
+    folds = done.groupby("trained_to").agg(first=("period", "min"), last=("period", "max"), **pick).reset_index()
+    size = done.actual.abs().sum()
+    return {"rows": done, "folds": folds, "steps": done.groupby("ahead").agg(**pick, tests=("error", "size")).reset_index(),
+            "failed": failed, "overlap": bool(done.period.duplicated().any()),
+            "summary": {"MAE": done.abs_error.mean(), "Naive MAE": done.naive_abs_error.mean(),
+                        "RMSE": float(np.sqrt((done.error ** 2).mean())), "Bias": done.error.mean(),
+                        "Error %": 100 * done.abs_error.sum() / size if size else np.nan,
+                        "Coverage": done.inside.mean(), "Tests": len(folds), "Wins": int((folds.mae < folds.naive_mae).sum())}}
 
 
 def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.DataFrame = None,
@@ -118,7 +242,7 @@ def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.Da
     Returns (fitted, forecast table, in-sample fit, metrics, exogenous summary). MAE is measured on held-out periods.
     With exogenous factors the hold-out test uses their actual values, so it is somewhat optimistic.
     """
-    y = series.loc[series.first_valid_index():series.last_valid_index()]
+    y = with_data(series)
     if y.notna().sum() < 8:
         raise ValueError("Minst 8 perioder med data trengs.")
     if s == 1:
@@ -135,7 +259,7 @@ def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.Da
     index = pd.date_range(y.index[-1], periods=forecast_steps + 1, freq=y.index.freq)[1:]
     forecast_df = pd.DataFrame({"forecast": np.asarray(fc.predicted_mean), "lower_ci": ci[:, 0], "upper_ci": ci[:, 1]},
                                index=index)
-    metrics = {**holdout_metrics(y, exog, order, seasonal, forecast_steps),
+    metrics = {**holdout_metrics(y, exog, sarimax_predictor(order, seasonal), forecast_steps, s),
                "AIC": float(fitted.aic), "BIC": float(fitted.bic)}
     summary = pd.DataFrame([{
         "Exogenous Feature": c, "Coefficient": float(fitted.params[c]), "p-value": float(fitted.pvalues[c]),

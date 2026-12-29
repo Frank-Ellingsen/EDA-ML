@@ -8,6 +8,7 @@ matplotlib==3.7.5
 seaborn==0.13.2
 scikit-learn==1.5.2
 statsmodels==0.14.4
+prophet==1.6.0
 plotly==6.9.0
 
 duckdb==1.5.6

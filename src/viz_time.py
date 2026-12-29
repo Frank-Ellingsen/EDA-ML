@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.dates import DateFormatter, MonthLocator
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, PercentFormatter
 
 from src.viz_style import (DIVERGING_CMAP, INK, MUTED, NAVY, NEGATIVE, POSITIVE, REFERENCE, SEQUENTIAL_CMAP, TEAL,
                            WARNING, _bar_height, _finish, _finish_titled, direct_label_lines, ensure_zero_baseline,
@@ -321,6 +321,73 @@ def metric_over_runs(runs: pd.DataFrame, columns: list, title, subtitle=None, li
     step = max(1, len(x) // 10)
     ax.set_xticks(x[::step], [str(s)[:10] for s in runs.started_at[::step]])
     ax.margins(x=0.12)
+    return _finish(fig)
+
+
+def backtest_chart(series: pd.Series, rows: pd.DataFrame, title, subtitle=None, ylabel=""):
+    """Actuals, and the forecast made from each earlier date. The dot is where the training data stopped."""
+    fig, ax = plt.subplots(figsize=(11, 4.5))
+    start = rows.trained_to.min()
+    before = max(12, int(series.index.isin(rows.period).sum()))
+    shown = series.iloc[max(0, series.index.get_loc(start) - before):]
+    ax.plot(shown.index, shown, color=NAVY, lw=1.8, label="Faktisk")
+    filled = series.ffill()
+    for i, (origin, f) in enumerate(rows.groupby("trained_to")):
+        x, v = [origin, *f.period], [filled[origin], *f.forecast]
+        ax.fill_between(f.period, f.lower_ci, f.upper_ci, color=TEAL, alpha=0.10, lw=0)
+        ax.plot(x, v, color=TEAL, lw=1.8, marker="o", ms=2.5, label="Prognose" if i == 0 else None)
+        ax.plot(origin, filled[origin], "o", color=NAVY, ms=5, zorder=4)
+    # Wide intervals must not squeeze the lines flat
+    values = pd.concat([shown, rows.forecast]).dropna()
+    pad = 0.35 * ((values.max() - values.min()) or 1)
+    ax.set_ylim(values.min() - pad, values.max() + pad)
+    style_axes(ax, title, subtitle, ylabel=ylabel, grid_axis="y")
+    ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+    ax.legend(loc="upper left", fontsize=8.5)
+    _money(ax)
+    return _finish(fig)
+
+
+def forecast_parts(parts: pd.DataFrame, start, names: dict, share: bool, title):
+    """What a Prophet forecast is made of: one panel for the trend, each season and holidays."""
+    cols = [c for c in names if c in parts]
+    fig, axes = plt.subplots(1, len(cols), figsize=(11, 3.2), squeeze=False)
+    for ax, c in zip(axes[0], cols):
+        v = parts[c]
+        if c == "weekly":
+            v = v.iloc[-7:].groupby(v.index[-7:].dayofweek).mean()
+            ax.bar(range(len(v)), v, color=TEAL, width=0.6)
+            ax.set_xticks(range(len(v)), [WEEKDAYS[i] for i in v.index])
+        else:
+            if c != "trend":
+                v = v[v.index > v.index[-1] - pd.Timedelta(days=366)]
+            ax.plot(v.index, v, color=TEAL, lw=2)
+            if c == "trend":
+                ax.axvline(start, color=REFERENCE, ls=":", lw=1.2)
+            ax.xaxis.set_major_locator(plt.MaxNLocator(5))
+            ax.xaxis.set_major_formatter(DateFormatter("%Y" if (v.index[-1] - v.index[0]).days > 1500 else "%m.%y"))
+        if c != "trend":
+            ax.axhline(0, color=INK, lw=0.8)
+        style_axes(ax, names[c], "Stiplet = siste periode med data" if c == "trend" else
+                   "Tillegg eller fradrag" + (" i andel av trenden" if share else ""), xlabel="", ylabel="", grid_axis="y")
+        if c != "trend" and share:
+            ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        else:
+            _money(ax)
+    return _finish(fig)
+
+
+def error_by_step(steps: pd.DataFrame, title, subtitle=None):
+    """Average error by number of periods ahead, against the naive forecast."""
+    fig, ax = plt.subplots(figsize=(11, 3.2))
+    one = "o" if len(steps) < 25 else None
+    ax.plot(steps.ahead, steps.naive_mae, color=REFERENCE, lw=1.8, ls="--", marker=one, ms=4, label="Enkel prognose")
+    ax.plot(steps.ahead, steps.mae, color=TEAL, lw=2.2, marker=one, ms=4, label="Modellen")
+    ax.set_ylim(bottom=0)
+    ax.xaxis.get_major_locator().set_params(integer=True)
+    style_axes(ax, title, subtitle, xlabel="Perioder fram", ylabel="", grid_axis="y")
+    ax.legend(loc="best", fontsize=8.5)
+    _money(ax)
     return _finish(fig)
 
 
