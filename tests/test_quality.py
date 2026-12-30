@@ -149,3 +149,50 @@ def test_the_column_summaries_are_on_the_page():
     assert not at.exception and len(at.text) == 12 and at.text[2].value == "*c0*"
     at.toggle[0].set_value(True).run()
     assert not at.exception and len(at.text) == 16
+
+
+def test_totals_count_gaps_and_repeated_rows():
+    df = pd.DataFrame({"a": [1, 1, 1, None], "b": ["x", "x", None, None]})
+    assert q.totals(df) == {"cells": (3, 8), "rows": (2, 4), "duplicates": (1, 4)}
+
+
+def test_column_details_fit_the_values():
+    def of(s):
+        t = q.column_details(s)
+        assert t["What it means"].str.len().min() > 0
+        return t.set_index("Statistic").Value
+    x = pd.Series([0, -2, 4, 6, 12.5, None])
+    d, want = of(x), x.describe()
+    assert d["Missing"] == "1 (17%)" and d["Zeros"] == "1 (17%)" and d["Negative"] == "1 (17%)" and d["Sum"] == "20.5"
+    for name, key in {"Mean": "mean", "Standard deviation": "std", "Minimum": "min", "25%": "25%", "Median (50%)": "50%", "75%": "75%", "Maximum": "max"}.items():
+        assert float(d[name]) == pytest.approx(want[key], rel=1e-5)
+    assert float(d["Skewness"]) == pytest.approx(x.skew(), rel=1e-5) and float(d["Kurtosis"]) == pytest.approx(x.kurt(), rel=1e-5)
+    assert of(pd.Series([1.0, np.inf, 3]))["Infinite"] == "1" and of(pd.Series([1.0, np.inf, 3]))["Mean"] == "2"
+    assert of(pd.Series([7]))["Standard deviation"] == "–" and of(pd.Series([1, None], dtype="Int64"))["Sum"] == "1"
+
+    for typed in (object, "category"):
+        t = of(pd.Series(["bb", "bb", "a", "x" * 90, None], dtype=typed))
+        assert t["Most common"] == "bb" and t["Rows with the most common"] == "2 (40%)" and t["Shortest"] == "a (length 1)" and t["Longest"].endswith("… (length 90)")
+    assert of(pd.Series([True, False, True]))["Most common"] == "True"
+    t = of(pd.Series(pd.to_datetime(["2024-01-01", None, "2024-12-31"])))
+    assert t["Span"] == "365 days" and t["First"].startswith("2024-01-01")
+    for empty in (pd.Series([None, None], dtype=object), pd.Series([np.nan]), pd.Series([pd.NaT])):
+        assert len(of(empty)) == 3
+
+
+def test_totals_and_details_are_on_the_page():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import pandas as pd
+        from src.ui import quality_page
+        df = pd.concat([pd.DataFrame({"same": ["a", "b", "b"]}), pd.DataFrame({"same": [1.0, None, None]})], axis=1)
+        quality_page.render_totals(df)
+        quality_page.render_details(df, "f")
+        quality_page.render_totals(df.head(0))
+        quality_page.render_details(df.head(0), "g")
+    at = AppTest.from_function(draw, default_timeout=60).run()
+    assert not at.exception and [m.value for m in at.metric] == ["2 (33%)", "2 (67%)", "1 (33%)"]
+    assert "Longest" in list(at.dataframe[1].value.Statistic)
+    at.selectbox[0].set_value(1).run()
+    assert not at.exception and "Mean" in list(at.dataframe[1].value.Statistic)

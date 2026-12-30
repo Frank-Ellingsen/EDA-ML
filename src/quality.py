@@ -169,6 +169,56 @@ def column_summary(s: pd.Series) -> dict:
     return {**out, "top": top.assign(Share=[share_text(r, rows) for r in top.Rows])}
 
 
+def totals(df: pd.DataFrame) -> dict:
+    """Missing cells, rows with a missing value, and rows that repeat an earlier row, each as (number, out of)."""
+    empty = df.isna()
+    return {"cells": (int(empty.to_numpy().sum()), df.size), "rows": (int(empty.any(axis=1).sum()), len(df)),
+            "duplicates": (int(df.duplicated().sum()), len(df))}
+
+
+def _short(v, limit: int = 60) -> str:
+    text = " ".join(str(v).split()) or "(blank text)"
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def column_details(s: pd.Series) -> pd.DataFrame:
+    """Every statistic that fits the values in one column: Statistic, Value and what it means."""
+    base, kind, v = column_summary(s), pd.api.types, s.dropna()
+    out = [("Rows", f"{len(s):,}", "All rows, also those where this column is empty."),
+           ("Missing", base["missing"], "Rows where this column is empty."),
+           ("Distinct", base["distinct"], "Number of different values.")]
+    if kind.is_datetime64_any_dtype(s):
+        if len(v):
+            span = v.max() - v.min()
+            out += [("First", str(v.min()), "The earliest date."), ("Last", str(v.max()), "The latest date."),
+                    ("Span", f"{span.days:,} days" if span.days else str(span), "Time from the first to the last.")]
+    elif kind.is_numeric_dtype(s) and not kind.is_bool_dtype(s) and not kind.is_complex_dtype(s):
+        x = pd.Series(v.to_numpy(float))
+        x, endless = x[np.isfinite(x)], int(np.isinf(x).sum())
+        if endless:
+            out.append(("Infinite", f"{endless:,}", "Usually a division by zero. Left out of the figures below."))
+        if len(x):
+            q1, q2, q3 = x.quantile([.25, .5, .75])
+            figures = [("Mean", x.mean(), "The sum divided by the count."), ("Standard deviation", x.std(), "How far the values typically are from the mean."),
+                       ("Minimum", x.min(), "The lowest value."), ("25%", q1, "A quarter of the values are at or below this."),
+                       ("Median (50%)", q2, "The middle value."), ("75%", q3, "Three quarters of the values are at or below this."),
+                       ("Maximum", x.max(), "The highest value."), ("Sum", x.sum(), "All values added together. Only useful for amounts and counts."),
+                       ("Skewness", x.skew(), "0 is symmetric. Above 0 is a long tail of high values, below 0 of low values."),
+                       ("Kurtosis", x.kurt(), "0 is as in a normal distribution. High means more outliers.")]
+            out += [(name, "–" if pd.isna(value) else _number(value), why) for name, value, why in figures]
+            out.append(("Zeros", f"{int((x == 0).sum()):,} ({share_text(int((x == 0).sum()), len(s))})", "Check that 0 does not stand for a missing value."))
+            out.append(("Negative", f"{int((x < 0).sum()):,} ({share_text(int((x < 0).sum()), len(s))})", "Values below 0."))
+    elif len(v):
+        n = v.value_counts()
+        text = pd.Series(n[n > 0].index.map(str), dtype=object)      # each value once is enough for the lengths
+        length = text.str.len()
+        out += [("Most common", _short(n.index[0]), "The value that most rows have. When several are equally common, one of them."),
+                ("Rows with the most common", f"{int(n.iloc[0]):,} ({share_text(int(n.iloc[0]), len(s))})", "How many rows have that value."),
+                ("Shortest", f"{_short(text[length.idxmin()])} (length {length.min():,})", "The value with the fewest characters."),
+                ("Longest", f"{_short(text[length.idxmax()])} (length {length.max():,})", "The value with the most characters.")]
+    return pd.DataFrame(out, columns=["Statistic", "Value", "What it means"])
+
+
 def categories(df: pd.DataFrame, columns: list) -> pd.DataFrame:
     """One row per value in each column: column, value, rows and share of all rows. The most common first, missing values last."""
     parts = []

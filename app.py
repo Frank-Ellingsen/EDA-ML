@@ -197,6 +197,8 @@ else:
                 col3.metric("Numeric Fields", len(num_cols), help=tip("Numeric"))
                 col4.metric("Categorical/Text Fields", len(cat_cols), help=tip("Categorical"))
 
+                quality_page.render_totals(df_clean)
+
                 st.markdown("### Data Quality & Schema Health", help=tip("Missing values"))
                 qa_summary = []
                 for col in df_clean.columns:
@@ -211,6 +213,7 @@ else:
                 st.dataframe(pd.DataFrame(qa_summary), use_container_width=True, column_config=headings(pd.DataFrame(qa_summary)))
 
                 quality_page.render_columns(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
+                quality_page.render_details(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render_missing(df_clean)
                 quality_page.render_categories(df_clean, hue_options, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render(df_clean)
@@ -287,9 +290,6 @@ else:
                 except Exception as e:
                     col_dl2.error(f"Could not create the PDF: {e}")
 
-                st.divider()
-                st.write("### Raw Data Preview")
-                st.dataframe(df_clean.head(25), use_container_width=True)
 
         # ---------------------------------------------------------------------
         # 2. Univariate Profiling

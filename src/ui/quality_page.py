@@ -71,6 +71,49 @@ def render_columns(df, name):
                     st.caption("The column is empty.")
 
 
+PREVIEW = 1_000          # rows in the data preview
+
+
+@st.cache_data(show_spinner="Counting missing and repeated rows...", max_entries=5)
+def _totals(df):
+    return quality.totals(df)
+
+
+def render_totals(df):
+    """Missing cells, rows with gaps and repeated rows for the whole table."""
+    if df.empty:
+        return
+    found = _totals(df)
+    for box, key, label, text in zip(st.columns(3), ("cells", "rows", "duplicates"), ("Missing Cells", "Rows with Missing Values", "Duplicate Rows"), (
+            "Empty fields in the whole table, as a share of all fields.", "Rows where at least one column is empty.",
+            "Rows that are the same as an earlier row in every column. The first one is not counted.")):
+        n, of = found[key]
+        box.metric(label, f"{n:,} ({quality.share_text(n, of)})", help=text)
+
+
+@st.cache_data(show_spinner="Working out the statistics...", max_entries=20)
+def _details(s):
+    return quality.column_details(s)
+
+
+def render_details(df, name):
+    """The data itself, and every statistic for the column you pick."""
+    if df.empty or not len(df.columns):
+        return
+    st.markdown("### 👁️ Data Preview", help=f"The first {PREVIEW:,} rows, with the data types and groups in use. Click a heading to sort these rows.")
+    shown = df.head(PREVIEW)
+    if not df.columns.is_unique:         # the table on screen needs different names
+        shown = shown.set_axis([f"{c} ({i})" if twice else str(c) for i, (c, twice) in enumerate(zip(df.columns, df.columns.duplicated(keep=False)), 1)], axis=1)
+    st.dataframe(shown, width="stretch", height=min(320, 38 + 35 * len(df)))
+    if len(df) > PREVIEW:
+        st.caption(f"Shows the first {PREVIEW:,} of {len(df):,} rows.")
+    st.markdown("### 🔬 One Column in Detail", help="All the statistics that fit the values in the column you pick.")
+    i = st.selectbox("Column to look at", range(len(df.columns)), format_func=lambda i: str(df.columns[i]), key=f"radio_qa_details_{name}", help="Numbers, dates and text get different statistics.")
+    found = _details(df.iloc[:, i])
+    st.dataframe(found, hide_index=True, width="stretch", height=38 + 35 * len(found), column_config={
+        "Value": st.column_config.TextColumn(width="medium"), "What it means": st.column_config.TextColumn(width="large")})
+
+
 MOST_SHOWN = 10_000      # rows in the table on screen. The download has them all
 ALL = "All columns"
 
