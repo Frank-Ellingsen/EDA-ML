@@ -1,14 +1,74 @@
 """Data quality: findings from the quality checks."""
+import altair as alt
 import pandas as pd
 import streamlit as st
 
 from src import missing, quality
 from src.glossary import tip
+from src.prepare import kind
+from src.viz_style import INK, TEAL
 
 
 @st.cache_data(show_spinner="Checking the data quality...", max_entries=5)
 def _check(df):
     return quality.check(df), quality.row_key(df)
+
+
+CARDS = 12               # column summaries shown before "Show all"
+PER_ROW = 3
+
+
+@st.cache_data(show_spinner="Summarising the columns...", max_entries=5)
+def _summaries(df, count):
+    """By position, so that two columns with the same name both work."""
+    return [(str(df.columns[i]), kind(df.iloc[:, i]), quality.column_summary(df.iloc[:, i])) for i in range(count)]
+
+
+def _histogram(bins):
+    return alt.Chart(bins).mark_bar(color=TEAL).encode(
+        x=alt.X("Bin:O", axis=None, scale=alt.Scale(paddingInner=0.08)), y=alt.Y("Rows:Q", axis=None),
+        tooltip=[alt.Tooltip("Range:N"), alt.Tooltip("Rows:Q", format=",")]).properties(height=120)
+
+
+def _top(top, rows):
+    """Bars on a common scale (all rows), with the name above and the share to the right."""
+    base = alt.Chart(top.assign(All=rows)).encode(y=alt.Y("Value:N", sort=None, axis=None, scale=alt.Scale(paddingInner=0.1)),
+                                                  tooltip=[alt.Tooltip("Value:N"), alt.Tooltip("Rows:Q", format=","), alt.Tooltip("Share:N")])
+    x = alt.X("Rows:Q", axis=None, scale=alt.Scale(domain=[0, rows], nice=False))
+    bars = base.mark_bar(color=TEAL, height=6, yOffset=9).encode(x=x)
+    names = base.mark_text(align="left", baseline="middle", dy=-5, limit=190, color=INK, fontSize=12).encode(x=alt.value(0), text="Value:N")
+    shares = base.mark_text(align="right", baseline="middle", dy=-5, color=INK, fontSize=12).encode(x=alt.value("width"), text="Share:N")
+    return alt.layer(bars, names, shares).properties(height=36 * len(top))
+
+
+def render_columns(df, name):
+    """One card per column: missing, distinct, and the shape or the most common values."""
+    if df.empty or not len(df.columns):
+        return
+    st.markdown("### 🧾 Column Summaries", help="Each column at a glance. Numbers and dates show how the values are spread out. Other columns show the most common values.")
+    total = len(df.columns)
+    count = total
+    if total > CARDS and not st.toggle(f"Show all {total:,} columns", key=f"radio_qa_all_columns_{name}", help=f"Off: only the first {CARDS} columns, which is faster."):
+        count = CARDS
+    found = _summaries(df, count)
+    for start in range(0, count, PER_ROW):
+        for i, (box, (column, type_, s)) in enumerate(zip(st.columns(PER_ROW), found[start:start + PER_ROW]), start):
+            with box.container(border=True, height="stretch"):
+                st.text(column, help=f"Data type: {type_}")
+                a, b = st.columns(2)
+                a.caption(f"Missing  \n**{s['missing']}**", help=tip("Missing values"))
+                b.caption(f"Distinct  \n**{s['distinct']}**", help=tip("Unique values"))
+                if s["bins"] is not None:
+                    st.altair_chart(_histogram(s["bins"]), width="stretch", key=f"qa_card_{i}")
+                    a, b = st.columns(2)
+                    a.caption(f"Min **{s['min']}**", help="The lowest value.")
+                    b.caption(f"Max **{s['max']}**", help="The highest value.")
+                elif s["top"] is not None:
+                    st.altair_chart(_top(s["top"], len(df)), width="stretch", key=f"qa_card_{i}")
+                elif s["unique"]:
+                    st.metric("Distinct values", f"{s['unique']:,}", help="No value is common enough to stand out, so only the number of them is shown.")
+                else:
+                    st.caption("The column is empty.")
 
 
 MOST_SHOWN = 10_000      # rows in the table on screen. The download has them all

@@ -104,6 +104,71 @@ def check(df: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values("Severity", key=lambda a: a.map(ORDER), kind="stable").reset_index(drop=True)
 
 
+TOP = 3                  # values named in a column summary. The rest are added together
+FEW = 4                  # up to this many different values are all named, also for numbers
+SPREAD = 0.10            # the most common values cover less than this: naming them says little
+BINS = 20
+
+
+def share_text(part: int, whole: int) -> str:
+    """A share in whole per cent. Few is not none, and nearly all is not all: <1% and >99%."""
+    p = 100 * part / max(whole, 1)
+    return "<1%" if 0 < p < 1 else ">99%" if 99 < p < 100 else f"{p:.0f}%"
+
+
+def _number(v: float) -> str:
+    """Thousands separators from 10,000, so that years are still written as years."""
+    return f"{v:.6g}" if abs(v) < 1e4 else f"{v:,.2f}".rstrip("0").rstrip(".")
+
+
+def _histogram(s: pd.Series) -> dict | None:
+    """Bins with number of rows, and the lowest and highest value. None when there is nothing to draw."""
+    dates = pd.api.types.is_datetime64_any_dtype(s)
+    if dates:
+        v = (s.dt.tz_localize(None) if s.dt.tz is not None else s).dropna().astype("datetime64[ns]").astype("int64").to_numpy(float)
+    else:
+        v = pd.to_numeric(s, errors="coerce").to_numpy(float, na_value=np.nan)
+        v = v[np.isfinite(v)]
+    if not len(v) or v.min() == v.max():
+        return None
+    try:
+        rows, edges = np.histogram(v, bins=BINS)
+    except ValueError:                   # the values are too close together, or too far apart, to be split
+        return None
+    if dates:
+        clock = (s.dropna().dt.normalize() != s.dropna()).any()
+        def label(x):
+            return pd.Timestamp(int(x)).strftime("%Y-%m-%d %H:%M" if clock else "%Y-%m-%d")
+        low, high = (pd.Timestamp(x).strftime("%Y-%m-%d %H:%M" if clock else "%Y-%m-%d") for x in (s.min(), s.max()))
+    else:
+        label, low, high = _number, _number(v.min()), _number(v.max())
+    names = [f"{label(a)} to {label(b)}" for a, b in zip(edges, edges[1:])]
+    return {"bins": pd.DataFrame({"Bin": range(len(rows)), "Range": names, "Rows": rows}), "min": low, "max": high}
+
+
+def column_summary(s: pd.Series) -> dict:
+    """
+    One column at a glance: missing, distinct, and either `bins` with min and max (numbers and dates), or `top` with the
+    most common values. `top` is None when the values are so spread out that only the number of them says anything.
+    """
+    rows, missing, distinct = len(s), int(s.isna().sum()), int(s.nunique())
+    out = {"missing": f"{missing:,} ({share_text(missing, rows)})", "distinct": f"{distinct:,} ({share_text(distinct, rows)})",
+           "unique": distinct, "bins": None, "top": None}
+    kind = pd.api.types
+    if distinct > FEW and (kind.is_datetime64_any_dtype(s) or kind.is_numeric_dtype(s) and not kind.is_bool_dtype(s) and not kind.is_complex_dtype(s)):
+        if drawn := _histogram(s):
+            return {**out, **drawn}
+    n = s.value_counts()
+    n = n[n > 0]
+    if n.empty or distinct > FEW and n.head(TOP).sum() < SPREAD * rows:
+        return out
+    named = n if distinct <= FEW else n.head(TOP)
+    top = pd.DataFrame({"Value": [str(v) if str(v).strip() else "(blank text)" for v in named.index], "Rows": named.to_numpy()})
+    if distinct > len(named):
+        top.loc[len(top)] = [f"{distinct - len(named):,} other values", int(n.iloc[len(named):].sum())]
+    return {**out, "top": top.assign(Share=[share_text(r, rows) for r in top.Rows])}
+
+
 def categories(df: pd.DataFrame, columns: list) -> pd.DataFrame:
     """One row per value in each column: column, value, rows and share of all rows. The most common first, missing values last."""
     parts = []

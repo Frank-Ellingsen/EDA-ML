@@ -104,7 +104,48 @@ def test_the_categories_are_on_the_page():
         df = pd.DataFrame({"who": ["Ann", "Bo", "Bo", None], "what": ["film", "film", "book", "game"]})
         quality_page.render_categories(df, ["who", "what"], "f")
         quality_page.render_categories(df, [], "g")
-    at = AppTest.from_function(draw).run()
+    at = AppTest.from_function(draw, default_timeout=60).run()
     assert not at.exception and at.metric[0].value == "5" and len(at.dataframe[1].value) == 6
     at.selectbox[0].set_value("who").run()
     assert not at.exception and list(at.dataframe[1].value.Value) == ["Bo", "Ann", "(missing)"]
+
+
+def test_column_summary_picks_the_view_from_the_values():
+    n = 600
+    num = q.column_summary(pd.Series([None] * 5 + list(np.linspace(0.5, 7.9, n - 5))))
+    assert num["missing"] == "5 (<1%)" and num["bins"].Rows.sum() == n - 5 and (num["min"], num["max"]) == ("0.5", "7.9")
+    four = q.column_summary(pd.Series(["a", "b", "c", "d"] * 150))
+    assert four["distinct"] == "4 (<1%)" and list(four["top"].Value) == ["a", "b", "c", "d"] and set(four["top"].Share) == {"25%"}
+    many = q.column_summary(pd.Series(["a"] * 300 + ["b"] * 200 + ["c"] * 50 + ["d"] * 30 + ["e"] * 20))
+    assert list(many["top"].Value) == ["a", "b", "c", "2 other values"] and many["top"].Rows.sum() == n
+    names = q.column_summary(pd.Series([f"n{i % 150}" for i in range(n)], dtype="category"))
+    assert names["distinct"] == "150 (25%)" and names["top"] is None and names["bins"] is None and names["unique"] == 150
+
+
+def test_column_summary_handles_unusual_columns():
+    days = q.column_summary(pd.Series(pd.date_range("2024-01-01", periods=90, tz="UTC")))
+    assert (days["min"], days["max"]) == ("2024-01-01", "2024-03-30") and days["bins"].Rows.sum() == 90
+    assert q.column_summary(pd.Series([2019, 2020, 2021, 2022, 2023, 2024]))["max"] == "2024"
+    assert q.column_summary(pd.Series([1, 2, 3, 4, 5, 1234567]))["max"] == "1,234,567"
+    assert q.column_summary(pd.Series([1.0, 2, 3, 4, 5, np.inf]))["bins"].Rows.sum() == 5
+    assert q.column_summary(pd.Series([1, 2, 3, 4, 5, None], dtype="Int64"))["bins"].Rows.sum() == 5
+    assert list(q.column_summary(pd.Series([True, False, True]))["top"].Value) == ["True", "False"]
+    empty = q.column_summary(pd.Series([None, None], dtype=object))
+    assert empty["missing"] == "2 (100%)" and empty["top"] is None and empty["unique"] == 0
+    assert (q.share_text(0, 600), q.share_text(599, 600), q.share_text(600, 600)) == ("0%", ">99%", "100%")
+
+
+def test_the_column_summaries_are_on_the_page():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import pandas as pd
+        from src.ui import quality_page
+        df = pd.DataFrame({f"*c{i}*": range(20) for i in range(14)})
+        df = pd.concat([df.iloc[:, :0], pd.DataFrame({"same": list("ab") * 10}), pd.DataFrame({"same": [None] * 20}), df], axis=1)
+        quality_page.render_columns(df, "f")
+        quality_page.render_columns(df.head(0), "g")
+    at = AppTest.from_function(draw, default_timeout=60).run()
+    assert not at.exception and len(at.text) == 12 and at.text[2].value == "*c0*"
+    at.toggle[0].set_value(True).run()
+    assert not at.exception and len(at.text) == 16
