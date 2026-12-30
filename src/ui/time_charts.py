@@ -1,4 +1,4 @@
-"""Interactive time charts: the Time Profile tab in PART I and the line chart in PART II."""
+"""Interactive time charts: the Time Profile tab in Data quality and the line chart in Explore data."""
 import pandas as pd
 import streamlit as st
 
@@ -40,7 +40,7 @@ def _table(data: pd.DataFrame, key: str):
     with st.expander("Show the numbers"):
         st.dataframe(data.rename_axis("Period"))
         st.download_button("Download CSV", data.rename_axis("Period").to_csv().encode("utf-8-sig"), "time_chart.csv",
-                           "text/csv", key=key)
+                           "text/csv", key=key, help=tip("dl_chart"))
 
 
 def render_profile(df: pd.DataFrame, num_cols: list):

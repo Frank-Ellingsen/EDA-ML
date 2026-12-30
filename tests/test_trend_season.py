@@ -38,7 +38,7 @@ def test_multiplicative_is_growth_in_per_cent():
     assert tr.suggest(y) == (["month"], "multiplicative")
     assert tr.explain(y, seasons=["month"], mode="multiplicative")["trend"] == pytest.approx(0.02, abs=0.001)
     assert tr.predictor(["month"], "multiplicative")(y, None, None, 6).lower_ci.gt(0).all()
-    with pytest.raises(ValueError, match="over 0"):
+    with pytest.raises(ValueError, match="above 0"):
         tr.predictor([], "multiplicative")(y - 150, None, None, 6)
 
 
@@ -111,8 +111,8 @@ def test_mape():
 def test_hours_are_offered_only_for_data_within_the_day():
     f = lambda **kw: ts.frequency_choices(pd.Series(pd.date_range("2024-01-01", **kw)))
     names, best = f(periods=2000, freq="10min")
-    assert names[0] == best == "Per time (H)"
-    assert f(periods=36, freq="MS") == (list(ts.FREQUENCIES)[1:], "Månedlig (MS)")
+    assert names[0] == best == "Hourly (H)"
+    assert f(periods=36, freq="MS") == (list(ts.FREQUENCIES)[1:], "Monthly (MS)")
 
 
 @pytest.mark.parametrize("k", ["u", "m"])
@@ -124,14 +124,14 @@ def test_all_models_in_the_app_on_hourly_data_with_unknown_names(monkeypatch, tm
     listdir = os.listdir
     monkeypatch.setattr(os, "listdir", lambda p=".": [*listdir(p), str(path)] if p == "data" else listdir(p))
     at = clean(open_app(monkeypatch, tmp_path, str(path), PARTS[4]))
-    assert at.selectbox(key=f"ts_{k}_freq").value == "Per time (H)"
+    assert at.selectbox(key=f"ts_{k}_freq").value == "Hourly (H)"
     from src.ui.sarimax_page import MODELS
     from src import prophet_model as pm
     models = MODELS if pm.available() else MODELS[:2]
     clean(at.pills(key=f"ts_{k}_model").set_value(models).run())
-    assert [m.value for m in at.multiselect if m.label == "Sesonger"] == [["hour"]]
+    assert [m.value for m in at.multiselect if m.label == "Seasons"] == [["hour"]]
     clean(at.button(key=f"btn_run_{k}_sarimax").click().run())
     clean(at.button(key=f"btn_run_{k}_backtest").click().run())
-    assert [m.label for m in at.metric].count("Snittfeil (MAE)") == len(models)
-    assert any("Modell" in d.value.columns and len(d.value) == len(models) + 1 for d in at.dataframe)
-    assert [s.value for s in at.slider if s.label == "Sesongperiode (Period)"] == [24]
+    assert [m.label for m in at.metric].count("Mean error (MAE)") == len(models)
+    assert any("Model" in d.value.columns and len(d.value) == len(models) + 1 for d in at.dataframe)
+    assert [s.value for s in at.slider if s.label == "Season length (period)"] == [24]

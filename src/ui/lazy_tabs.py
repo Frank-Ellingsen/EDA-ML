@@ -1,5 +1,15 @@
-"""Tabs where only the open one is drawn. The choices made in the closed tabs are kept."""
+"""Tabs that start with one line about what they are for, and tabs where only the open one is drawn."""
 import streamlit as st
+
+from src.glossary import TABS
+
+
+def intro_tabs(labels: list, start: str | None = None) -> list:
+    """Like st.tabs, with the explanation from TABS on top of each tab. Streamlit has no hover text for single tabs. `start` is the tab that is open first."""
+    shown = st.tabs(labels, default=start)
+    for tab, label in zip(shown, labels):
+        tab.caption(TABS[label])
+    return shown
 
 
 def lazy_tabs(key: str, tabs: dict, dataset: str) -> list:
@@ -13,9 +23,10 @@ def lazy_tabs(key: str, tabs: dict, dataset: str) -> list:
     shown = st.tabs(list(tabs), key=key, on_change="rerun")
     same = st.session_state.get(f"{key}_dataset") == dataset
     st.session_state[f"{key}_dataset"] = dataset
-    if same:
-        for tab, prefixes in zip(shown, tabs.values()):
-            if not tab.open:
-                for k in [k for k in st.session_state if str(k).startswith(prefixes)]:
-                    st.session_state[k] = st.session_state[k]
+    for tab, (label, prefixes) in zip(shown, tabs.items()):
+        if tab.open:
+            tab.caption(TABS[label])
+        elif same:
+            for k in [k for k in st.session_state if str(k).startswith(prefixes)]:
+                st.session_state[k] = st.session_state[k]
     return shown

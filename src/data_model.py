@@ -17,7 +17,7 @@ from src import infer
 from src.data_pipeline import clean_frame, read_and_clean
 from src.quality import row_key
 
-SOURCE = "Kildefil"
+SOURCE = "Source file"
 TYPES = ("csv", "xlsx", "parquet", "db", "sqlite")
 
 
@@ -33,8 +33,8 @@ def _header(raw: pd.DataFrame) -> pd.DataFrame:
     good = [i for i in top.index if filled[i] >= max(1, 0.8 * filled.median()) and top.loc[i].dropna().map(lambda v: isinstance(v, str)).mean() >= 0.5
             and top.loc[i].dropna().is_unique]
     if not good:
-        return raw.set_axis([f"Kolonne {i + 1}" for i in range(raw.shape[1])], axis=1).reset_index(drop=True)
-    names = [str(v).strip() if pd.notna(v) else f"Kolonne {i + 1}" for i, v in enumerate(raw.loc[good[0]])]
+        return raw.set_axis([f"Column {i + 1}" for i in range(raw.shape[1])], axis=1).reset_index(drop=True)
+    names = [str(v).strip() if pd.notna(v) else f"Column {i + 1}" for i, v in enumerate(raw.loc[good[0]])]
     out = raw.loc[raw.index > good[0]].set_axis(names, axis=1)
     return out.dropna(axis=1, how="all").infer_objects().reset_index(drop=True)
 
@@ -63,13 +63,13 @@ def unpivot(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     if len(dates) < 3 or len(dates) < 0.5 * df.shape[1]:
         return df, 0
     keep = [c for c in df.columns if c not in dates]
-    out = df.melt(keep, list(dates), "Periode", "Verdi").dropna(subset=["Verdi"])
-    out["Periode"] = pd.to_datetime(out.Periode.map(dates))
+    out = df.melt(keep, list(dates), "Period", "Value").dropna(subset=["Value"])
+    out["Period"] = pd.to_datetime(out.Period.map(dates))
     return out.reset_index(drop=True), len(dates)
 
 
 def _table_name(text: str, used) -> str:
-    name = re.sub(r"\W+", "_", text).strip("_") or "tabell"
+    name = re.sub(r"\W+", "_", text).strip("_") or "table"
     name = f"t_{name}" if name[0].isdigit() else name
     out, i = name, 2
     while out.casefold() in {u.casefold() for u in used}:
@@ -95,11 +95,11 @@ def read_tables(paths: list) -> tuple[dict, list]:
             else:
                 found[path.stem] = read_and_clean(path)
         except Exception as e:
-            notes.append(f"{path.name} kunne ikke leses: {e}")
+            notes.append(f"{path.name} could not be read: {e}")
             continue
         for name, df in found.items():
             if df.empty or not df.shape[1]:
-                notes.append(f"{name} er tom og er utelatt.")
+                notes.append(f"{name} is empty and left out.")
                 continue
             df.columns = [str(c) for c in df.columns]
             if not df.columns.is_unique:
@@ -108,7 +108,7 @@ def read_tables(paths: list) -> tuple[dict, list]:
             df, turned = unpivot(df)
             key = _table_name(name, tables)
             if turned:
-                notes.append(f"{key}: {turned} periodekolonner er gjort om til rader (Periode og Verdi).")
+                notes.append(f"{key}: {turned} period columns were turned into rows (Period and Value).")
             tables[key] = df
     return tables, notes
 
@@ -139,7 +139,7 @@ def stack(tables: dict) -> tuple[dict, list]:
             parts = [p.assign(**{c: p[c].astype("string").astype(object)}) for p in parts]
         name = _common_name(names, out)
         out[name] = pd.concat(parts, ignore_index=True)
-        notes.append(f"{len(names)} tabeller med like kolonner er lagt under hverandre i {name} ({len(out[name]):,} rader).")
+        notes.append(f"{len(names)} tables with the same columns were stacked in {name} ({len(out[name]):,} rows).")
     return out, notes
 
 
@@ -262,7 +262,7 @@ def repair_keys(tables: dict) -> tuple[dict, list]:
                 continue
             gone = df.loc[~good, c].drop_duplicates().astype(str).head(3).tolist()
             out[t] = df[good].assign(**{c: s[good].astype("int64") if pd.api.types.is_numeric_dtype(s) else s[good]}).reset_index(drop=True)
-            notes.append(f"{t}: {(~good).sum()} rader uten gyldig eller unik {c} er tatt ut av oppslaget ({', '.join(gone)}).")
+            notes.append(f"{t}: {(~good).sum()} rows without a valid or unique {c} were left out of the lookup ({', '.join(gone)}).")
             break
     return out, notes
 
@@ -285,9 +285,9 @@ def overview(tables: dict, links: list) -> pd.DataFrame:
     points, pointed = {k.table for k in links}, {k.to for k in links}
     rows = []
     for t, df in tables.items():
-        role = "Fakta (hendelser)" if t in points and t not in pointed else "Dimensjon (oppslag)" if t in pointed else "Ikke koblet"
+        role = "Fact (events)" if t in points and t not in pointed else "Dimension (lookup)" if t in pointed else "Not connected"
         key = row_key(df)
-        rows.append({"Tabell": t, "Rolle": role, "Rader": len(df), "Kolonner": df.shape[1], "Én rad er unik på": " + ".join(key) or "Fant ingen nøkkel"})
+        rows.append({"Table": t, "Role": role, "Rows": len(df), "Columns": df.shape[1], "One row is unique by": " + ".join(key) or "Found no key"})
     return pd.DataFrame(rows)
 
 
@@ -304,7 +304,7 @@ def join(tables: dict, links: list, start: str) -> tuple[pd.DataFrame, list]:
                 continue
             key = _comparable(dim[link.key])
             if key is None or not key.is_unique:
-                notes.append(f"{link.text} er ikke brukt: nøkkelen er ikke unik, så rader ville blitt telt flere ganger.")
+                notes.append(f"{link.text} is not used: the key is not unique, so rows would have been counted several times.")
                 continue
             at = pd.Index(key).get_indexer(_comparable(out[column]) if _comparable(out[column]) is not None else out[column])
             new = {}
@@ -318,7 +318,7 @@ def join(tables: dict, links: list, start: str) -> tuple[pd.DataFrame, list]:
             if new:
                 out = pd.concat([out, pd.DataFrame(new)], axis=1)
             if (at < 0).any():
-                notes.append(f"{(at < 0).sum():,} rader ({(at < 0).mean():.1%}) i {t} har {link.column} som ikke finnes i {link.to}. De beholdes med tomme felt.")
+                notes.append(f"{(at < 0).sum():,} rows ({(at < 0).mean():.1%}) in {t} has {link.column} that do not exist in {link.to}. They are kept with empty fields.")
             done.add(link.to)
             queue.append(link.to)
     return out, notes
@@ -354,30 +354,28 @@ def dax(tables: dict, links: list, start: str, date: str | None, quantity=None, 
         (t1, x), (t2, y) = ref(a), ref(b)
         wrap = lambda t, r: r if t == start else f"RELATED ( {r} )"
         return f"SUMX ( '{start}', {wrap(t1, x)} * {wrap(t2, y)} )"
-    base = "Omsetning" if quantity and price else f"Sum {value}" if value else "Antall rader"
-    out = [f"-- Mål for {start}. Lim inn ett og ett i Power BI, eller bruk dem i TMDL."]
+    base = "Revenue" if quantity and price else f"Sum {value}" if value else "Number of rows"
+    out = [f"-- Measures for {start}. Paste them into Power BI one by one, or use them in TMDL."]
     add = lambda name, body, form: out.append(f"{name} =\n{body}\n-- Format: {form}")
     add(base, total(quantity, price) if quantity and price else f"SUM ( {ref(value)[1]} )" if value else f"COUNTROWS ( '{start}' )", "#,0")
     if quantity:
-        add("Antall solgt", f"SUM ( {ref(quantity)[1]} )", "#,0")
+        add("Units sold", f"SUM ( {ref(quantity)[1]} )", "#,0")
     if quantity and cost:
-        add("Kostnad", total(quantity, cost), "#,0")
+        add("Cost", total(quantity, cost), "#,0")
         if price:
-            add("Margin", f"[{base}] - [Kostnad]", "#,0")
+            add("Margin", f"[{base}] - [Cost]", "#,0")
             add("Margin %", f"DIVIDE ( [Margin], [{base}] )", "0.0%")
     if date:
         day = f"'{start}'[{date}]"
-        out.insert(1, "Kalender =\nVAR Forste = MINX ( ALL ( '%s' ), %s )\nVAR Siste = MAXX ( ALL ( '%s' ), %s )\nRETURN\n    ADDCOLUMNS (\n        CALENDAR ( DATE ( YEAR ( Forste ), 1, 1 ), DATE ( YEAR ( Siste ), 12, 31 ) ),\n"
-                   "        \"År\", YEAR ( [Date] ),\n        \"Måned nr\", MONTH ( [Date] ),\n        \"Måned\", FORMAT ( [Date], \"mmm\" ),\n        \"Kvartal\", \"K\" & QUARTER ( [Date] )\n    )\n"
-                   "-- Merk som datotabell, og koble Kalender[Date] (1) til %s (*)" % (start, day, start, day, day))
-        add(f"{base} hittil i år", f"TOTALYTD ( [{base}], 'Kalender'[Date] )", "#,0")
-        add(f"{base} i fjor", f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( 'Kalender'[Date] ) )", "#,0")
-        add(f"{base} endring", f"VAR Na = [{base}]\nVAR Fjor = [{base} i fjor]\nRETURN\n    IF ( NOT ISBLANK ( Fjor ), Na - Fjor )", "+#,0;-#,0;0")
-        add(f"{base} endring %", f"DIVIDE ( [{base} endring], [{base} i fjor] )", "+0.0%;-0.0%;0.0%")
-        add(f"{base} snitt siste 3 mnd", f"DIVIDE (\n    CALCULATE ( [{base}], DATESINPERIOD ( 'Kalender'[Date], MAX ( 'Kalender'[Date] ), -3, MONTH ) ),\n    3\n)", "#,0")
-    used = [f"--   {k.text}{'' if k.active else '  (inaktiv, bruk USERELATIONSHIP)'}" for k in links]
+        out.insert(1, "DimDate =\nVAR FirstDay = MINX ( ALL ( '%s' ), %s )\nVAR LastDay = MAXX ( ALL ( '%s' ), %s )\nRETURN\n    ADDCOLUMNS (\n        CALENDAR ( DATE ( YEAR ( FirstDay ), 1, 1 ), DATE ( YEAR ( LastDay ), 12, 31 ) ),\n        \"Year\", YEAR ( [Date] ),\n        \"Month no\", MONTH ( [Date] ),\n        \"Month\", FORMAT ( [Date], \"mmm\" ),\n        \"Quarter\", \"Q\" & QUARTER ( [Date] )\n    )\n-- Mark as date table, and connect DimDate[Date] (1) to %s (*)" % (start, day, start, day, day))
+        add(f"{base} year to date", f"TOTALYTD ( [{base}], 'DimDate'[Date] )", "#,0")
+        add(f"{base} last year", f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( 'DimDate'[Date] ) )", "#,0")
+        add(f"{base} change", f"VAR ThisYear = [{base}]\nVAR LastYear = [{base} last year]\nRETURN\n    IF ( NOT ISBLANK ( LastYear ), ThisYear - LastYear )", "+#,0;-#,0;0")
+        add(f"{base} change %", f"DIVIDE ( [{base} change], [{base} last year] )", "+0.0%;-0.0%;0.0%")
+        add(f"{base} mean last 3 months", f"DIVIDE (\n    CALCULATE ( [{base}], DATESINPERIOD ( 'DimDate'[Date], MAX ( 'DimDate'[Date] ), -3, MONTH ) ),\n    3\n)", "#,0")
+    used = [f"--   {k.text}{'' if k.active else '  (inactive, use USERELATIONSHIP)'}" for k in links]
     if used:
-        out.insert(1, "-- Relasjoner (mange til én, enkel filterretning):\n" + "\n".join(used))
+        out.insert(1, "-- Relationships (many to one, single filter direction):\n" + "\n".join(used))
     return "\n\n".join(out) + "\n"
 
 
@@ -387,22 +385,22 @@ def sql_examples(tables: dict, links: list, start: str, value: str | None, date:
     """Ready queries with the real names: join and sum, running total, best per group, repeats."""
     q = lambda n: '"' + str(n).replace('"', '""') + '"'
     num = f"SUM(f.{q(value)})" if value else "COUNT(*)"
-    out = {"De første radene": f"SELECT * FROM {q(start)} LIMIT 20"}
+    out = {"The first rows": f"SELECT * FROM {q(start)} LIMIT 20"}
     link = next((k for k in links if k.active and k.table == start and _kind(tables[k.to][k.key]) != "date"), None)
     label = None
     if link:
         dim = tables[link.to]
         label = next((c for c in dim if _kind(dim[c]) == "text" and 1 < dim[c].nunique() <= 50), None) or next((c for c in dim if c != link.key), link.key)
-        out["Koble på et oppslag og summer"] = (f"SELECT d.{q(label)}, {num} AS total, COUNT(*) AS rader\nFROM {q(start)} f\nLEFT JOIN {q(link.to)} d ON f.{q(link.column)} = d.{q(link.key)}\n"
+        out["Join a lookup and sum"] = (f"SELECT d.{q(label)}, {num} AS total, COUNT(*) AS row_count\nFROM {q(start)} f\nLEFT JOIN {q(link.to)} d ON f.{q(link.column)} = d.{q(link.key)}\n"
                                                 f"GROUP BY 1 ORDER BY total DESC")
     if date:
-        out["Sum per måned, løpende total og endring"] = (
-            f"WITH m AS (\n  SELECT date_trunc('month', f.{q(date)}) AS maned, {num} AS total\n  FROM {q(start)} f GROUP BY 1\n)\nSELECT maned, total,\n"
-            f"  SUM(total) OVER (PARTITION BY year(maned) ORDER BY maned) AS hittil_i_ar,\n  total - LAG(total, 12) OVER (ORDER BY maned) AS endring_fra_i_fjor\nFROM m ORDER BY maned")
+        out["Sum per month, running total and change"] = (
+            f"WITH m AS (\n  SELECT date_trunc('month', f.{q(date)}) AS month, {num} AS total\n  FROM {q(start)} f GROUP BY 1\n)\nSELECT month, total,\n"
+            f"  SUM(total) OVER (PARTITION BY year(month) ORDER BY month) AS year_to_date,\n  total - LAG(total, 12) OVER (ORDER BY month) AS change_from_last_year\nFROM m ORDER BY month")
         if link:
-            out["De tre største per måned"] = (
-                f"SELECT date_trunc('month', f.{q(date)}) AS maned, d.{q(label)}, {num} AS total\nFROM {q(start)} f\nLEFT JOIN {q(link.to)} d ON f.{q(link.column)} = d.{q(link.key)}\n"
-                f"GROUP BY 1, 2\nQUALIFY ROW_NUMBER() OVER (PARTITION BY maned ORDER BY total DESC) <= 3\nORDER BY maned, total DESC")
+            out["The three largest per month"] = (
+                f"SELECT date_trunc('month', f.{q(date)}) AS month, d.{q(label)}, {num} AS total\nFROM {q(start)} f\nLEFT JOIN {q(link.to)} d ON f.{q(link.column)} = d.{q(link.key)}\n"
+                f"GROUP BY 1, 2\nQUALIFY ROW_NUMBER() OVER (PARTITION BY month ORDER BY total DESC) <= 3\nORDER BY month, total DESC")
     cols = ", ".join(q(c) for c in list(tables[start].columns)[:12])
-    out["Rader som er helt like"] = f"SELECT {cols}, COUNT(*) AS ganger\nFROM {q(start)}\nGROUP BY ALL HAVING COUNT(*) > 1\nORDER BY ganger DESC"
+    out["Identical rows"] = f"SELECT {cols}, COUNT(*) AS times\nFROM {q(start)}\nGROUP BY ALL HAVING COUNT(*) > 1\nORDER BY times DESC"
     return out

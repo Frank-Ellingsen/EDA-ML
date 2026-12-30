@@ -2,7 +2,7 @@ import os
 import pandas as pd
 import numpy as np
 
-# Opprett data-mappen dersom den ikke finnes
+# Make the data folder if it does not exist
 os.makedirs("data", exist_ok=True)
 
 # Sett random seed for repeterbare data
@@ -48,4 +48,4 @@ df = pd.DataFrame({
 output_path = os.path.join("data", "financial_test_data.csv")
 df.to_csv(output_path, index=False)
 
-print(f"✅ Genererte {len(df)} rader med test-data i '{output_path}'!")
+print(f"✅ Created {len(df)} rows of test data in '{output_path}'!")

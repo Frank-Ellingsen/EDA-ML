@@ -19,8 +19,8 @@ _HINTS = {"amount": r"revenue|omset|sales|salg|bel(ø|o)p|amount|spend|inntekt|t
           "order": r"order|ordre|invoice|faktura|transaction|bilag|receipt|kvittering|basket|booking",
           "product": r"product|produkt|item|vare|sku|artik|article|service|tjeneste"}
 _COST = re.compile(r"cost|kost|spend|utgift|expense|forbruk|actual|regnskap|budget|budsjett")
-SEGMENTS = {"Beste kunder": "Kjøper ofte, mye og nylig. Ta vare på dem.", "Lojale": "Kommer jevnlig tilbake. Tilby mer.", "Nye": "Nylig første kjøp. Få dem til kjøp nummer to.",
-            "I ferd med å forsvinne": "Har kjøpt ofte, men ikke i det siste. Ta kontakt først her.", "Sovende": "Få kjøp og lenge siden. Lav prioritet.", "Øvrige": "Ligger midt på alle mål."}
+SEGMENTS = {"Best customers": "Buy often, a lot and recently. Look after them.", "Loyal": "Come back regularly. Offer them more.", "New": "Recent first purchase. Get them to purchase number two.",
+            "Slipping away": "Used to buy often, but not lately. Contact these first.", "Dormant": "Few purchases, long ago. Low priority.", "Others": "In the middle on every measure."}
 
 
 @dataclass(frozen=True)
@@ -116,7 +116,7 @@ def to_flow(df: pd.DataFrame, date, amount) -> tuple[pd.Series, str]:
     v = pd.to_numeric(df[amount], errors="coerce").astype(float)
     kind = infer.measure_kind(df, date, amount)
     if kind.how == "mean":
-        return v, f"{amount} ser ut som et nivå eller en rate. Summer av den sier lite, så les tallene som pekepinner."
+        return v, f"{amount} looks like a level or a rate. Sums of it say little, so read the numbers as pointers."
     if kind.how != "last":
         return v, ""
     t = infer.parse_dates(df[date])
@@ -124,7 +124,7 @@ def to_flow(df: pd.DataFrame, date, amount) -> tuple[pd.Series, str]:
     x = v[t.notna() & v.notna()]
     x = x.loc[t[x.index].sort_values(kind="stable").index]
     g = x.groupby([k.loc[x.index].rename(i) for i, k in enumerate(keys)], dropna=False)
-    return g.diff().fillna(x).reindex(df.index), f"{amount} er hittil i år. Tallene her er det som kom til i hver periode."
+    return g.diff().fillna(x).reindex(df.index), f"{amount} is year to date. The numbers here are what was added in each period."
 
 
 def prepare(df: pd.DataFrame, roles: Roles) -> pd.DataFrame:
@@ -150,14 +150,14 @@ def by_period(d: pd.DataFrame, freq: str) -> tuple[pd.DataFrame, list]:
     """Key figures per period, and the periods that are not complete (the data starts or stops inside them)."""
     p = d.t.dt.to_period(tp.FREQUENCIES[freq][0])
     g = d.groupby(p)
-    out = pd.DataFrame({"Sum": g.amount.sum(), "Rader": g.size()})
+    out = pd.DataFrame({"Sum": g.amount.sum(), "Rows": g.size()})
     if "quantity" in d:
-        out["Antall"] = g["quantity"].sum()
+        out["Count"] = g["quantity"].sum()
     if "customer" in d:
-        out["Kunder"] = g.customer.nunique()
+        out["Customers"] = g.customer.nunique()
     if "order" in d:
-        out["Kjøp"] = g.order.nunique()
-        out["Per kjøp"] = out.Sum / out["Kjøp"].replace(0, np.nan)
+        out["Purchases"] = g.order.nunique()
+        out["Per purchase"] = out.Sum / out["Purchases"].replace(0, np.nan)
     out = out.reindex(pd.period_range(out.index.min(), out.index.max(), freq=out.index.freq))
     first, last = tp.incomplete_ends(d.t, freq)
     return out, ([out.index[0]] if first else []) + ([out.index[-1]] if last and (len(out) > 1 or not first) else [])
@@ -202,14 +202,14 @@ def slice_period(d: pd.DataFrame, period: pd.Period) -> pd.Series:
 
 def contributions(d: pd.DataFrame, groups: pd.Series, a: pd.Period, b: pd.Period) -> pd.DataFrame:
     """What each group added to the change from a to b. The rows add up to the whole change."""
-    g = groups.reindex(d.index).astype("string").fillna("(mangler)")
+    g = groups.reindex(d.index).astype("string").fillna("(missing)")
     sums = lambda p: (lambda m: d.amount[m].groupby(g[m]).sum())(slice_period(d, p))
-    out = pd.concat([sums(a), sums(b)], axis=1, keys=["Før", "Nå"]).fillna(0.0)
-    out["Endring"] = out["Nå"] - out["Før"]
-    total = out["Før"].sum()
+    out = pd.concat([sums(a), sums(b)], axis=1, keys=["Before", "Now"]).fillna(0.0)
+    out["Change"] = out["Now"] - out["Before"]
+    total = out["Before"].sum()
     # What the group would have changed had it moved like everything else
-    out["Utover snittet"] = out.Endring - (out["Før"] / total * out.Endring.sum() if total else 0)
-    return out.reindex(out.Endring.abs().sort_values(ascending=False).index)
+    out["Beyond the average"] = out.Change - (out["Before"] / total * out.Change.sum() if total else 0)
+    return out.reindex(out.Change.abs().sort_values(ascending=False).index)
 
 
 def best_explanation(df: pd.DataFrame, d: pd.DataFrame, dims: list, a, b) -> list:
@@ -218,10 +218,10 @@ def best_explanation(df: pd.DataFrame, d: pd.DataFrame, dims: list, a, b) -> lis
     d, found = d[keep], []
     for c in dims:
         t = contributions(d, df[c], a, b)
-        if 2 <= len(t) and t["Utover snittet"].abs().max() > 0:
-            v = t["Utover snittet"].abs().idxmax()
+        if 2 <= len(t) and t["Beyond the average"].abs().max() > 0:
+            v = t["Beyond the average"].abs().idxmax()
             found.append((c, v, t.loc[v]))
-    return sorted(found, key=lambda x: -abs(x[2]["Utover snittet"]))
+    return sorted(found, key=lambda x: -abs(x[2]["Beyond the average"]))
 
 
 def driver_tree(d: pd.DataFrame, a, b) -> pd.DataFrame | None:
@@ -235,20 +235,20 @@ def driver_tree(d: pd.DataFrame, a, b) -> pd.DataFrame | None:
         if "customer" in x and "order" in x:
             known = x.customer.notna().all()
             k, n = x.customer.nunique(), x.order.nunique()
-            return {"Kunder": k, "Kjøp per kunde": n / k if k else 0, "Beløp per kjøp": total / n if n else 0} if known else None
+            return {"Customers": k, "Purchases per customer": n / k if k else 0, "Amount per purchase": total / n if n else 0} if known else None
         if "order" in x:
             n = x.order.nunique()
-            return {"Kjøp": n, "Beløp per kjøp": total / n if n else 0}
+            return {"Purchases": n, "Amount per purchase": total / n if n else 0}
         if "quantity" in x:
             q = x["quantity"].sum()
-            return {"Antall": q, "Beløp per enhet": total / q if q else 0}
-        return {"Rader": len(x), "Beløp per rad": total / len(x) if len(x) else 0}
+            return {"Count": q, "Amount per unit": total / q if q else 0}
+        return {"Rows": len(x), "Amount per row": total / len(x) if len(x) else 0}
     f0, f1 = factors(a), factors(b)
     if not f0 or not f1 or min([*f0.values(), *f1.values()]) <= 0:
         return None
     s0, s1 = np.prod(list(f0.values())), np.prod(list(f1.values()))
     mean = s0 if np.isclose(s0, s1) else (s1 - s0) / np.log(s1 / s0)
-    return pd.DataFrame([{"Driver": k, "Før": f0[k], "Nå": f1[k], "Endring %": f1[k] / f0[k] - 1, "Bidrag": mean * np.log(f1[k] / f0[k])} for k in f0])
+    return pd.DataFrame([{"Driver": k, "Before": f0[k], "Now": f1[k], "Change %": f1[k] / f0[k] - 1, "Contribution": mean * np.log(f1[k] / f0[k])} for k in f0])
 
 
 def price_volume_mix(d: pd.DataFrame, a, b) -> pd.Series | None:
@@ -263,18 +263,18 @@ def price_volume_mix(d: pd.DataFrame, a, b) -> pd.Series | None:
     p0, p1 = both.amount0 / both.quantity0, both.amount1 / both.quantity1
     volume = (both.quantity1.sum() - both.quantity0.sum()) * both.amount0.sum() / both.quantity0.sum()
     rest = t.drop(both.index)
-    return pd.Series({"Volum": volume, "Miks": ((both.quantity1 - both.quantity0) * p0).sum() - volume, "Pris": ((p1 - p0) * both.quantity1).sum(),
-                      "Nye produkter": rest.amount1.sum(), "Utgåtte produkter": -rest.amount0.sum()})
+    return pd.Series({"Volume": volume, "Mix": ((both.quantity1 - both.quantity0) * p0).sum() - volume, "Price": ((p1 - p0) * both.quantity1).sum(),
+                      "New products": rest.amount1.sum(), "Discontinued products": -rest.amount0.sum()})
 
 
 def abc(d: pd.DataFrame, groups: pd.Series) -> pd.DataFrame:
     """Groups by size with running share. A makes up the first 80 %, B the next 15 %, C the rest."""
-    s = d.amount.groupby(groups.reindex(d.index).astype("string").fillna("(mangler)")).sum().sort_values(ascending=False)
+    s = d.amount.groupby(groups.reindex(d.index).astype("string").fillna("(missing)")).sum().sort_values(ascending=False)
     s = s[s > 0]
-    out = pd.DataFrame({"Sum": s, "Andel": s / s.sum()})
-    out["Løpende andel"] = out.Andel.cumsum()
-    before = out["Løpende andel"] - out.Andel
-    out["Klasse"] = np.where(before < 0.8 - 1e-9, "A", np.where(before < 0.95 - 1e-9, "B", "C"))
+    out = pd.DataFrame({"Sum": s, "Share": s / s.sum()})
+    out["Running share"] = out.Share.cumsum()
+    before = out["Running share"] - out.Share
+    out["Class"] = np.where(before < 0.8 - 1e-9, "A", np.where(before < 0.95 - 1e-9, "B", "C"))
     return out
 
 
@@ -284,12 +284,12 @@ def rfm(d: pd.DataFrame) -> pd.DataFrame:
     """Per customer: days since last purchase, purchases, amount, scores 1-5 and a segment."""
     x = d.dropna(subset=["customer"])
     g = x.groupby("customer")
-    out = pd.DataFrame({"Dager siden sist": (x.t.max().normalize() - g.t.max().dt.normalize()).dt.days, "Kjøp": g.order.nunique(), "Sum": g.amount.sum(), "Første kjøp": g.t.min()})
+    out = pd.DataFrame({"Days since last": (x.t.max().normalize() - g.t.max().dt.normalize()).dt.days, "Purchases": g.order.nunique(), "Sum": g.amount.sum(), "First purchase": g.t.min()})
     score = lambda s, up=True: np.ceil(s.rank(pct=True, ascending=up) * 5).clip(1, 5).astype(int)
-    out["R"], out["F"], out["M"] = score(out["Dager siden sist"], False), score(out["Kjøp"]), score(out.Sum)
-    r, f, m, once = out.R, out.F, out.M, out["Kjøp"] == 1
+    out["R"], out["F"], out["M"] = score(out["Days since last"], False), score(out["Purchases"]), score(out.Sum)
+    r, f, m, once = out.R, out.F, out.M, out["Purchases"] == 1
     out["Segment"] = np.select([(r >= 4) & (f >= 4) & (m >= 4), once & (r >= 4), (f >= 4) & (r <= 2), (f >= 3) & (r >= 3), (r <= 2) & (f <= 3)],
-                               ["Beste kunder", "Nye", "I ferd med å forsvinne", "Lojale", "Sovende"], "Øvrige")
+                               ["Best customers", "New", "Slipping away", "Loyal", "Dormant"], "Others")
     return out.sort_values("Sum", ascending=False)
 
 
@@ -330,7 +330,7 @@ def pairs(d: pd.DataFrame, least: int = 10, most_items: int = 300) -> pd.DataFra
     a, b, c = both.row[ok], both.col[ok], both.data[ok]
     swap = n[a] > n[b]                                  # read from the rarer product: that share says most
     a, b = np.where(swap, b, a), np.where(swap, a, b)
-    out = pd.DataFrame({"Kjøper": items[a], "Kjøper også": items[b], "Kjøp sammen": c.astype(int), "Andel av alle kjøp": c / max(baskets, 1), "Andel som tar begge": c / n[a],
+    out = pd.DataFrame({"Buys": items[a], "Also buys": items[b], "Bought together": c.astype(int), "Share of all purchases": c / max(baskets, 1), "Share that take both": c / n[a],
                         "Lift": c * baskets / (n[a] * n[b])})
     return out.sort_values("Lift", ascending=False).reset_index(drop=True)
 
@@ -341,10 +341,10 @@ def funnel(case: pd.Series, step: pd.Series, steps: list) -> pd.DataFrame:
     for s in steps:
         here = set(case[step == s].dropna())
         left = here if left is None else left & here
-        rows.append({"Steg": str(s), "Antall": len(left)})
+        rows.append({"Step": str(s), "Count": len(left)})
     out = pd.DataFrame(rows)
-    out["Av forrige steg"] = out.Antall / out.Antall.shift().replace(0, np.nan)
-    out["Av første steg"] = out.Antall / (out.Antall.iloc[0] or np.nan)
+    out["Of previous step"] = out.Count / out.Count.shift().replace(0, np.nan)
+    out["Of first step"] = out.Count / (out.Count.iloc[0] or np.nan)
     return out
 
 

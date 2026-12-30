@@ -21,7 +21,7 @@ def _stop_words(texts: pd.Series):
 
 def _need_words(texts: pd.Series):
     if texts.str.count(r"\w\w+").sum() == 0:
-        raise ValueError("Kolonnen har ingen ord å analysere. Velg en kolonne med tekst.")
+        raise ValueError("The column has no words to analyse. Choose a column with text.")
 
 
 # =============================================================================
@@ -117,7 +117,7 @@ def analyze_lexicon_sentiment(series: pd.Series):
 
     df_res = pd.DataFrame(results, index=clean_series.index)
 
-    # Visualisering av Sentimentfordeling
+    # Sentiment distribution
     counts = df_res["Sentiment"].value_counts().reindex(["Negative", "Neutral", "Positive"]).fillna(0).astype(int)
     total = max(int(counts.sum()), 1)
     dominant = counts.idxmax()
@@ -165,7 +165,7 @@ def run_nmf_topic_modeling(series: pd.Series, n_topics=3, top_n_words=8, max_fea
     dtm = tfidf.fit_transform(clean_series)
     feature_names = tfidf.get_feature_names_out()
     if min(dtm.shape) < n_topics:
-        raise ValueError(f"Teksten har for få ulike ord eller rader til {n_topics} temaer. Velg færre temaer eller en kolonne med mer tekst.")
+        raise ValueError(f"The text has too few different words or rows for {n_topics} topics. Choose fewer topics or a column with more text.")
 
     nmf = NMF(n_components=n_topics, random_state=42)
     topic_matrix = nmf.fit_transform(dtm)

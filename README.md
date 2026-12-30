@@ -1,163 +1,136 @@
 # ⚡ Enterprise Data Profiling & Exploratory Analysis Suite
 
-En produksjonsklar Streamlit-applikasjon for datakvalitetskontroll (QA), eksplorativ dataanalyse (EDA), variansanalyse, anomalisøk og ML-matriseforberedelse.
+A Streamlit app that takes a data file from quality check to finished report: exploration, business analysis, statistics, forecasting, machine learning and a local AI assistant. Rest the pointer on a menu choice, button or term to see what it means.
 
-**[▶ Prøv dataprofilen i nettleseren](https://frank-ellingsen.github.io/EDA-ML/)** · [Portefølje](https://frank-ellingsen.github.io/datafrank.github.io/)
+**[▶ Try the data profile in your browser](https://frank-ellingsen.github.io/EDA-ML/)** · [Portfolio](https://frank-ellingsen.github.io/datafrank.github.io/)
 
-[![Dataprofilen med syntetiske eksempeldata: nøkkeltall og kvalitet per kolonne](docs/dataprofil.png)](https://frank-ellingsen.github.io/EDA-ML/)
+[![The data profile with synthetic sample data: key figures and quality per column](docs/dataprofil.png)](https://frank-ellingsen.github.io/EDA-ML/)
 
-Demoen er en lettversjon (`app/index.html`) for CSV-filer. Filen leses i nettleseren og sendes ikke noe sted. Maskinlæring, prognoser og overvåking krever Streamlit-appen, som kjøres lokalt.
+The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The file is read in the browser and is not sent anywhere. Machine learning, forecasts and monitoring need the Streamlit app, which runs locally.
 
-![Årsprognose mot budsjett fra Streamlit-appen, simulerte tall](docs/arsprognose.png)
+![Year-end forecast against budget from the Streamlit app, simulated figures](docs/arsprognose.png)
 
-*Årsprognose fra Streamlit-appen, laget med simulerte ERP-tall.*
+*Year-end forecast from the Streamlit app, made with simulated ERP figures.*
 
-## 📁 Prosjektstruktur
+## 🧭 The menu
 
-- `app.py`: Hovedapplikasjon i Streamlit, ni deler fra datakvalitet til statistikk.
-- `app/index.html`: Dataprofil som kjører i nettleseren. Publiseres til GitHub Pages ved push.
-- `data_pipeline.py`: Dynamisk innlesing av CSV/Excel/Parquet (detekterer semikolon, komma, tab, UTF-8/BOM), tolking av tall og datoer lagret som tekst, og Parquet-caching. Like rader telles, men fjernes bare hvis du velger det.
-- `infer.py`: Finner ut hva kolonnene er ut fra verdiene (se under).
-- `analytics.py`: Variansanalyse, Isolation Forest-anomalisøk, Benford's Law-test og automatisk Markdown datakvalitetsrapport.
-- `viz_style.py`: FT Visual Vocabulary-stil – semantisk palett, tema, `style_axes()` og ferdige diagrambyggere (rangering, avvik, fordeling, korrelasjon, tidsserier, del-av-helhet). Se `ft_viz_guide.md`.
-- `viz_time.py`: Tidsdiagrammer for økonomistyring (årsprognose, avvik per måned, kalender, rangering m.m.).
-- `model_pipeline.py`: Koding, skalering og kontroll av nye data. Læres i treningen og lagres med modellen.
-- `registry.py`: Modellregister, kjøringslogg og revisjonsspor i SQLite (`mlops/`).
-- `monitoring.py`: Måler om nye data ligner treningsdataene (PSI), og treffsikkerhet når fasiten er kjent.
-- `service.py`, `cli.py`: Trening, prediksjon og overvåking, felles for appen og kommandolinjen.
-- `chart_finder.py`: Katalog over diagrammer etter formål, tegnet på egne data.
-- `prophet_model.py`: Prophet-prognoser, valgfri modell ved siden av SARIMAX i Part V.
-- `trend_season.py`: Regresjon med trend og sesong, tredje prognosemodell i Part V.
-- `quality.py`, `model_checks.py`: Kvalitetssjekk av kolonner, og kontroll av forutsetningene bak modellene.
-- `stats_tests.py`, `viz_stats.py`: Statistikk i Part IX.
-- `data_model.py`: Flere filer blir én modell (Part X).
-- `business.py`, `viz_business.py`: Forretningsanalyse (Part XI).
-- `report.py`: Rapport til HTML og PowerPoint (Part XII).
-- `text_models.py`: Tekstklassifisering og søk etter lignende tekster.
-- `kaggle.py`: Fra `train.csv` og `test.csv` til ferdig innlevering.
-- `assistant.py`, `glossary.py`: Lokal assistent, og forklaringene som vises når pekeren holdes over et begrep.
-- `forecasting.py`: Årsprognose fra budsjett og regnskap.
-- `automated_eda.py`: Generering av YData Profiling og Sweetviz HTML-rapporter.
-- `create_test_data.py`: Skript for generering av syntetiske finansielle testdata (`financial_test_data.csv`).
-- `data/`: Mappe for rådata og cache (`data/cache/`).
-- `outputs/`: Mappe for genererte HTML-rapporter.
+| Group | Page | What it does |
+|---|---|---|
+| | Home | Says what the open file is suited for, and takes you there |
+| Prepare | Connect files | Reads several files (CSV, Excel with several sheets, Parquet, SQLite), finds keys and links from the values, and joins them without changing the number of rows. SQL on all tables, and DAX measures with a calendar table for Power BI |
+| | Data quality | Missing values, outliers, odd spellings, one column at a time, columns against each other, and a time profile. Quality report as Markdown |
+| Explore | Explore data | Grouping and totals, PyGWalker, YData Profiling and Sweetviz, budget variance, Isolation Forest, Benford's law, preparation for models, SQL with DuckDB, and a chart finder |
+| | Business analysis | Key figures against the previous period, last year and budget. What moved the figure: by group, by driver (customers × purchases × amount) and as price, volume and mix. The parts add up exactly to the change. ABC, customer segments (RFM), repeat purchases by cohort, basket and funnel |
+| | Statistics | Describe a column, probability, samples, confidence intervals and tests, sample size, and regression. You pick the question; the app picks the test, checks the assumptions and explains the answer |
+| Model | Machine learning | Classification, regression and clustering, with checks of the assumptions |
+| | Forecasting | Year-end forecast from budget and actual. SARIMAX, Prophet and regression with trend and season are compared on the same test period and in backtesting |
+| | Text analysis | Common words, mood, topics, text classification and similar texts |
+| | Kaggle | From `train.csv` and `test.csv` to a checked submission file. Does not log in to Kaggle |
+| Deliver | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
+| | Monitoring | Approve models, score new files, measure drift, and read the audit trail |
+| Learn | Courses | Your own course folder: read the lessons, practise with hints and comments, ask with sources, and open the course data in the app |
+| Help | AI assistant | Answers questions about the open file and about your own PDFs, with page references |
+| | Glossary | Short explanations of the terms in the app |
 
-## 🔍 Ukjente datasett
+Settings you rarely need are under **More options** on each page.
 
-Appen krever ingen bestemte kolonnenavn. `src/infer.py` leser verdiene og foreslår
+## 🔍 Unknown data
 
-- datoer, år og kode- eller ID-kolonner
-- om et tall skal summeres, snittes eller leses som siste verdi (akkumulert hittil i år)
-- hvilke kolonner som er budsjett og regnskap, hvilke som sammen er én linje, og når regnskapet slutter
+The app needs no particular column names. `src/infer.py` reads the values and suggests
 
-Navnet brukes bare når verdiene passer med flere tolkninger, for eksempel «pris» eller «%». Forslaget vises med begrunnelse, og alt kan endres. Kan verdiene ikke avgjøre det, summeres tallet, så kontroller forslaget for priser og rater.
+- dates, years, and code or ID columns
+- whether a number should be summed, averaged or read as the latest value (year to date)
+- which columns are budget and actual, which together make one line, and when the actuals end
 
-## 🗂️ Datakilder
+The name is used only when the values fit several readings, such as "price" or "%". The suggestion is shown with its reason, and everything can be changed. If the values cannot settle it, the number is summed, so check the suggestion for prices and rates.
 
-- `simulated_erp_oppvekst_2026.csv`: simulert ERP-uttrekk for oppvekstsektoren.
-- `credit_train_clean.csv`: bearbeidet fra Kaggle-datasettet [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). Kolonnene `Name` og `SSN` er fjernet.
+Norwegian files work as before: column names, dates and numbers such as `1 234,50` are understood. Variance = actual − budget, so an overspend is positive.
 
-## 🚀 Hurtigstart
+## 🤖 The assistant
 
-### 1. Aktiver miljøet og installer avhengigheter
+Runs locally with [Ollama](https://ollama.com); nothing is sent out. Numbers are calculated by DuckDB. The model only writes the query, which is shown. Without Ollama, search and the glossary still work. You can ask in English or Norwegian, and the answers are in English.
+
+It reads PDFs in `knowledge base/`. Add more folders with the environment variable `EDA_ML_KNOWLEDGE` (separated by `;` on Windows).
+
+## 🎓 Courses
+
+Point the page at a folder with one folder per course, or subjects with course folders in them. The app works out the rest from structure and content: copies are shown once, and exercises are matched with their solutions, also when the names say nothing.
+
+- **Practise:** hints come one step at a time: where to read, a nudge in words, the functions needed, and the outline of the code. Then you can get comments on your own attempt. The solution is shown only when you ask for it.
+- **Read-only:** nothing in the folder is changed, and no code is run, neither the course's nor yours. A data file is copied to `data/uploads/` before it is opened.
+- **Limits:** Power BI files are only listed. Workbooks over 8 MB and data files over 200 MB must be opened in their own program. A small language model can be wrong about code.
+
+## 🚀 Quick start
 
 ```powershell
 uv venv .venv --python 3.11
 uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 .venv\Scripts\Activate.ps1
-```
-
-### 2. Generer testdata (valgfritt)
-
-```powershell
-python src/create_test_data.py
-```
-
-### 3. Start Streamlit-appen
-
-```powershell
+python src/create_test_data.py   # optional test data
 streamlit run app.py
 ```
 
-Appen vil åpnes i nettleseren din på `http://localhost:8501`.
+The app opens at `http://localhost:8501`. Run the tests with `python -m pytest`.
 
-## 📡 Modeller i drift
+## 📡 Models in use
 
-Tren og lagre en modell i PART III, godkjenn den i PART VI, og bruk den på nye filer i appen eller fra kommandolinjen:
+Train and save a model under **Machine learning**, approve it under **Monitoring**, and use it on new files in the app or from the command line:
 
 ```powershell
 python -m src.cli train data/income_model_ready.csv --target salstat --name income
-python -m src.cli approve <modell-id> --by "Controller" --comment "Kontrollert mot testdata"
-python -m src.cli score nye_data.csv --model income --key rad_id --out resultat.csv
-python -m src.cli add-actuals <kjøring-id> fasit.csv --key rad_id --value salstat
+python -m src.cli approve <model-id> --by "Controller" --comment "Checked against test data"
+python -m src.cli score new_data.csv --model income --key row_id --out result.csv
+python -m src.cli add-actuals <run-id> actuals.csv --key row_id --value salstat
 python -m src.cli monitor --model income
 python -m src.cli forecast data/simulated_erp_oppvekst_2026.csv
 python -m src.cli verify-audit
 ```
 
-Returkoder: `0` = OK, `1` = feil, `2` = varsel om endring i data eller treffsikkerhet. Det gjør kommandoene egnet for Windows Oppgaveplanlegging.
+Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That makes the commands suitable for Windows Task Scheduler.
 
-- **Samme svar hver gang:** en rad får samme resultat uansett hvilke andre rader som er i filen. Mangler en kolonne, stopper kjøringen.
-- **Logg:** hver kjøring lagres med bruker, tid, modell og kontrollsum av filen. Radenes inndata lagres ikke, bare rad-ID og resultat.
-- **Revisjonsspor:** hendelser kan ikke endres eller slettes i databasen uten at det bryter kjeden. Noter siste kontrollsum et annet sted. Da oppdages også fjernede hendelser på slutten (`verify-audit --expect <kontrollsum>`).
-- **Årsprognose:** tre enkle metoder prøves på tidligere måneder, og den med lavest feil brukes. Avvik = regnskap − budsjett, så merforbruk er positivt. Intervallet er veiledende og tar ikke hensyn til sesong.
-- **Streamlit Cloud:** disken er midlertidig, så register og logg forsvinner ved omstart. Kjør lokalt når loggen skal brukes.
+- **Same answer every time:** a row gets the same result whatever other rows are in the file. If a column is missing, the run stops.
+- **Log:** each run is saved with user, time, model and a checksum of the file. The input rows are not saved, only row ID and result.
+- **Audit trail:** events cannot be changed or deleted in the database without breaking the chain. Keep the latest checksum somewhere else, and events removed from the end are found too (`verify-audit --expect <checksum>`).
+- **Year-end forecast:** three simple methods are tried on earlier months, and the one with the lowest error is used. The interval is a guide and does not allow for season.
+- **Streamlit Cloud:** the disk is temporary, so the register and log disappear on restart. Run locally when you need the log.
 
-Kjør testene med `python -m pytest`.
+## 📁 Project structure
 
-## ⚙️ Hovedfunksjoner
+| File | Content |
+|---|---|
+| `app.py`, `src/ui/` | The pages. `navigation.py` holds the menu and its hover texts, `home_page.py` the start page |
+| `src/glossary.py` | All explanations: terms, settings, buttons, tabs and column headings |
+| `src/data_pipeline.py`, `src/infer.py` | Reads CSV, Excel and Parquet, and works out what the columns are |
+| `src/quality.py`, `src/analytics.py`, `src/automated_eda.py` | Quality checks, variance, anomalies, Benford's law and automatic reports |
+| `src/data_model.py`, `src/business.py`, `src/report.py` | Connect files, Business analysis and Report |
+| `src/stats_tests.py`, `src/model_checks.py` | Statistics and checks of model assumptions |
+| `src/forecasting.py`, `src/prophet_model.py`, `src/trend_season.py` | Forecasts |
+| `src/model_pipeline.py`, `src/registry.py`, `src/monitoring.py`, `src/service.py`, `src/cli.py` | Training, model register (SQLite), monitoring and the command line |
+| `src/courses.py` | Courses: finds courses, exercises and solutions, and makes the hints |
+| `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
+| `src/viz_*.py`, `src/chart_finder.py` | Charts |
+| `app/index.html` | The browser demo, published to GitHub Pages on push |
 
-### Part I: Data QA & Profiling
-1. **Preliminary Data QA**: Oversikt over rader, kolonner, manglende verdier, datatyper og generering/nedlasting av **Datakvalitetsrapport & Audit Sjekkliste (.md)**.
-2. **Univariate Profiling**: Histogrammer med KDE, Boxplots, og frekvenstabeller for enkeltkolonner.
-3. **Multivariate Profiling**: Korrelasjonsmatriser (Heatmaps), grupperte Box/Violin-plots og Scatter-plots.
-4. **Time Profile**: Interaktiv tidsprofil per kolonne. Finner selv tidsoppløsningen (minutt, time, dag …) og legger på glidende snitt eller eksponentiell glatting per dag, uke, måned eller år. Viser også manglende perioder og uvanlige punkter.
+Data goes in `data/` (cache in `data/cache/`), generated reports in `outputs/`.
 
-### Part II: Exploratory Data Analysis (EDA)
-1. **Data Grouping & Aggregations**: Interaktiv `.groupby()` og flerfelts-aggregasjoner. Linjediagrammet bruker ekte tidsakse med én linje per gruppe, sum/snitt/siste verdi (for akkumulerte «hiå.»-tall), glidende snitt, indeks og prosentvis endring.
-2. **Interactive & Automated Reports**: Interaktiv drag-and-drop analyse med **PyGWalker**, samt én-klikks **YData Profiling** og **Sweetviz** HTML-rapporter.
-3. **Modeling Prep & Feature Engineering**: 
-   - Variansanalyse (Budsjett vs. Regnskap)
-   - Isolation Forest anomalisøk & Benford's Law test
-   - **One-Hot Encoding** og **Feature Scaling** (StandardScaler / MinMaxScaler)
-   - **Train/Test Split** (valgfri splitt-% og seed) med direkte nedlasting av `train.parquet`, `test.parquet` og `full_ml.parquet`.
-4. **DuckDB SQL Workspace**: Kjøring av direkte SQL-spørringer mot datasettet i minnet.
-5. **Chart Finder**: Velg hva du vil vise, se hvilke diagrammer som passer datasettet, og få diagrammet tegnet på egne data med PNG-nedlasting.
+## 🗂️ Data sources
 
-### Part V: Time Series & Forecasting
-SARIMAX, Prophet og regresjon med trend og sesong kan sammenlignes på samme testperiode og i backtesting. Appen foreslår periode og sesong ut fra verdiene.
+- `simulated_erp_oppvekst_2026.csv`: simulated ERP extract for a children and education department.
+- `credit_train_clean.csv`: prepared from the Kaggle dataset [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). The columns `Name` and `SSN` are removed.
 
-### Part VII: Kaggle Competitions
-Legg inn konkurransens filer, eller øv på et datasett du har. Appen finner målkolonnen ved å sammenligne filene, validerer tre modeller og snittet av dem, og kontrollerer innleveringen mot eksempelfilen. Den logger ikke inn på Kaggle.
+## 📐 Chart standard (FT Visual Vocabulary)
 
-### Part VIII: AI Assistant
-Svarer på spørsmål om datasettet og om dokumenter i mappen `knowledge base/`, med sidehenvisning. Tall regnes ut av DuckDB, og modellen skriver bare spørringen, som vises. Kjører lokalt med [Ollama](https://ollama.com), og ingenting sendes ut. Uten Ollama virker søket og ordlisten fortsatt. Flere mapper kan legges til med miljøvariabelen `EDA_ML_KNOWLEDGE` (skilt med `;` i Windows).
+The charts follow `ft_viz_guide.md`:
 
-### Part IX: Statistics
-Seks steg: beskrive en kolonne, sannsynlighet og normalkurven, utvalg og snitt, konfidensintervall og hypotesetest, hvor mange rader som trengs, og regresjon med prognose. Du velger spørsmål, og appen velger test, sjekker forutsetningene og forklarer svaret.
-
-### Part X: Data Model
-Leser flere filer samtidig (CSV, Excel med flere ark, Parquet, SQLite), legger like tabeller under hverandre, finner nøkler og koblinger ut fra verdiene og viser dem som et diagram. Koblingene kan rettes. Oppslagene hektes på hendelsestabellen uten at antall rader endres, og den samlede tabellen kan brukes i resten av appen. SQL mot alle tabellene, og DAX-mål med kalendertabell til Power BI.
-
-### Part XI: Business Analysis
-Nøkkeltall mot perioden før, i fjor og budsjett. Hva som flyttet tallet: per gruppe, per driver (kunder × kjøp × beløp) og som pris, volum og miks. Delene summerer nøyaktig til endringen. ABC-analyse, kundesegmenter (RFM), gjenkjøp per kohort, produkter som kjøpes sammen, og trakt.
-
-### Part XII: Report
-Hovedbudskap, nøkkeltall og funn lages av tallene og kan redigeres. Tiltak med ansvarlig rolle og frist. Eksport til én HTML-fil eller PowerPoint.
-
-## 📐 Visualiseringsstandard (FT Visual Vocabulary)
-
-Alle diagrammer bygges via `src/viz_style.py` og følger `ft_viz_guide.md`:
-
-| Analytisk formål | Diagram i appen | Bygger |
+| Purpose | Chart in the app | Builder |
 |---|---|---|
-| Avvik (Deviation) | Variansanalyse (divergerende søyler / fossefall), skjevhet & kurtose, koeffisienter | `diverging_barh`, `waterfall_chart`, `severity_barh_pair` |
-| Korrelasjon | Korrelasjonsmatrise (nedre trekant), scatter/hexbin, faktisk vs. predikert | `correlation_heatmap`, `scatter_relationship`, `actual_vs_predicted` |
-| Rangering | Kategorifrekvenser, aggregeringer, feature importance, AutoML-ledertavle | `ranked_barh` |
-| Fordeling | Histogram, boks, fiolin, ECDF, gruppert boks/fiolin | `distribution_plot`, `grouped_distribution` |
-| Endring over tid | Tidsserie m/ rullende statistikk, dekomponering, ACF/PACF, SARIMAX- og Prophet-prognose og backtesting fra flere tidligere datoer | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast`, `backtest_chart` |
-| Endring over tid, interaktivt | Tidsprofil (Part I), linjer per gruppe og små paneler (Part II) | `viz_interactive.py` |
-| Budsjett over tid | Årsprognose, akkumulert, avvik per måned, kalender, ukedagsmønster, endring, rangering, oversikt per enhet | `viz_time.py` |
-| Størrelse | Benford-test (observert vs. forventet), PCA forklart varians | `column_chart` |
+| Deviation | Budget variance (diverging bars, waterfall), skewness and kurtosis, coefficients | `diverging_barh`, `waterfall_chart`, `severity_barh_pair` |
+| Correlation | Correlation matrix, scatter/hexbin, actual against predicted | `correlation_heatmap`, `scatter_relationship`, `actual_vs_predicted` |
+| Ranking | Category counts, totals, feature importance, model leaderboard | `ranked_barh` |
+| Distribution | Histogram, box, violin, ECDF, grouped box/violin | `distribution_plot`, `grouped_distribution` |
+| Change over time | Time series, decomposition, ACF/PACF, forecasts and backtesting | `time_series_line`, `decomposition_plot`, `autocorrelation_bars`, `dated_forecast`, `backtest_chart` |
+| Change over time, interactive | Time profile, lines per group and small panels | `viz_interactive.py` |
+| Budget over time | Year-end forecast, cumulative, variance per month, calendar, weekday pattern, ranking | `viz_time.py` |
+| Magnitude | Benford's law (observed against expected), PCA explained variance | `column_chart` |
 
-Regler: nullbaseline på søyler, maks 4 semantiske farger (teal/navy = data, grønn = positiv, rød = negativ/avvik, oransje = advarsel, grå stiplet = referanse), venstrejustert fet tittel som sier hovedpoenget + grå undertittel, kun subtilt rutenett på verdiaksen, direkte etiketter fremfor legender. Hjelp til å velge diagram finnes i **📐 Chart Finder** (Part II).
+Rules: bars start at zero, at most four colours with fixed meanings (teal/navy = data, green = positive, red = negative/variance, orange = warning, grey dashed = reference), a bold left-aligned title that states the main point with a grey subtitle, light grid on the value axis only, and direct labels rather than legends.

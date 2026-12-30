@@ -12,7 +12,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
 
 def calculate_variances(df: pd.DataFrame, budget_col: str, actual_col: str) -> pd.DataFrame:
-    """Beregner avvik (varians) og prosentvis varians mellom budsjett og regnskap."""
+    """Variance between actual and budget, in amount and percent."""
     df_res = df.copy()
     df_res['variance'] = df_res[actual_col] - df_res[budget_col]
     df_res['variance_pct'] = np.where(
@@ -26,7 +26,7 @@ def calculate_variances(df: pd.DataFrame, budget_col: str, actual_col: str) -> p
 
 
 def run_isolation_forest(df: pd.DataFrame, num_cols: list, contamination: float = 0.05) -> pd.DataFrame:
-    """Kjører Isolation Forest for å oppdage numeriske avvik/anomalier i regnskapsdata."""
+    """Runs Isolation Forest to find unusual rows."""
     df_res = df.copy()
     clean_num = df_res[num_cols].fillna(df_res[num_cols].median())
     
@@ -55,44 +55,44 @@ def benford_first_digit_test(series: pd.Series):
 
 
 def generate_data_quality_report(df: pd.DataFrame, file_name: str, dup_count: int) -> str:
-    """Genererer en komplett Markdown-rapport og sjekkliste for datakvalitet basert på QA-prinsipper."""
+    """A Markdown report and checklist for data quality."""
     num_cols = df.select_dtypes(include=['number']).columns.tolist()
     cat_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
     date_cols = df.select_dtypes(include=['datetime']).columns.tolist()
 
     report = []
-    report.append(f"# 📋 Datakvalitetsrapport & QA-Sjekkliste")
-    report.append(f"**Filnavn:** `{file_name}` | **Totalt antall rader:** {len(df)} | **Antall kolonner:** {len(df.columns)}\n")
+    report.append(f"# 📋 Data Quality Report & QA Checklist")
+    report.append(f"**File name:** `{file_name}` | **Total number of rows:** {len(df)} | **Number of columns:** {len(df.columns)}\n")
 
-    report.append("## 1. Datasett-struktur & Helse")
-    report.append(f"- **Rader (Observations):** {len(df):,}".replace(",", " "))
-    report.append(f"- **Numeriske felt:** {len(num_cols)}")
-    report.append(f"- **Kategoriske/Tekst felt:** {len(cat_cols)}")
-    report.append(f"- **Dato/Tid-felt:** {len(date_cols)}")
-    report.append(f"- **Slettede eksakte dubletter:** {dup_count} rad(er)\n")
+    report.append("## 1. Dataset structure & health")
+    report.append(f"- **Rows (observations):** {len(df):,}")
+    report.append(f"- **Numeric fields:** {len(num_cols)}")
+    report.append(f"- **Categorical/text fields:** {len(cat_cols)}")
+    report.append(f"- **Date/time fields:** {len(date_cols)}")
+    report.append(f"- **Exact duplicates removed:** {dup_count} row(s)\n")
 
-    report.append("## 2. QA Audit Sjekkliste")
+    report.append("## 2. QA audit checklist")
 
     null_total = df.isna().sum().sum()
     if null_total == 0:
-        report.append("- [x] **Ingen manglende verdier (Nulls):** Datasettet inneholder ingen tomme felter.")
+        report.append("- [x] **No missing values (nulls):** The dataset has no empty fields.")
     else:
-        report.append(f"- [ ] **Manglende verdier oppdaget:** Totalt {null_total} tomme celler må håndteres (imputering eller fjerning).")
+        report.append(f"- [ ] **Missing values found:** {null_total} empty cells in total must be handled (imputation or removal).")
 
     if date_cols:
-        report.append(f"- [x] **Datoformatering:** {len(date_cols)} datokolonne(r) er korrekt parset til `datetime64`.")
+        report.append(f"- [x] **Date format:** {len(date_cols)} date column(s) correctly parsed to `datetime64`.")
     else:
-        report.append("- [! ] **Datoformatering:** Ingen eksplisitte datofelt oppdaget. Verifiser at tekstkolonner ikke inneholder unoterte datoer.")
+        report.append("- [! ] **Date format:** No date fields found. Check that no text column contains dates.")
 
     if dup_count == 0:
-        report.append("- [x] **Dublettkontroll:** Ingen redundant/duplisert data ble funnet.")
+        report.append("- [x] **Duplicate check:** No duplicated rows were found.")
     else:
-        report.append(f"- [x] **Dublettkontroll utført:** {dup_count} dupliserte rader ble identifisert og fjernet.")
+        report.append(f"- [x] **Duplicate check done:** {dup_count} duplicated rows were found and removed.")
 
-    report.append("- [x] **Spenn- og ekstremverdiskjekk:** Min/Max-beregninger er utført på numeriske kolonner.\n")
+    report.append("- [x] **Range and extreme value check:** Min/max calculated for numeric columns.\n")
 
-    report.append("## 3. Kolonnespesifikk Kvalitetsmatrise")
-    report.append("| Kolonnenavn | Datatype | Manglende (Nulls) | Manglende % | Unike Verdier | Status |")
+    report.append("## 3. Quality per column")
+    report.append("| Column | Data type | Missing (nulls) | Missing % | Unique values | Status |")
     report.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
 
     for col in df.columns:
@@ -101,15 +101,15 @@ def generate_data_quality_report(df: pd.DataFrame, file_name: str, dup_count: in
         uniq_c = df[col].nunique()
         dtype_s = str(df[col].dtype)
 
-        status_flag = "✅ OK" if null_c == 0 else ("⚠️ Inneholder Nulls" if null_pct < 20 else "❌ Høy Null-%")
+        status_flag = "✅ OK" if null_c == 0 else ("⚠️ Contains nulls" if null_pct < 20 else "❌ High null %")
         report.append(f"| `{col}` | `{dtype_s}` | {null_c} | {null_pct:.1f}% | {uniq_c} | {status_flag} |")
 
-    report.append("\n---\n*Rapporten er generert automatisk av Enterprise EDA & Financial Audit Suite.*")
+    report.append("\n---\n*Report created automatically by Enterprise EDA & Financial Audit Suite.*")
     return "\n".join(report)
 
 
 def generate_executive_pdf_report_bytes(df: pd.DataFrame, file_name: str, dup_count: int) -> io.BytesIO:
-    """Genererer en PDF-rapport i minnet ved hjelp av ren ReportLab uten eksterne avhengigheter."""
+    """A PDF report in memory, made with ReportLab."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -166,7 +166,7 @@ def generate_executive_pdf_report_bytes(df: pd.DataFrame, file_name: str, dup_co
 
     story = []
 
-    # Overskrift og Metadata
+    # Heading and metadata
     story.append(Paragraph(f"Executive Data Quality & Audit Summary", title_style))
     story.append(Paragraph(f"Dataset: <b>{file_name}</b> | Records: <b>{len(df):,}</b> | Columns: <b>{len(df.columns)}</b>", body_style))
     story.append(Spacer(1, 10))
@@ -264,7 +264,7 @@ def _metric_status(name, value) -> str:
 
 def generate_ft_model_audit_pdf_bytes(model_name: str, metrics: dict, fig_roc=None, fig_feat=None,
                                       traceability: dict | None = None) -> io.BytesIO:
-    """Genererer en komplett Executive FT Model Audit PDF med ReportLab og FT-styled figurer."""
+    """The model audit PDF, with ReportLab and charts in the FT style."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,

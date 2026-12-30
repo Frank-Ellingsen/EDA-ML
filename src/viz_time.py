@@ -16,18 +16,18 @@ from src.viz_style import (DIVERGING_CMAP, INK, MUTED, NAVY, NEGATIVE, POSITIVE,
                            style_axes)
 
 GREY = "#cfcfcf"
-MONTHS = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"]
-WEEKDAYS = ["man", "tir", "ons", "tor", "fre", "lør", "søn"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def compact(v, _=None) -> str:
-    """12 345 678 -> 12,3 mill."""
+    """12,345,678 -> 12.3M"""
     if not np.isfinite(v):
         return ""
-    for size, unit in ((1e6, " mill."), (1e3, "k")):
+    for size, unit in ((1e6, "M"), (1e3, "k")):
         if abs(v) >= size:
-            return f"{v / size:.1f}".replace(".", ",").removesuffix(",0") + unit
-    return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
+            return f"{v / size:.1f}".removesuffix(".0") + unit
+    return f"{v:.2f}".rstrip("0").rstrip(".") or "0"
 
 
 def signed(v) -> str:
@@ -36,7 +36,7 @@ def signed(v) -> str:
 
 def when(t, freq: str = "M") -> str:
     """Date as text, as exact as the frequency: hour, day or month."""
-    return f"{t:{'%d.%m.%Y kl. %H' if freq[0] == 'H' else '%d.%m.%Y' if freq[0] in 'DW' else '%m.%Y'}}"
+    return f"{t:{'%d %b %Y %H:00' if freq[0] == 'H' else '%d %b %Y' if freq[0] in 'DW' else '%b %Y'}}"
 
 
 def _dates(ax, first, last):
@@ -44,7 +44,7 @@ def _dates(ax, first, last):
     short = (last - first).days < 100
     if short:
         ax.xaxis.set_major_locator(plt.MaxNLocator(8))
-    ax.xaxis.set_major_formatter(DateFormatter("%d.%m kl. %H" if (last - first).days < 4 else "%d.%m" if short else "%m.%Y"))
+    ax.xaxis.set_major_formatter(DateFormatter("%d %b %H:00" if (last - first).days < 4 else "%d %b" if short else "%b %Y"))
 
 
 def _variance_colors(v):
@@ -81,12 +81,12 @@ def cumulative_vs_budget(periods, budget, actual, title, subtitle=None):
     x, a = np.arange(len(periods)), np.asarray(actual, float)
     fig, ax = plt.subplots(figsize=(11, 4.3))
     ax.fill_between(x, 0, a, color=NAVY, alpha=0.15)
-    ax.plot(x, np.asarray(budget, float), color=REFERENCE, ls="--", lw=1.6, label="Budsjett")
+    ax.plot(x, np.asarray(budget, float), color=REFERENCE, ls="--", lw=1.6, label="Budget")
     k = np.isfinite(a)
     ax.plot(x[k], a[k], color=NAVY, lw=2.4)
-    style_axes(ax, title, subtitle, ylabel="Akkumulert", grid_axis="y")
+    style_axes(ax, title, subtitle, ylabel="Accumulated", grid_axis="y")
     direct_label_lines(ax)
-    ax.annotate(f"Regnskap {compact(a[k][-1])}", (x[k][-1], a[k][-1]), xytext=(-6, 10), textcoords="offset points",
+    ax.annotate(f"Actual {compact(a[k][-1])}", (x[k][-1], a[k][-1]), xytext=(-6, 10), textcoords="offset points",
                 color=NAVY, fontsize=9, fontweight="bold", ha="right")
     _months(ax, periods)
     _money(ax)
@@ -109,13 +109,13 @@ def forecast_fan(path: pd.DataFrame, title, subtitle=None):
     ax.plot(x[:k + 1], path.actual[:k + 1], color=NAVY, lw=2.4)
     ax.plot(x[k:], mid[k:], color=TEAL, lw=2.4)
     ax.axvline(k, color=REFERENCE, ls=":", lw=1.2)
-    style_axes(ax, title, subtitle, ylabel="Akkumulert", grid_axis="y")
+    style_axes(ax, title, subtitle, ylabel="Accumulated", grid_axis="y")
     ends = np.array([path.budget.iloc[-1], mid[-1]], float)
     at = _spread(ends, 0.06 * np.nanmax(ends))
-    for y, text, color in ((at[0], f"Budsjett {compact(ends[0])}", MUTED), (at[1], f"Prognose {compact(ends[1])}", TEAL)):
+    for y, text, color in ((at[0], f"Budget {compact(ends[0])}", MUTED), (at[1], f"Forecast {compact(ends[1])}", TEAL)):
         ax.annotate(text, (x[-1], y), xytext=(6, 0), textcoords="offset points", color=color, va="center",
                     fontsize=9, fontweight="bold")
-    ax.annotate("Regnskap", (x[k // 2], path.actual.iloc[k // 2]), xytext=(-8, 10), textcoords="offset points",
+    ax.annotate("Actual", (x[k // 2], path.actual.iloc[k // 2]), xytext=(-8, 10), textcoords="offset points",
                 color=NAVY, fontsize=9, fontweight="bold", ha="right")
     _months(ax, path.period)
     _money(ax)
@@ -240,7 +240,7 @@ def bump_chart(values: pd.DataFrame, title, subtitle=None, highlight: int = 3):
         ax.annotate(str(name), (x[-1], r.iloc[-1]), xytext=(9, 0), textcoords="offset points", va="center", fontsize=9,
                     color=INK if on else MUTED, fontweight="bold" if on else "normal")
     ax.invert_yaxis()
-    style_axes(ax, title, subtitle, ylabel="Plassering", grid_axis=None)
+    style_axes(ax, title, subtitle, ylabel="Rank", grid_axis=None)
     ax.set_yticks(range(1, len(rank) + 1))
     _months(ax, values.columns)
     ax.margins(x=0.08)
@@ -288,7 +288,7 @@ def sparkline_table(actual: pd.DataFrame, budget: pd.DataFrame, title, subtitle=
         a1.text(-0.03, 0.5, str(name), transform=a1.transAxes, ha="right", va="center", fontsize=9.5, color=INK)
         a2.text(1.03, 0.5, signed(tot), transform=a2.transAxes, ha="left", va="center", fontsize=9.5,
                 fontweight="bold", color=_variance_colors([tot])[0])
-    for ax, text in zip(axes[0], ("Regnskap per måned", "Avvik per måned og totalt")):
+    for ax, text in zip(axes[0], ("Actual per month", "Variance per month and in total")):
         ax.text(0, 1.15, text, transform=ax.transAxes, fontsize=9, color=MUTED, va="bottom")
     return _finish_titled(fig, title, subtitle, left=0.02, right=0.98, h_pad=0.2)
 
@@ -343,12 +343,12 @@ def backtest_chart(series: pd.Series, rows: pd.DataFrame, title, subtitle=None, 
     start = rows.trained_to.min()
     before = max(12, int(series.index.isin(rows.period).sum()))
     shown = series.iloc[max(0, series.index.get_loc(start) - before):]
-    ax.plot(shown.index, shown, color=NAVY, lw=1.8, label="Faktisk")
+    ax.plot(shown.index, shown, color=NAVY, lw=1.8, label="Actual")
     filled = series.ffill()
     for i, (origin, f) in enumerate(rows.groupby("trained_to")):
         x, v = [origin, *f.period], [filled[origin], *f.forecast]
         ax.fill_between(f.period, f.lower_ci, f.upper_ci, color=TEAL, alpha=0.10, lw=0)
-        ax.plot(x, v, color=TEAL, lw=1.8, marker="o", ms=2.5, label="Prognose" if i == 0 else None)
+        ax.plot(x, v, color=TEAL, lw=1.8, marker="o", ms=2.5, label="Forecast" if i == 0 else None)
         ax.plot(origin, filled[origin], "o", color=NAVY, ms=5, zorder=4)
     # Wide intervals must not squeeze the lines flat
     values = pd.concat([shown, rows.forecast]).dropna()
@@ -386,8 +386,8 @@ def forecast_parts(parts: pd.DataFrame, start, names: dict, share: bool, title):
             ax.xaxis.set_major_formatter(DateFormatter("%Y" if (v.index[-1] - v.index[0]).days > 1500 else "%m.%y"))
         if c != "trend":
             ax.axhline(0, color=INK, lw=0.8)
-        style_axes(ax, names[c], "Stiplet = siste periode med data" if c == "trend" else
-                   "Tillegg eller fradrag" + (" i andel av trenden" if share else ""), xlabel="", ylabel="", grid_axis="y")
+        style_axes(ax, names[c], "Dashed = last period with data" if c == "trend" else
+                   "Added or deducted" + (" as a share of the trend" if share else ""), xlabel="", ylabel="", grid_axis="y")
         if c != "trend" and share:
             ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
         else:
@@ -404,7 +404,7 @@ def season_levels(seasons: dict, names: dict, share: bool):
         every = 3 if s == "hour" else 1
         ax.set_xticks(range(0, len(v), every), [text[s](i) for i in v.index[::every]])
         ax.axhline(0, color=INK, lw=0.8)
-        style_axes(ax, names[s], f"Høyest: {text[s](v.idxmax())} · lavest: {text[s](v.idxmin())}", xlabel="", ylabel="", grid_axis="y")
+        style_axes(ax, names[s], f"Highest: {text[s](v.idxmax())} · lowest: {text[s](v.idxmin())}", xlabel="", ylabel="", grid_axis="y")
         if share:
             ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
         else:
@@ -420,8 +420,8 @@ def holdout_chart(series: pd.Series, tests: dict, order: list, title, subtitle=N
     fig, ax = plt.subplots(figsize=(11, 4.2))
     one = next(iter(tests.values()))
     shown = series.iloc[-4 * len(one) - 8:]
-    ax.plot(shown.index, shown, color=INK, lw=2, label="Faktisk")
-    ax.plot(one.index, one.naive, color=REFERENCE, lw=1.4, ls="--", label="Enkel prognose")
+    ax.plot(shown.index, shown, color=INK, lw=2, label="Actual")
+    ax.plot(one.index, one.naive, color=REFERENCE, lw=1.4, ls="--", label="Naive forecast")
     for model, t in tests.items():
         ax.plot(t.index, t.forecast, color=MODEL_COLORS[order.index(model)], lw=2, marker="o" if len(t) < 40 else None, ms=3,
                 label=model)
@@ -438,11 +438,11 @@ def error_by_step(steps: pd.DataFrame, title, subtitle=None):
     """Average error by number of periods ahead, against the naive forecast."""
     fig, ax = plt.subplots(figsize=(11, 3.2))
     one = "o" if len(steps) < 25 else None
-    ax.plot(steps.ahead, steps.naive_mae, color=REFERENCE, lw=1.8, ls="--", marker=one, ms=4, label="Enkel prognose")
-    ax.plot(steps.ahead, steps.mae, color=TEAL, lw=2.2, marker=one, ms=4, label="Modellen")
+    ax.plot(steps.ahead, steps.naive_mae, color=REFERENCE, lw=1.8, ls="--", marker=one, ms=4, label="Naive forecast")
+    ax.plot(steps.ahead, steps.mae, color=TEAL, lw=2.2, marker=one, ms=4, label="The model")
     ax.set_ylim(bottom=0)
     ax.xaxis.get_major_locator().set_params(integer=True)
-    style_axes(ax, title, subtitle, xlabel="Perioder fram", ylabel="", grid_axis="y")
+    style_axes(ax, title, subtitle, xlabel="Periods ahead", ylabel="", grid_axis="y")
     ax.legend(loc="best", fontsize=8.5)
     _money(ax)
     return _finish(fig)
@@ -452,12 +452,12 @@ def dated_forecast(series: pd.Series, table: pd.DataFrame, title, subtitle=None,
     """Forecast on a real date axis. A long history is cut so the forecast stays visible."""
     shown = max(60, 30 * len(table))
     if len(series) > shown:
-        subtitle = f"{subtitle or ''} · viser de siste {shown} av {len(series)} periodene".lstrip(" ·")
+        subtitle = f"{subtitle or ''} · showing the last {shown} of {len(series)} periods".lstrip(" ·")
         series = series.iloc[-shown:]
     fig, ax = plt.subplots(figsize=(11, 4.5))
-    ax.plot(series.index, series, color=NAVY, lw=1.8, label="Faktisk")
+    ax.plot(series.index, series, color=NAVY, lw=1.8, label="Actual")
     ax.fill_between(table.index, table.lower_ci, table.upper_ci, color=TEAL, alpha=0.18)
-    ax.plot(table.index, table.forecast, color=TEAL, lw=2.2, marker="o", ms=3.5, label="Prognose")
+    ax.plot(table.index, table.forecast, color=TEAL, lw=2.2, marker="o", ms=3.5, label="Forecast")
     ax.axvline(series.index[-1], color=REFERENCE, ls=":", lw=1.2)
     style_axes(ax, title, subtitle, ylabel=ylabel, grid_axis="y")
     ax.margins(x=0.08)
@@ -465,9 +465,9 @@ def dated_forecast(series: pd.Series, table: pd.DataFrame, title, subtitle=None,
         _dates(ax, series.index[0], table.index[-1])
     elif (table.index[-1] - series.index[0]).days < 800:
         ax.xaxis.set_major_locator(MonthLocator(interval=1 + (table.index[-1] - series.index[0]).days // 370))
-        ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+        ax.xaxis.set_major_formatter(DateFormatter("%b %Y"))
     else:
-        ax.xaxis.set_major_formatter(DateFormatter("%m.%Y"))
+        ax.xaxis.set_major_formatter(DateFormatter("%b %Y"))
     direct_label_lines(ax)
     _money(ax)
     return _finish(fig)

@@ -1,4 +1,4 @@
-"""PART IX: from describing a column to testing a question and fitting a line."""
+"""Statistics: from describing a column to testing a question and fitting a line."""
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -9,14 +9,15 @@ from src import stats_tests as t
 from src import viz_stats as viz
 from src import viz_style as ft
 from src.glossary import tip
+from src.ui.tables import headings
 from src.ui import facts
 from src.ui.lazy_tabs import lazy_tabs
 
 ONE, PAIR, TWO, MANY, SHARE, SHARES, LINK = (
-    "Er snittet ulikt et bestemt tall?", "Er to målinger på samme rad ulike?", "Har to grupper ulikt snitt?", "Har flere grupper ulikt snitt?",
-    "Er en andel ulik et bestemt tall?", "Har to grupper ulik andel?", "Henger to kategorier sammen?")
-METHOD = {ONE: "t-test, ett utvalg", PAIR: "Paret t-test", TWO: "Welchs t-test", MANY: "Welchs variansanalyse (ANOVA)", SHARE: "z-test for andel",
-          SHARES: "z-test for to andeler", LINK: "Kjikvadrattest"}
+    "Does the mean differ from a given number?", "Do two measurements on the same row differ?", "Do two groups have different means?", "Do several groups have different means?",
+    "Does a share differ from a given number?", "Do two groups have different shares?", "Are two categories related?")
+METHOD = {ONE: "t-test, one sample", PAIR: "Paired t-test", TWO: "Welch's t-test", MANY: "Welch's analysis of variance (ANOVA)", SHARE: "z-test for a share",
+          SHARES: "z-test for two shares", LINK: "Chi-square test"}
 FEW = 30
 
 
@@ -31,7 +32,7 @@ def _span(low, high, share=False) -> str:
         return f"under {_num(high, share)}"
     if not np.isfinite(high):
         return f"over {_num(low, share)}"
-    return f"{_num(low, share)} til {_num(high, share)}"
+    return f"{_num(low, share)} to {_num(high, share)}"
 
 
 def _numbers(df) -> list:
@@ -50,8 +51,8 @@ def _show(fig):
 
 def _checks(rows: list):
     bad = [r for r in rows if r[1] != t.OK]
-    with st.expander("✅ Forutsetningene ser greie ut" if not bad else f"⚠️ {len(bad)} av {len(rows)} forutsetninger bør ses på", expanded=bool(bad)):
-        st.dataframe(pd.DataFrame(rows, columns=["Forutsetning", "Status", "Betyr"]), hide_index=True, width="stretch")
+    with st.expander("✅ The assumptions look fine" if not bad else f"⚠️ {len(bad)} of {len(rows)} assumptions to look at", expanded=bool(bad)):
+        st.dataframe(pd.DataFrame(rows, columns=["Assumption", "Status", "Meaning"]), hide_index=True, width="stretch")
 
 
 # ---------------------------------------------------------------- describe
@@ -59,109 +60,109 @@ def _checks(rows: list):
 def _describe(df, nums, cats):
     options = nums + [c for c in df.columns if c not in nums and 1 < df[c].nunique() <= 1000]
     if not options:
-        st.info("Alle kolonnene har samme verdi i hver rad, eller bare ulike tekster. Det er ikke noe å beskrive.")
+        st.info("Every column has the same value in each row, or only different texts. There is nothing to describe.")
         return
-    col = st.selectbox("Kolonne", options, key="stat_d_col", help=tip("stat_d_col"))
+    col = st.selectbox("Column", options, key="stat_d_col", help=tip("stat_d_col"))
     if col not in nums:
         table = t.frequency(df[col])
         a, b, c = st.columns(3)
-        a.metric("Ulike verdier", f"{len(table):,}", help=tip("Unike verdier"))
-        b.metric("Vanligste verdi (typetall)", str(table.Verdi[0])[:30], help=tip("Typetall"))
-        c.metric("Andel av radene", f"{table.Andel[0]:.1%}", help="Hvor stor del av radene som har den vanligste verdien.")
+        a.metric("Distinct values", f"{len(table):,}", help=tip("Unique values"))
+        b.metric("Most common value (mode)", str(table.Value[0])[:30], help=tip("Mode"))
+        c.metric("Share of the rows", f"{table.Share[0]:.1%}", help="How large a share of the rows has the most common value.")
         left, right = st.columns([2, 3])
-        left.dataframe(table.style.format({"Antall": "{:,}", "Andel": "{:.1%}", "Kumulativ": "{:.1%}"}), hide_index=True, width="stretch")
+        left.dataframe(table.style.format({"Count": "{:,}", "Share": "{:.1%}", "Cumulative": "{:.1%}"}), hide_index=True, width="stretch", column_config=headings(table))
         with right:
-            _show(ft.ranked_barh(table.set_index("Verdi").Antall, title=f"{table.Verdi[0]} er vanligst", subtitle="Rader per verdi", fmt="{:,.0f}"))
+            _show(ft.ranked_barh(table.set_index("Value").Count, title=f"{table.Value[0]} is most common", subtitle="Rows per value", fmt="{:,.0f}"))
         return
     s = df[col]
     d = t.describe(s)
-    st.markdown("**Midten**", help="Tre mål på hva som er en typisk verdi.")
+    st.markdown("**The middle**", help="Three measures of a typical value.")
     a, b, c, e = st.columns(4)
-    a.metric("Snitt", _num(d["mean"]), help=tip("Snitt"))
+    a.metric("Mean", _num(d["mean"]), help=tip("Mean"))
     b.metric("Median", _num(d["median"]), help=tip("Median"))
-    c.metric("Typetall", _num(d["mode"]) + (f" (+{d['modes'] - 1})" if d["mode"] is not None and d["modes"] > 1 else ""), help=tip("Typetall"))
-    e.metric("Skjevhet", f"{d['skew']:+.2f}", help=tip("Skjevhet"))
-    st.markdown("**Spredningen**", help="Hvor ulike verdiene er.")
+    c.metric("Mode", _num(d["mode"]) + (f" (+{d['modes'] - 1})" if d["mode"] is not None and d["modes"] > 1 else ""), help=tip("Mode"))
+    e.metric("Skewness", f"{d['skew']:+.2f}", help=tip("Skewness"))
+    st.markdown("**The spread**", help="How different the values are.")
     a, b, c, e, f = st.columns(5)
-    a.metric("Standardavvik", _num(d["sd"]), help=tip("Standardavvik"))
-    b.metric("Varians", _num(d["var"]), help=tip("Varians"))
-    c.metric("Kvartilbredde", _num(d["iqr"]), help=tip("Kvartilbredde"))
-    e.metric("Variasjonsbredde", _num(d["range"]), help=tip("Variasjonsbredde"))
-    f.metric("Variasjonskoeffisient", f"{d['cv']:.0%}" if d["cv"] is not None else "–", help=tip("Variasjonskoeffisient"))
+    a.metric("Standard deviation", _num(d["sd"]), help=tip("Standard deviation"))
+    b.metric("Variance (s²)", _num(d["var"]), help=tip("Variance (s²)"))
+    c.metric("Interquartile range", _num(d["iqr"]), help=tip("Interquartile range"))
+    e.metric("Range", _num(d["range"]), help=tip("Range"))
+    f.metric("Coefficient of variation", f"{d['cv']:.0%}" if d["cv"] is not None else "–", help=tip("Coefficient of variation"))
     if d["sd"] and abs(d["mean"] - d["median"]) > 0.2 * d["sd"]:
-        st.info(f"Snittet ({_num(d['mean'])}) og medianen ({_num(d['median'])}) er ulike fordi tallene er skjeve. Medianen beskriver en typisk rad best.")
-    st.caption(f"{d['n']:,} rader med verdi, {d['missing']:,} uten. {d['outliers']:,} uteliggere etter boksplottregelen.")
-    bins = st.slider("Antall intervaller", 5, 60, int(np.clip(np.sqrt(d["n"]), 8, 30)), key="stat_d_bins", help=tip("stat_d_bins"))
+        st.info(f"The mean ({_num(d['mean'])}) and the median ({_num(d['median'])}) differ because the numbers are skewed. The median describes a typical row best.")
+    st.caption(f"{d['n']:,} rows with a value, {d['missing']:,} without. {d['outliers']:,} outliers by the box plot rule.")
+    bins = st.slider("Number of intervals", 5, 60, int(np.clip(np.sqrt(d["n"]), 8, 30)), key="stat_d_bins", help=tip("stat_d_bins"))
     left, right = st.columns([3, 2])
     with left:
         _show(viz.spread_chart(s, d, bins))
-    right.dataframe(t.frequency(s, bins).style.format({"Antall": "{:,}", "Andel": "{:.1%}", "Kumulativ": "{:.1%}"}), hide_index=True, width="stretch", height=380)
+    right.dataframe(t.frequency(s, bins).style.format({"Count": "{:,}", "Share": "{:.1%}", "Cumulative": "{:.1%}"}), hide_index=True, width="stretch", height=380)
     groups = [None, *[c for c in cats if c != col]]
-    by = st.selectbox("Sammenlign grupper", groups, format_func=lambda c: "Ingen" if c is None else str(c), key="stat_d_by", help=tip("stat_d_by"))
+    by = st.selectbox("Compare groups", groups, format_func=lambda c: "None" if c is None else str(c), key="stat_d_by", help=tip("stat_d_by"))
     if by:
         g = df[[by, col]].dropna().groupby(by, observed=True)[col]
-        table = pd.DataFrame({"Rader": g.size(), "Snitt": g.mean(), "Median": g.median(), "Standardavvik": g.std(), "Min": g.min(), "Maks": g.max()})
+        table = pd.DataFrame({"Rows": g.size(), "Mean": g.mean(), "Median": g.median(), "Standard deviation": g.std(), "Min": g.min(), "Max": g.max()})
         left, right = st.columns([3, 2])
         with left:
             _show(ft.grouped_distribution(df, by, col))
-        right.dataframe(table.sort_values("Median", ascending=False).style.format({c: "{:,.4g}" for c in table} | {"Rader": "{:,}"}), width="stretch")
+        right.dataframe(table.sort_values("Median", ascending=False).style.format({c: "{:,.4g}" for c in table} | {"Rows": "{:,}"}), width="stretch", column_config=headings(table))
 
 
 # ---------------------------------------------------------------- probability
 
 def _probability(df, nums):
-    col = st.selectbox("Kolonne", nums, key="stat_n_col", help=tip("stat_n_col"))
+    col = st.selectbox("Column", nums, key="stat_n_col", help=tip("stat_n_col"))
     s, fit = df[col], t.normal_fit(df[col])
     if fit["fits"]:
-        st.success(f"Normalkurven passer: den bommer med høyst {100 * fit['gap']:.0f} prosentpoeng når du leser av en sannsynlighet.")
+        st.success(f"The normal curve fits: it is off by at most {100 * fit['gap']:.0f} percentage points when you read off a probability.")
     else:
-        st.warning(f"Normalkurven passer dårlig: den kan bomme med {100 * fit['gap']:.0f} prosentpoeng. Bruk andelen talt opp i dataene.")
-    st.markdown("**Hvor sannsynlig er en verdi i et intervall?**", help=tip("Normalfordeling"))
+        st.warning(f"The normal curve fits badly: it can be off by {100 * fit['gap']:.0f} percentage points. Use the share counted in the data.")
+    st.markdown("**How likely is a value in an interval?**", help=tip("Normal distribution"))
     a, b, c, d = st.columns(4)
-    low = a.number_input("Fra", value=None, key=f"stat_n_low_{col}", placeholder="ingen nedre grense", help="La feltet stå tomt for alt under øvre grense.")
-    high = b.number_input("Til", value=float(f"{fit['mean'] + fit['sd']:.4g}"), key=f"stat_n_high_{col}", help="La feltet stå tomt for alt over nedre grense.")
+    low = a.number_input("From", value=None, key=f"stat_n_low_{col}", placeholder="no lower limit", help="Leave empty for everything below the upper limit.")
+    high = b.number_input("To", value=float(f"{fit['mean'] + fit['sd']:.4g}"), key=f"stat_n_high_{col}", help="Leave empty for everything above the lower limit.")
     if low is not None and high is not None and low > high:
-        st.warning("Fra må være mindre enn Til.")
+        st.warning("From must be less than To.")
         return
     curve, seen = t.share_between(s, low, high)
-    c.metric("Etter normalkurven", f"{curve:.1%}", help=tip("Normalfordeling"))
-    d.metric("Talt i dataene", f"{seen:.1%}", help="Andelen av radene som faktisk ligger i intervallet.")
+    c.metric("By the normal curve", f"{curve:.1%}", help=tip("Normal distribution"))
+    d.metric("Counted in the data", f"{seen:.1%}", help="The share of the rows that really are in the interval.")
     _show(viz.normal_chart(s, fit, low, high))
     left, right = st.columns(2)
     with left:
-        st.markdown("**68–95–99,7-regelen**", help=tip("68-95-99,7-regelen"))
-        st.dataframe(fit["rule"].style.format({"Fra": "{:,.4g}", "Til": "{:,.4g}", "Normalfordeling": "{:.1%}", "Dine data": "{:.1%}"}), hide_index=True, width="stretch")
+        st.markdown("**The 68–95–99.7 rule**", help=tip("68-95-99.7 rule"))
+        st.dataframe(fit["rule"].style.format({"From": "{:,.4g}", "To": "{:,.4g}", "Normal distribution": "{:.1%}", "Your data": "{:.1%}"}), hide_index=True, width="stretch")
     with right:
-        st.markdown("**Fra andel til verdi, og fra verdi til z**", help=tip("z-verdi"))
+        st.markdown("**From share to value, and from value to z**", help=tip("z-score"))
         x, y = st.columns(2)
-        share = x.slider("Andel av radene under (%)", 1, 99, 95, key="stat_n_share", help=tip("stat_n_share")) / 100
-        x.metric("Grense etter kurven", _num(fit["mean"] + norm.ppf(share) * fit["sd"]), help="Verdien normalkurven sier at så mange rader ligger under.")
-        x.metric("Grense i dataene", _num(float(s.quantile(share))), help="Verdien så mange av dine rader faktisk ligger under.")
-        value = y.number_input("Verdi", value=float(f"{s.max():.6g}"), key=f"stat_n_value_{col}", help="Se hvor uvanlig én verdi er.")
-        y.metric("z-verdi", f"{(value - fit['mean']) / fit['sd']:+.2f}", help=tip("z-verdi"))
-        y.metric("Andel rader over", f"{(s.dropna() > value).mean():.2%}", help="Talt i dataene.")
+        share = x.slider("Share of the rows below (%)", 1, 99, 95, key="stat_n_share", help=tip("stat_n_share")) / 100
+        x.metric("Limit by the curve", _num(fit["mean"] + norm.ppf(share) * fit["sd"]), help="The value the normal curve says this many rows are below.")
+        x.metric("Limit in the data", _num(float(s.quantile(share))), help="The value this many of your rows really are below.")
+        value = y.number_input("Value", value=float(f"{s.max():.6g}"), key=f"stat_n_value_{col}", help="See how unusual one value is.")
+        y.metric("z-score", f"{(value - fit['mean']) / fit['sd']:+.2f}", help=tip("z-score"))
+        y.metric("Share of rows above", f"{(s.dropna() > value).mean():.2%}", help="Counted in the data.")
 
 
 # ---------------------------------------------------------------- central limit theorem
 
 def _samples(df, nums):
-    st.caption("Appen trekker 2 000 tilfeldige utvalg fra kolonnen og regner ut snittet av hvert. Dra i antallet og se hva som skjer med spredningen.")
+    st.caption("The app draws 2,000 random samples from the column and calculates the mean of each. Drag the number and see what happens to the spread.")
     a, b = st.columns(2)
-    col = a.selectbox("Kolonne", nums, key="stat_c_col", help=tip("stat_c_col"))
-    size = b.select_slider("Rader i hvert utvalg", [2, 5, 10, 20, 30, 50, 100, 200, 500, 1000], 30, key="stat_c_size", help=tip("stat_c_size"))
+    col = a.selectbox("Column", nums, key="stat_c_col", help=tip("stat_c_col"))
+    size = b.select_slider("Rows in each sample", [2, 5, 10, 20, 30, 50, 100, 200, 500, 1000], 30, key="stat_c_size", help=tip("stat_c_size"))
     s = df[col]
     means = t.sample_means(s, size)
     _show(viz.means_chart(s, means, size))
     a, b, c = st.columns(3)
     se = float(s.std(ddof=0) / np.sqrt(size))
-    a.metric("Standardfeil", _num(se), help=tip("Standardfeil"))
-    b.metric("Skjevhet i radene", f"{s.skew():+.2f}", help=tip("Skjevhet"))
-    c.metric("Skjevhet i snittene", f"{pd.Series(means).skew():+.2f}", help="Nær 0 betyr at snittene er symmetriske, selv om radene ikke er det.")
+    a.metric("Standard error", _num(se), help=tip("Standard error"))
+    b.metric("Skewness of the rows", f"{s.skew():+.2f}", help=tip("Skewness"))
+    c.metric("Skewness of the means", f"{pd.Series(means).skew():+.2f}", help="Close to 0 means the means are symmetric, even if the rows are not.")
     if abs(pd.Series(means).skew()) > 0.3:
-        st.warning("Snittene er fortsatt skjeve. Så skjeve tall trenger større utvalg før t-tester og konfidensintervaller holder det de lover.")
+        st.warning("The means are still skewed. Numbers this skewed need larger samples before t-tests and confidence intervals hold what they promise.")
     else:
-        st.success("Snittene er omtrent normalfordelt, så konfidensintervaller og t-tester fungerer med så mange rader.")
-    st.caption("Fire ganger så mange rader halverer standardfeilen.")
+        st.success("The means are roughly normally distributed, so confidence intervals and t-tests work with this many rows.")
+    st.caption("Four times as many rows halve the standard error.")
 
 
 # ---------------------------------------------------------------- tests
@@ -171,32 +172,32 @@ def _share_column(df, box, key):
     options = [c for c in facts.class_targets(df) if df[c].nunique() <= FEW] or _groups(df)
     if not options:
         return None, None
-    col = box[0].selectbox("Kolonne med svaret", options, key=f"stat_{key}_col", help=tip("stat_share_col"))
+    col = box[0].selectbox("Column with the answer", options, key=f"stat_{key}_col", help=tip("stat_share_col"))
     values = list(df[col].dropna().value_counts().index)
     # A 0/1 column asks about 1; otherwise about the rarer of two values, which is usually the event
     start = values.index(max(values)) if set(values) <= {0, 1} else (1 if len(values) == 2 else 0)
-    return col, box[1].selectbox("Som teller som treff", values, index=start, key=f"stat_{key}_hit_{col}", help=tip("stat_share_hit"))
+    return col, box[1].selectbox("Counts as a hit", values, index=start, key=f"stat_{key}_hit_{col}", help=tip("stat_share_hit"))
 
 
 def _two_groups(df, box, key, options):
-    by = box[0].selectbox("Grupper etter", options, key=f"stat_{key}_by", help=tip("stat_t_by"))
+    by = box[0].selectbox("Group by", options, key=f"stat_{key}_by", help=tip("stat_t_by"))
     names = list(df[by].dropna().value_counts().index)
-    a = box[1].selectbox("Gruppe A", names, key=f"stat_{key}_a_{by}", help=tip("stat_t_a"))
-    b = box[2].selectbox("Gruppe B", [n for n in names if n != a], key=f"stat_{key}_b_{by}", help=tip("stat_t_b"))
+    a = box[1].selectbox("Group A", names, key=f"stat_{key}_a_{by}", help=tip("stat_t_a"))
+    b = box[2].selectbox("Group B", [n for n in names if n != a], key=f"stat_{key}_b_{by}", help=tip("stat_t_b"))
     return by, a, b
 
 
 def _tests(df, nums, cats):
     a, b, c = st.columns([3, 2, 2])
-    ask = a.selectbox("Hva vil du vite?", list(METHOD), index=2 if nums and cats else 0, key="stat_t_ask", help=tip("stat_t_ask"))
-    level = b.select_slider("Konfidensnivå", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_t_level", help=tip("stat_t_level"))
+    ask = a.selectbox("What do you want to know?", list(METHOD), index=2 if nums and cats else 0, key="stat_t_ask", help=tip("stat_t_ask"))
+    level = b.select_slider("Confidence level", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_t_level", help=tip("stat_t_level"))
     tail = "two"
     if ask not in (MANY, LINK):
-        tail = t.TAILS[c.selectbox("Alternativ hypotese", list(t.TAILS), key="stat_t_tail", help=tip("stat_t_tail"))]
-    st.caption(f"Metode: **{METHOD[ask]}**. Velg spørsmål, retning og nivå før du ser på svaret. Prøver du mange kolonner til noe slår ut, "
-               f"vil rundt {1 - level:.0%} av testene gi funn som bare er tilfeldige.")
+        tail = t.TAILS[c.selectbox("Alternative hypothesis", list(t.TAILS), key="stat_t_tail", help=tip("stat_t_tail"))]
+    st.caption(f"Method: **{METHOD[ask]}**. Choose the question, direction and level before you look at the answer. If you try many columns until something shows, "
+               f"about {1 - level:.0%} of the tests will give findings that are only chance.")
     if ask in (ONE, PAIR, TWO, MANY) and not nums or ask in (TWO, MANY, SHARES) and not cats:
-        st.info("Datasettet mangler kolonnene dette spørsmålet trenger.")
+        st.info("The dataset lacks the columns this question needs.")
         return
     try:
         if ask == MANY:
@@ -215,119 +216,119 @@ def _ask(df, nums, cats, ask, tail, level):
     """Reads the choices and returns (test, null hypothesis in words, axis label)."""
     if ask == ONE:
         a, b = st.columns(2)
-        col = a.selectbox("Kolonne", nums, key="stat_t_num", help=tip("Numerisk"))
-        null = b.number_input("Sammenlign med", value=float(f"{df[col].median():.3g}"), key=f"stat_t_null_{col}", help=tip("stat_t_null"))
-        return t.mean_test(df[col], null, tail, level, f"Snitt av {col}"), f"Snittet av {col} er {_num(null)}", col
+        col = a.selectbox("Column", nums, key="stat_t_num", help=tip("Numeric"))
+        null = b.number_input("Compare with", value=float(f"{df[col].median():.3g}"), key=f"stat_t_null_{col}", help=tip("stat_t_null"))
+        return t.mean_test(df[col], null, tail, level, f"Mean of {col}"), f"The mean of {col} is {_num(null)}", col
     if ask == PAIR:
         if len(nums) < 2:
-            raise ValueError("Trenger to kolonner med tall.")
+            raise ValueError("Needs two columns with numbers.")
         found = facts.budget_columns(df)
         first, second = (found["actual"], found["budget"]) if found else t.similar_pair(df, nums)
         a, b = st.columns(2)
-        x = a.selectbox("Måling A", nums, index=nums.index(first) if first in nums else 0, key="stat_t_pa", help=tip("stat_t_pa"))
+        x = a.selectbox("Measurement A", nums, index=nums.index(first) if first in nums else 0, key="stat_t_pa", help=tip("stat_t_pa"))
         rest = [c for c in nums if c != x]
-        y = b.selectbox("Måling B", rest, index=rest.index(second) if second in rest else 0, key=f"stat_t_pb_{x}", help=tip("stat_t_pb"))
-        st.caption(f"Forskjellen er {x} − {y}. Positivt tall betyr at {x} er høyest. Kolonnene må måle det samme i samme enhet.")
-        return t.paired_test(df[x], df[y], 0.0, tail, level), f"{x} og {y} er like i snitt", f"{x} − {y}"
+        y = b.selectbox("Measurement B", rest, index=rest.index(second) if second in rest else 0, key=f"stat_t_pb_{x}", help=tip("stat_t_pb"))
+        st.caption(f"The difference is {x} − {y}. A positive number means that {x} is highest. The columns must measure the same thing in the same unit.")
+        return t.paired_test(df[x], df[y], 0.0, tail, level), f"{x} and {y} are equal on average", f"{x} − {y}"
     if ask == TWO:
         box = st.columns(4)
-        col = box[0].selectbox("Kolonne", nums, key="stat_t_num2", help=tip("Numerisk"))
+        col = box[0].selectbox("Column", nums, key="stat_t_num2", help=tip("Numeric"))
         by, a, b = _two_groups(df, box[1:], "t2", [c for c in cats if c != col])
-        return t.two_means(df[col][df[by] == a], df[col][df[by] == b], (str(a), str(b)), 0.0, tail, level), f"{col} har samme snitt i {a} og {b}", col
+        return t.two_means(df[col][df[by] == a], df[col][df[by] == b], (str(a), str(b)), 0.0, tail, level), f"{col} has the same mean in {a} and {b}", col
     if ask == SHARE:
         box = st.columns(3)
         col, hit = _share_column(df, box, "s1")
         if col is None:
-            raise ValueError("Trenger en kolonne med få ulike verdier.")
-        null = box[2].number_input("Sammenlign med (%)", 0.1, 99.9, 50.0, key="stat_s1_null", help=tip("stat_t_null")) / 100
+            raise ValueError("Needs a column with few different values.")
+        null = box[2].number_input("Compare with (%)", 0.1, 99.9, 50.0, key="stat_s1_null", help=tip("stat_t_null")) / 100
         v = df[col].dropna()
-        return t.share_test(int((v == hit).sum()), len(v), null, tail, level), f"Andelen {col} = {hit} er {null:.1%}", f"Andel {hit}"
+        return t.share_test(int((v == hit).sum()), len(v), null, tail, level), f"The share {col} = {hit} is {null:.1%}", f"Share {hit}"
     box = st.columns(5)
     col, hit = _share_column(df, box, "s2")
     options = [c for c in cats if c != col]
     if col is None or not options:
-        raise ValueError("Trenger to kolonner med få ulike verdier.")
+        raise ValueError("Needs two columns with few different values.")
     by, a, b = _two_groups(df, box[2:], "s2", options)
     d = df[[col, by]].dropna()
     va, vb = d[col][d[by] == a], d[col][d[by] == b]
     return (t.two_shares(int((va == hit).sum()), len(va), int((vb == hit).sum()), len(vb), (str(a), str(b)), tail, level),
-            f"Andelen {col} = {hit} er lik i {a} og {b}", f"Andel {hit}")
+            f"The share {col} = {hit} is the same in {a} and {b}", f"Share {hit}")
 
 
 def _verdict(found: bool, p: float, level: float, null: str):
     sure = f"p {t.show_p(p) if p < 0.001 else '= ' + t.show_p(p)}"
     if found:
-        st.success(f"**Nullhypotesen forkastes.** «{null}» passer dårlig med dataene ({sure}, grensen er {1 - level:.2g}).")
+        st.success(f"**The null hypothesis is rejected.** “{null}” fits badly with the data ({sure}, the limit is {1 - level:.2g}).")
     else:
-        st.info(f"**Nullhypotesen beholdes.** Dataene gir ikke grunnlag for å avvise «{null}» ({sure}, grensen er {1 - level:.2g}). Det beviser ikke at den stemmer.")
+        st.info(f"**The null hypothesis stands.** The data gives no basis for rejecting “{null}” ({sure}, the limit is {1 - level:.2g}). That does not prove it is true.")
 
 
 def _answer(r: t.Test, null: str, label: str):
     _verdict(r.found, r.p, r.level, null)
     a, b, c, d = st.columns([3, 4, 2, 3])
-    a.metric(r.what if len(r.what) < 28 else "Forskjell", _num(r.estimate, r.share, r.null == 0), help=f"{r.what}, regnet av {r.n}.")
-    b.metric(f"{r.level:.0%} konfidensintervall", _span(r.low, r.high, r.share), help=tip("Konfidensintervall"))
-    c.metric("p-verdi", t.show_p(r.p), help=tip("p-verdi"))
-    d.metric(f"Effektstørrelse ({r.effect[2]})", f"{abs(r.effect[1]):.2f}", help=f"{r.effect[0]}. {tip('Effektstørrelse')}")
-    if r.found and r.effect[2] == "ubetydelig":
-        st.warning("Forskjellen er sikker, men svært liten. Med mange rader slår testen ut på nesten alt, så vurder om størrelsen betyr noe i praksis.")
+    a.metric(r.what if len(r.what) < 28 else "Difference", _num(r.estimate, r.share, r.null == 0), help=f"{r.what}, calculated from {r.n}.")
+    b.metric(f"{r.level:.0%} confidence interval", _span(r.low, r.high, r.share), help=tip("Confidence interval"))
+    c.metric("p-value", t.show_p(r.p), help=tip("p-value"))
+    d.metric(f"Effect size ({r.effect[2]})", f"{abs(r.effect[1]):.2f}", help=f"{r.effect[0]}. {tip('Effect size')}")
+    if r.found and r.effect[2] == "trivial":
+        st.warning("The difference is certain but very small. With many rows the test reacts to almost anything, so consider whether the size matters in practice.")
     left, right = st.columns(2)
     with left:
-        row = pd.DataFrame([{"Gruppe": r.what, "Snitt": r.estimate, "Fra": r.low, "Til": r.high}])
-        _show(viz.interval_chart(row, "Nullhypotesen ligger utenfor intervallet" if r.found else "Nullhypotesen ligger i intervallet", r.level, label, r.null, r.share))
+        row = pd.DataFrame([{"Group": r.what, "Mean": r.estimate, "From": r.low, "To": r.high}])
+        _show(viz.interval_chart(row, "The null hypothesis is outside the interval" if r.found else "The null hypothesis is inside the interval", r.level, label, r.null, r.share))
         if r.groups is not None:
-            _show(viz.interval_chart(r.groups, "Hver gruppe for seg", r.level, label, share=r.share))
+            _show(viz.interval_chart(r.groups, "Each group on its own", r.level, label, share=r.share))
     with right:
         _show(viz.test_chart(r))
-    with st.expander("Slik er det regnet"):
+    with st.expander("How it is calculated"):
         f = lambda v: _num(v, r.share)
-        st.markdown(f"- **Nullhypotese:** {null}\n- **Standardfeil:** {f(r.se)}\n- **Testverdi:** {r.name} = ({f(r.estimate)} − {f(r.null)}) / {f(r.se)} = {r.stat:.3f}\n"
-                    f"- **Signifikansnivå:** {r.alpha:.2g}. Så ofte får du funn når nullhypotesen egentlig stemmer (type I-feil).")
+        st.markdown(f"- **Null hypothesis:** {null}\n- **Standard error:** {f(r.se)}\n- **Test value:** {r.name} = ({f(r.estimate)} − {f(r.null)}) / {f(r.se)} = {r.stat:.3f}\n"
+                    f"- **Significance level:** {r.alpha:.2g}. This is how often you get a finding when the null hypothesis is actually true (type I error).")
     _checks(r.checks)
-    st.caption("Intervallet og testen gjelder når radene er et tilfeldig utvalg av noe større. Har du alle radene, for eksempel hele regnskapet, er forskjellen et faktum.")
+    st.caption("The interval and the test apply when the rows are a random sample of something larger. If you have all the rows, such as the full accounts, the difference is a fact.")
 
 
 def _many(df, nums, cats, level):
     a, b = st.columns(2)
-    col = a.selectbox("Kolonne", nums, key="stat_t_num3", help=tip("Numerisk"))
+    col = a.selectbox("Column", nums, key="stat_t_num3", help=tip("Numeric"))
     options = sorted((c for c in cats if c != col), key=lambda c: df[c].nunique() < 3)
     if not options:
-        raise ValueError("Trenger en kolonne som deler radene i grupper.")
-    by = b.selectbox("Grupper etter", options, key="stat_t3_by", help=tip("stat_t_by"))
+        raise ValueError("Needs a column that splits the rows into groups.")
+    by = b.selectbox("Group by", options, key="stat_t3_by", help=tip("stat_t_by"))
     r = t.many_means(df, by, col, level)
-    _verdict(r["found"], r["p"], level, f"{col} har samme snitt i alle grupper av {by}")
+    _verdict(r["found"], r["p"], level, f"{col} has the same mean in all groups of {by}")
     a, b, c, d = st.columns(4)
-    a.metric("Grupper", len(r["groups"]), help="Grupper med minst 3 rader og ulike verdier." + (f" {r['left_out']} er utelatt." if r["left_out"] else ""))
-    b.metric("F-verdi", f"{r['stat']:.2f}", help=tip("F-verdi"))
-    c.metric("p-verdi", t.show_p(r["p"]), help=tip("p-verdi"))
-    d.metric(f"Forklart av gruppen ({r['word']})", f"{r['eta']:.1%}", help=tip("Eta²"))
-    _show(viz.interval_chart(r["groups"], f"{r['groups'].Gruppe[0]} har høyest snitt", level, col))
-    st.markdown("**Hvilke grupper skiller seg?**", help=tip("Holm-justering"))
-    st.dataframe(r["pairs"].style.format({"Forskjell": "{:+,.4g}", "p": "{:.4f}", "p justert": "{:.4f}"}), hide_index=True, width="stretch")
-    if not r["found"] and r["pairs"]["Skiller seg"].any():
-        st.caption("Enkeltpar kan slå ut selv om den samlede testen ikke gjør det. Stol mest på den samlede.")
+    a.metric("Groups", len(r["groups"]), help="Groups with at least 3 rows and different values." + (f" {r['left_out']} left out." if r["left_out"] else ""))
+    b.metric("F-value", f"{r['stat']:.2f}", help=tip("F-value"))
+    c.metric("p-value", t.show_p(r["p"]), help=tip("p-value"))
+    d.metric(f"Explained by the group ({r['word']})", f"{r['eta']:.1%}", help=tip("Eta²"))
+    _show(viz.interval_chart(r["groups"], f"{r['groups'].Group[0]} has the highest mean", level, col))
+    st.markdown("**Which groups stand out?**", help=tip("Holm correction"))
+    st.dataframe(r["pairs"].style.format({"Difference": "{:+,.4g}", "p": "{:.4f}", "p adjusted": "{:.4f}"}), hide_index=True, width="stretch", column_config=headings(r["pairs"]))
+    if not r["found"] and r["pairs"]["Stands out"].any():
+        st.caption("Single pairs can show a difference even if the overall test does not. Trust the overall test most.")
     _checks(r["checks"])
 
 
 def _link(df, cats, level):
     if len(cats) < 2:
-        raise ValueError("Trenger to kolonner med få ulike verdier.")
+        raise ValueError("Needs two columns with few different values.")
     a, b = st.columns(2)
-    x = a.selectbox("Kategori 1", cats, key="stat_l_a", help=tip("Kategorisk"))
-    y = b.selectbox("Kategori 2", [c for c in cats if c != x], key=f"stat_l_b_{x}", help=tip("Kategorisk"))
+    x = a.selectbox("Category 1", cats, key="stat_l_a", help=tip("Categorical"))
+    y = b.selectbox("Category 2", [c for c in cats if c != x], key=f"stat_l_b_{x}", help=tip("Categorical"))
     r = t.association(df[x], df[y], level)
-    _verdict(r["found"], r["p"], level, f"{x} og {y} har ingenting med hverandre å gjøre")
+    _verdict(r["found"], r["p"], level, f"{x} and {y} have nothing to do with each other")
     a, b, c = st.columns(3)
-    a.metric("Kjikvadrat", f"{r['stat']:,.1f}", help=tip("Kjikvadrat"))
-    b.metric("p-verdi", t.show_p(r["p"]), help=tip("p-verdi"))
-    c.metric(f"Cramérs V ({r['word']})", f"{r['v']:.2f}", help=tip("Cramérs V"))
+    a.metric("Chi-square", f"{r['stat']:,.1f}", help=tip("Chi-square"))
+    b.metric("p-value", t.show_p(r["p"]), help=tip("p-value"))
+    c.metric(f"Cramér's V ({r['word']})", f"{r['v']:.2f}", help=tip("Cramér's V"))
     left, right = st.columns([3, 2])
     with left:
         _show(viz.association_chart(r, str(x), str(y)))
     with right:
-        st.markdown("**Rader per kombinasjon**", help="Talt i dataene.")
+        st.markdown("**Rows per combination**", help="Counted in the data.")
         st.dataframe(r["seen"], width="stretch")
-        st.markdown("**Ventet uten sammenheng**", help="Antall rader hvis de to kolonnene ikke hadde noe med hverandre å gjøre.")
+        st.markdown("**Expected without a relation**", help="Number of rows if the two columns had nothing to do with each other.")
         st.dataframe(r["expected"].style.format("{:,.1f}"), width="stretch")
     _checks(r["checks"])
 
@@ -335,67 +336,67 @@ def _link(df, cats, level):
 # ---------------------------------------------------------------- how many rows
 
 def _plan(df, nums):
-    goal = st.radio("Hva skal utvalget brukes til?", ["Anslå et snitt", "Anslå en andel", "Finne en forskjell mellom to grupper", "Finne en endring på samme rader"], horizontal=True,
+    goal = st.radio("What will the sample be used for?", ["Estimate a mean", "Estimate a share", "Find a difference between two groups", "Find a change on the same rows"], horizontal=True,
                     key="stat_p_goal", help=tip("stat_p_goal"))
     a, b, c = st.columns(3)
-    level = a.select_slider("Konfidensnivå", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_p_level", help=tip("stat_t_level"))
-    if goal == "Anslå en andel":
-        share = b.slider("Forventet andel (%)", 1, 99, 50, key="stat_p_share", help=tip("stat_p_share")) / 100
-        margin = c.number_input("Tillatt feilmargin (prosentpoeng)", 0.1, 50.0, 5.0, key="stat_p_margin_s", help=tip("Feilmargin")) / 100
-        size = a.number_input("Rader i hele populasjonen (valgfritt)", 1, value=None, key="stat_p_all_s", help=tip("stat_p_all"))
+    level = a.select_slider("Confidence level", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_p_level", help=tip("stat_t_level"))
+    if goal == "Estimate a share":
+        share = b.slider("Expected share (%)", 1, 99, 50, key="stat_p_share", help=tip("stat_p_share")) / 100
+        margin = c.number_input("Accepted margin of error (percentage points)", 0.1, 50.0, 5.0, key="stat_p_margin_s", help=tip("Margin of error")) / 100
+        size = a.number_input("Rows in the whole population (optional)", 1, value=None, key="stat_p_all_s", help=tip("stat_p_all"))
         n = t.rows_for_margin(margin, level, share=share, population=size)
-        st.metric("Rader du trenger", f"{n:,}", help=f"Gir et {level:.0%} konfidensintervall på omtrent ± {margin:.1%}.")
+        st.metric("Rows you need", f"{n:,}", help=f"Gives a {level:.0%} confidence interval of about ± {margin:.1%}.")
         return
     if not nums:
-        st.info("Datasettet har ingen tallkolonner å hente spredningen fra.")
+        st.info("The dataset has no numeric columns to take the spread from.")
         return
-    col = b.selectbox("Hent spredningen fra", nums, key="stat_p_col", help=tip("stat_p_col"))
+    col = b.selectbox("Take the spread from", nums, key="stat_p_col", help=tip("stat_p_col"))
     d = t.describe(df[col])
-    sd = c.number_input("Standardavvik", min_value=0.0, value=float(f"{d['sd']:.4g}"), format="%.6g", key=f"stat_p_sd_{col}", help=tip("Standardavvik"))
-    if goal == "Anslå et snitt":
-        margin = b.number_input("Tillatt feilmargin", min_value=0.0, value=float(f"{d['sd'] / 10:.2g}"), format="%.6g", key=f"stat_p_margin_{col}", help=tip("Feilmargin"))
-        size = a.number_input("Rader i hele populasjonen (valgfritt)", 1, value=None, key="stat_p_all", help=tip("stat_p_all"))
+    sd = c.number_input("Standard deviation", min_value=0.0, value=float(f"{d['sd']:.4g}"), format="%.6g", key=f"stat_p_sd_{col}", help=tip("Standard deviation"))
+    if goal == "Estimate a mean":
+        margin = b.number_input("Accepted margin of error", min_value=0.0, value=float(f"{d['sd'] / 10:.2g}"), format="%.6g", key=f"stat_p_margin_{col}", help=tip("Margin of error"))
+        size = a.number_input("Rows in the whole population (optional)", 1, value=None, key="stat_p_all", help=tip("stat_p_all"))
         try:
             n = t.rows_for_margin(margin, level, sd=sd, population=size)
         except ValueError as e:
             st.info(str(e))
             return
-        st.metric("Rader du trenger", f"{n:,}", help=f"Gir et {level:.0%} konfidensintervall på omtrent ± {_num(margin)}.")
+        st.metric("Rows you need", f"{n:,}", help=f"Gives a {level:.0%} confidence interval of about ± {_num(margin)}.")
         return
-    groups = 2 if goal.startswith("Finne en forskjell") else 1
-    gap = b.number_input("Minste forskjell som betyr noe", min_value=0.0, value=float(f"{d['sd'] / 2:.2g}"), format="%.6g", key=f"stat_p_gap_{col}", help=tip("stat_p_gap"))
-    power = a.slider("Teststyrke (%)", 50, 99, 80, key="stat_p_power", help=tip("Teststyrke")) / 100
+    groups = 2 if goal.startswith("Find a difference") else 1
+    gap = b.number_input("Smallest difference that matters", min_value=0.0, value=float(f"{d['sd'] / 2:.2g}"), format="%.6g", key=f"stat_p_gap_{col}", help=tip("stat_p_gap"))
+    power = a.slider("Statistical power (%)", 50, 99, 80, key="stat_p_power", help=tip("Statistical power")) / 100
     if groups == 1:
-        st.caption("Bruk standardavviket til endringen per rad, ikke til kolonnen.")
+        st.caption("Use the standard deviation of the change per row, not of the column.")
     try:
         n = t.rows_for_difference(gap, sd, level, power, groups)
     except ValueError as e:
         st.info(str(e))
         return
-    st.metric("Rader du trenger" + (" i hver gruppe" if groups == 2 else ""), f"{n:,}",
-              help=f"Er forskjellen {_num(gap)}, finner testen den i {power:.0%} av tilfellene.")
+    st.metric("Rows you need" + (" in each group" if groups == 2 else ""), f"{n:,}",
+              help=f"If the difference is {_num(gap)}, the test finds it in {power:.0%} of cases.")
     if n <= 100_000:
         _show(viz.power_chart(gap, sd, n, level, power, groups))
-    st.caption(f"To måter å ta feil på: funn uten at det er noe der (type I, {1 - level:.0%}), og å overse en forskjell som finnes (type II, {1 - power:.0%}).")
+    st.caption(f"Two ways to be wrong: a finding when nothing is there (type I, {1 - level:.0%}), and missing a difference that exists (type II, {1 - power:.0%}).")
 
 
 # ---------------------------------------------------------------- regression
 
 def _regression(df, nums, cats):
     if len(nums) < 1 or len(df.columns) < 2:
-        st.info("Trenger minst én tallkolonne og én kolonne til.")
+        st.info("Needs at least one numeric column and one more column.")
         return
     a, b, c = st.columns([2, 3, 1])
     real = [c for c in df.columns if c in nums and df[c].nunique() > FEW and not infer.is_identifier(df[c], df)] or nums
-    y = a.selectbox("Mål (y)", nums, index=nums.index(real[-1]), key="stat_r_y", help=tip("Målkolonne"))
+    y = a.selectbox("Target (y)", nums, index=nums.index(real[-1]), key="stat_r_y", help=tip("Target column"))
     options = [c for c in nums if c != y] + [c for c in cats if c not in nums and c != y]
     strong = df[[c for c in nums if c != y]].corrwith(df[y]).abs().dropna() if len(nums) > 1 else pd.Series(dtype=float)
     strong = strong[strong < 0.9999]
     first = [strong.idxmax()] if len(strong) else options[:1]
-    xs = b.multiselect("Forklaringsvariabler (x)", options, default=first, key=f"stat_r_x_{y}", help=tip("stat_r_x"))
-    level = c.select_slider("Konfidensnivå", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_r_level", help=tip("stat_t_level"))
+    xs = b.multiselect("Features (x)", options, default=first, key=f"stat_r_x_{y}", help=tip("stat_r_x"))
+    level = c.select_slider("Confidence level", [0.80, 0.90, 0.95, 0.99], 0.95, format_func=lambda v: f"{v:.0%}", key="stat_r_level", help=tip("stat_t_level"))
     if not xs:
-        st.info("Velg minst én forklaringsvariabel." if options else "Datasettet har bare én tallkolonne og ingen kategorier. Bruk Part V for verdier over tid.")
+        st.info("Choose at least one feature." if options else "The dataset has only one numeric column and no categories. Use Forecasting for values over time.")
         return
     try:
         r = t.regression(df, y, xs, level)
@@ -403,51 +404,51 @@ def _regression(df, nums, cats):
         st.info(str(e))
         return
     if r["p"] < 1 - level:
-        st.success(f"Modellen forklarer {r['r2']:.0%} av variasjonen i {y} og er bedre enn å bruke snittet (p {t.show_p(r['p']) if r['p'] < 0.001 else '= ' + t.show_p(r['p'])}).")
+        st.success(f"The model explains {r['r2']:.0%} of the variation in {y} and is better than using the mean (p {t.show_p(r['p']) if r['p'] < 0.001 else '= ' + t.show_p(r['p'])}).")
     else:
-        st.info(f"Modellen er ikke påviselig bedre enn å bruke snittet av {y} (p = {t.show_p(r['p'])}).")
+        st.info(f"The model is not demonstrably better than using the mean of {y} (p = {t.show_p(r['p'])}).")
     st.code(t.equation(r), language=None)
     m = st.columns(5)
     m[0].metric("R²", f"{r['r2']:.3f}", help=tip("R²"))
     if r["r"] is not None:
-        m[1].metric("Korrelasjon (r)", f"{r['r']:+.3f}", help=tip("Korrelasjon"))
+        m[1].metric("Correlation (r)", f"{r['r']:+.3f}", help=tip("Correlation"))
     else:
-        m[1].metric("Justert R²", f"{r['r2_adj']:.3f}", help=tip("Justert R²"))
-    m[2].metric("R² på nye rader", f"{r['r2_new']:.3f}", help=tip("R² på nye rader"))
-    m[3].metric("Typisk feil", _num(r["error"]), help=tip("Regresjonens standardfeil"))
-    m[4].metric("F-verdi", f"{r['f']:,.1f}", help=tip("F-verdi"))
+        m[1].metric("Adjusted R²", f"{r['r2_adj']:.3f}", help=tip("Adjusted R²"))
+    m[2].metric("R² on new rows", f"{r['r2_new']:.3f}", help=tip("R² on new rows"))
+    m[3].metric("Typical error", _num(r["error"]), help=tip("Standard error of the regression"))
+    m[4].metric("F-value", f"{r['f']:,.1f}", help=tip("F-value"))
     left, right = st.columns(2)
     with left:
         _show(viz.line_chart(r, r["X"].columns[0]) if r["r"] is not None else ft.actual_vs_predicted(r["y"], r["fit"].fittedvalues))
     with right:
         _show(ft.residual_plot(r["fit"].fittedvalues, r["fit"].resid))
-    st.markdown("**Koeffisientene**", help="Hvor mye y endrer seg når x øker med én og de andre holdes like.")
-    st.dataframe(r["table"].style.format({c: "{:,.4g}" for c in ("Koeffisient", "Fra", "Til", "Standardfeil")} | {"p": t.show_p}), hide_index=True, width="stretch")
-    notes = [f"{r['n']:,} rader brukt" + (f", {r['left_out']:,} utelatt fordi noe mangler." if r["left_out"] else ".")]
-    notes += [f"{x} måles mot «{v}»." for x, v in r["base"].items()]
+    st.markdown("**The coefficients**", help="How much y changes when x goes up by one and the others stay the same.")
+    st.dataframe(r["table"].style.format({c: "{:,.4g}" for c in ("Coefficient", "From", "To", "Standard error")} | {"p": t.show_p}), hide_index=True, width="stretch", column_config=headings(r["table"]))
+    notes = [f"{r['n']:,} rows used" + (f", {r['left_out']:,} left out because something is missing." if r["left_out"] else ".")]
+    notes += [f"{x} is measured against “{v}”." for x, v in r["base"].items()]
     if r["dropped"]:
-        notes.append(f"Fjernet fordi de kan regnes ut fra de andre: {', '.join(r['dropped'])}.")
+        notes.append(f"Removed because they can be calculated from the others: {', '.join(r['dropped'])}.")
     if r["robust"]:
-        notes.append("Feilen vokser med nivået, så intervaller og p-verdier er regnet med robuste standardfeil (HC3).")
-    st.caption(" ".join(notes) + " Sammenheng er ikke det samme som årsak.")
+        notes.append("The error grows with the level, so intervals and p-values are calculated with robust standard errors (HC3).")
+    st.caption(" ".join(notes) + " A relation is not the same as a cause.")
 
-    st.markdown("**Regn ut en prognose**", help="Setter dine verdier inn i ligningen.")
+    st.markdown("**Calculate a prediction**", help="Puts your values into the equation.")
     box = st.columns(min(4, len(xs)))
     values = {}
     for i, x in enumerate(xs):
         spot = box[i % len(box)]
         if x in r["base"]:
-            values[x] = spot.selectbox(x, sorted(df[x].dropna().astype(str).unique()), key=f"stat_r_v_{x}", help="Velg gruppen raden tilhører.")
+            values[x] = spot.selectbox(x, sorted(df[x].dropna().astype(str).unique()), key=f"stat_r_v_{x}", help="Choose the group the row belongs to.")
         else:
-            values[x] = spot.number_input(x, value=float(f"{df[x].median():.6g}"), format="%.6g", key=f"stat_r_v_{x}", help="Starter på medianen.")
+            values[x] = spot.number_input(x, value=float(f"{df[x].median():.6g}"), format="%.6g", key=f"stat_r_v_{x}", help="Starts at the median.")
     p = t.predict(r, values)
     a, b, c = st.columns(3)
-    a.metric(f"Prognose for {y}", _num(p["value"]), help="Snittet modellen venter for slike rader.")
-    b.metric("Usikkerhet i snittet", _span(*p["mean"]), help=tip("Konfidensintervall"))
-    c.metric("Intervall for én rad", _span(*p["row"]), help=tip("Prediksjonsintervall"))
+    a.metric(f"Prediction for {y}", _num(p["value"]), help="The mean the model expects for such rows.")
+    b.metric("Uncertainty of the mean", _span(*p["mean"]), help=tip("Confidence interval"))
+    c.metric("Interval for one row", _span(*p["row"]), help=tip("Prediction interval"))
     if p["outside"]:
-        st.warning(f"{', '.join(p['outside'])} ligger utenfor det modellen har sett. Ingen vet om linjen fortsetter dit.")
-    with st.expander("Kan du stole på modellen?"):
+        st.warning(f"{', '.join(p['outside'])} is outside what the model has seen. Nobody knows whether the line continues there.")
+    with st.expander("Can you trust the model?"):
         checks = model_checks.regression_checks(r["X"], r["y"], r["fit"].fittedvalues, r["r2_new"], [x for x in xs if x not in r["base"]])
         left, right = st.columns([3, 2])
         left.dataframe(checks["table"], hide_index=True, width="stretch")
@@ -457,12 +458,11 @@ def _regression(df, nums, cats):
 
 
 def render(df, dataset: str):
-    st.subheader("Statistikk", help="Fra å beskrive en kolonne til å teste et spørsmål og regne ut en linje.")
     nums, cats = _numbers(df), _groups(df)
-    steps = {"1 · Beskriv": ("stat_d_",), "2 · Sannsynlighet": ("stat_n_",), "3 · Utvalg og snitt": ("stat_c_",),
-             "4 · Intervall og test": ("stat_t", "stat_s", "stat_l_"), "5 · Hvor mange rader?": ("stat_p_",), "6 · Regresjon": ("stat_r_",)}
+    steps = {"1 · Describe": ("stat_d_",), "2 · Probability": ("stat_n_",), "3 · Samples and means": ("stat_c_",),
+             "4 · Interval and test": ("stat_t", "stat_s", "stat_l_"), "5 · How many rows?": ("stat_p_",), "6 · Regression": ("stat_r_",)}
     describe, probability, samples, tests, plan, regression = lazy_tabs("part9_tab", steps, dataset)
-    need_numbers = "Datasettet har ingen tallkolonner med ulike verdier."
+    need_numbers = "The dataset has no numeric columns with different values."
     if describe.open:
         with describe:
             _describe(df, nums, cats)

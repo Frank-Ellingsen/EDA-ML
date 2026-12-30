@@ -4,17 +4,15 @@ from streamlit.testing.v1 import AppTest
 
 from src.registry import Registry
 
-PARTS = ["PART I: Data QA & Profiling", "PART II: Exploratory Data Analysis (EDA)", "PART III: Machine Learning Suite",
-         "PART IV: Natural Language Processing (NLP)", "PART V: Time Series & Forecasting", "PART VI: Monitoring & Audit",
-         "PART VII: Kaggle Competitions", "PART VIII: AI Assistant", "PART IX: Statistics", "PART X: Data Model",
-         "PART XI: Business Analysis", "PART XII: Report"]
+PARTS = ["Data quality", "Explore data", "Machine learning", "Text analysis", "Forecasting", "Monitoring", "Kaggle", "AI assistant", "Statistics",
+         "Connect files", "Business analysis", "Report", "Courses"]
 
 
 def open_app(monkeypatch, home, dataset, part):
     monkeypatch.setenv("EDA_ML_HOME", str(home))
     at = AppTest.from_file("../app.py", default_timeout=120)
     at.session_state["select_dataset_sidebar"] = dataset
-    at.session_state["main_workflow_phase"] = part
+    at.session_state["page"] = part
     return at.run()
 
 
@@ -43,7 +41,7 @@ def test_every_budget_chart(monkeypatch, tmp_path):
 def test_sarimax_tabs(monkeypatch, tmp_path):
     at = open_app(monkeypatch, tmp_path, "financial_test_data.csv", PARTS[4])
     for k in "um":
-        at.selectbox(key=f"ts_{k}_freq").select("Ukentlig (W)").run()
+        at.selectbox(key=f"ts_{k}_freq").select("Weekly (W)").run()
         clean(at.button(key=f"btn_run_{k}_sarimax").click().run())
 
 
@@ -61,7 +59,7 @@ def test_train_save_approve(monkeypatch, tmp_path):
     at = clean(open_app(monkeypatch, tmp_path, "Social_Network_Ads.csv", PARTS[5]))
     at.text_input[0].input("Controller")
     at.text_input[1].input("Checked")
-    next(b for b in at.button if "Godkjenn" in b.label).click()
+    next(b for b in at.button if "Approve" in b.label).click()
     clean(at.run())
     assert (reg.query("SELECT status FROM model").status == "approved").sum() == 1
 
@@ -72,4 +70,4 @@ def test_time_series_tests_need_a_date(monkeypatch, tmp_path, dataset, dated):
     monkeypatch.setattr("src.time_series.run_adf_test", lambda s: ran.append(len(s)) or {"error": "stub"})
     at = clean(open_app(monkeypatch, tmp_path, dataset, PARTS[4]))
     assert bool(ran) == dated
-    assert any("Fant ingen datokolonne" in i.value for i in at.info) != dated
+    assert any("Found no date column" in i.value for i in at.info) != dated

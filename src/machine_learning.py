@@ -73,8 +73,8 @@ def train_and_eval_classifier(*args, **kwargs):
 
     n_classes = pd.concat([pd.Series(y_train), pd.Series(y_test)]).nunique()
     if n_classes < 2 or n_classes > MAX_CLASSES:
-        raise ValueError(f"Målkolonnen har {n_classes:,} ulike verdier. Klassifisering trenger mellom 2 og {MAX_CLASSES}. "
-                         + ("Bruk regresjon for tall som måler noe." if n_classes > MAX_CLASSES else "Velg en annen kolonne."))
+        raise ValueError(f"The target column has {n_classes:,} different values. Classification needs between 2 and {MAX_CLASSES}. "
+                         + ("Use regression for numbers that measure something." if n_classes > MAX_CLASSES else "Choose another column."))
     if pd.api.types.is_float_dtype(y_train) and (pd.Series(y_train) % 1 != 0).any():
         y_train, y_test = pd.Series(y_train).astype(str), pd.Series(y_test).astype(str)     # 0.5 and 1.5 are labels here
 
@@ -728,7 +728,7 @@ def run_tsne(df, num_cols=None, color=None, perplexity: int = 30, most: int = 20
     num_cols = _resolve_num_cols(df, num_cols)
     X = df[num_cols].dropna()
     if len(X) < 10:
-        raise ValueError("t-SNE trenger minst 10 rader uten manglende verdier.")
+        raise ValueError("t-SNE needs at least 10 rows without missing values.")
     if len(X) > most:
         X = X.sample(most, random_state=42)
     xy = TSNE(2, perplexity=min(perplexity, (len(X) - 1) // 3), random_state=42, init="pca").fit_transform(StandardScaler().fit_transform(X))

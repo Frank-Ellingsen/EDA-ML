@@ -16,8 +16,8 @@ from statsmodels.stats.oneway import anova_oneway
 from statsmodels.stats.power import TTestIndPower, TTestPower
 from statsmodels.stats.proportion import confint_proportions_2indep, proportion_confint, proportion_effectsize
 
-TAILS = {"Forskjellig fra (tosidig)": "two", "Større enn": "greater", "Mindre enn": "less"}
-OK, WATCH = "✅ OK", "⚠️ Se på"
+TAILS = {"Different from (two-sided)": "two", "Greater than": "greater", "Less than": "less"}
+OK, WATCH = "✅ OK", "⚠️ Look at"
 
 
 # ---------------------------------------------------------------- description
@@ -42,8 +42,8 @@ def frequency(s: pd.Series, bins: int | None = None) -> pd.DataFrame:
         n = pd.Series(counts, [f"{a:,.6g} – {b:,.6g}" for a, b in zip(edges, edges[1:])])
     else:
         n = v.astype(str).value_counts()
-    out = pd.DataFrame({"Verdi": n.index, "Antall": n.to_numpy(), "Andel": n.to_numpy() / max(1, n.sum())})
-    return out.assign(Kumulativ=out.Andel.cumsum())
+    out = pd.DataFrame({"Value": n.index, "Count": n.to_numpy(), "Share": n.to_numpy() / max(1, n.sum())})
+    return out.assign(Cumulative=out.Share.cumsum())
 
 
 # ---------------------------------------------------------------- the normal curve
@@ -56,8 +56,8 @@ def normal_fit(s: pd.Series) -> dict:
     n = len(v)
     first, last = np.searchsorted(v, v, "left") / n, np.searchsorted(v, v, "right") / n
     gap = float(max(np.abs(below - first).max(), np.abs(below - last).max()))
-    rule = pd.DataFrame([{"Innenfor": f"± {k} standardavvik", "Fra": mean - k * sd, "Til": mean + k * sd,
-                          "Normalfordeling": 2 * stats.norm.cdf(k) - 1, "Dine data": float((np.abs(v - mean) <= k * sd).mean())} for k in (1, 2, 3)])
+    rule = pd.DataFrame([{"Within": f"± {k} standard deviations", "From": mean - k * sd, "To": mean + k * sd,
+                          "Normal distribution": 2 * stats.norm.cdf(k) - 1, "Your data": float((np.abs(v - mean) <= k * sd).mean())} for k in (1, 2, 3)])
     return {"mean": mean, "sd": sd, "n": n, "gap": gap, "rule": rule, "fits": gap < max(0.05, 1.0 / np.sqrt(n))}
 
 
@@ -116,12 +116,12 @@ def _p(dist, stat, tail) -> float:
 
 
 def _word(value: float, limits: tuple) -> str:
-    return ["ubetydelig", "liten", "middels", "stor"][int(np.searchsorted(limits, abs(value), "right"))]
+    return ["trivial", "small", "medium", "large"][int(np.searchsorted(limits, abs(value), "right"))]
 
 
 def _t(what, estimate, se, df, null, tail, level, n, **more) -> Test:
     if not se > 0:
-        raise ValueError("Alle verdiene er like, så det er ingen usikkerhet å regne på.")
+        raise ValueError("All the values are equal, so there is no uncertainty to calculate.")
     dist = stats.t(df)
     stat = (estimate - null) / se
     reach = dist.ppf(1 - (1 - level) / (2 if tail == "two" else 1)) * se
@@ -136,17 +136,17 @@ def _sample_checks(samples: dict, second=None) -> list:
         v = np.asarray(v, float)
         skew = float(stats.skew(v)) if len(v) > 2 and np.ptp(v) else 0.0
         need = max(30 if len(v) < 30 and abs(skew) > 0.5 else 0, 25 * skew ** 2)        # Cochran's rule for skewed samples
-        out.append((f"Nok rader: {name}", OK if len(v) >= need else WATCH,
-                    f"{len(v):,} rader, skjevhet {skew:+.1f}." + ("" if len(v) >= need else f" Så skjeve tall trenger rundt {int(np.ceil(need)):,} rader.")))
+        out.append((f"Enough rows: {name}", OK if len(v) >= need else WATCH,
+                    f"{len(v):,} rows, skewness {skew:+.1f}." + ("" if len(v) >= need else f" Numbers this skewed need about {int(np.ceil(need)):,} rows.")))
         if len(v) >= 30 and np.ptp(v):
             near = float(np.corrcoef(v[:-1], v[1:])[0, 1]) if np.ptp(v[:-1]) and np.ptp(v[1:]) else 0.0
             if abs(near) > max(0.3, 2.6 / np.sqrt(len(v))):
-                out.append((f"Uavhengige rader: {name}", WATCH, f"Naborader ligner hverandre (korrelasjon {near:.2f}). Er filen bare sortert, er det greit. "
-                            "Er det samme enhet målt flere ganger, er usikkerheten større enn vist."))
+                out.append((f"Independent rows: {name}", WATCH, f"Neighbouring rows resemble each other (correlation {near:.2f}). If the file is just sorted, that is fine. "
+                            "If the same unit was measured several times, the uncertainty is larger than shown."))
     if second:
         label, p, alpha, same = second
-        out.append((label, OK if same else WATCH, f"p = {show_p(p)}. " + ("Samme konklusjon uten krav til fordelingen." if same else
-                    "Annen konklusjon enn t-testen. Den sammenligner rangering, ikke snitt, så skjevhet eller uteliggere kan forklare det.")))
+        out.append((label, OK if same else WATCH, f"p = {show_p(p)}. " + ("Same conclusion without assumptions about the distribution." if same else
+                    "Different conclusion from the t-test. It compares ranks, not means, so skewness or outliers may explain it.")))
     return out
 
 
@@ -157,12 +157,12 @@ def show_p(p: float) -> str:
 _ALT = {"two": "two-sided", "greater": "greater", "less": "less"}
 
 
-def mean_test(values: pd.Series, null: float = 0.0, tail: str = "two", level: float = 0.95, what: str = "Snitt") -> Test:
+def mean_test(values: pd.Series, null: float = 0.0, tail: str = "two", level: float = 0.95, what: str = "Mean") -> Test:
     v = values.dropna().astype(float)
     if len(v) < 3:
-        raise ValueError("Trenger minst 3 rader.")
+        raise ValueError("Needs at least 3 rows.")
     sd = v.std()
-    t = _t(what, v.mean(), sd / np.sqrt(len(v)), len(v) - 1, null, tail, level, f"{len(v):,} rader")
+    t = _t(what, v.mean(), sd / np.sqrt(len(v)), len(v) - 1, null, tail, level, f"{len(v):,} rows")
     d = (v.mean() - null) / sd
     t.effect = ("Cohens d", float(d), _word(d, (0.2, 0.5, 0.8)))
     second, rest = None, v - null
@@ -170,56 +170,56 @@ def mean_test(values: pd.Series, null: float = 0.0, tail: str = "two", level: fl
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             p = float(stats.wilcoxon(rest, alternative=_ALT[tail]).pvalue)
-        second = ("Kontroll: Wilcoxon-test", p, t.alpha, (p < t.alpha) == t.found)
+        second = ("Check: Wilcoxon test", p, t.alpha, (p < t.alpha) == t.found)
     t.checks = _sample_checks({what: v}, second)
     return t
 
 
 def paired_test(a: pd.Series, b: pd.Series, null=0.0, tail="two", level=0.95) -> Test:
     both = pd.DataFrame({"a": a, "b": b}).dropna()
-    return mean_test(both.a - both.b, null, tail, level, "Snitt av forskjellene")
+    return mean_test(both.a - both.b, null, tail, level, "Mean of the differences")
 
 
 def two_means(a: pd.Series, b: pd.Series, names=("A", "B"), null=0.0, tail="two", level=0.95) -> Test:
     """Welch's test: the two groups may have different spread and size."""
     a, b = a.dropna().astype(float), b.dropna().astype(float)
     if min(len(a), len(b)) < 3:
-        raise ValueError("Trenger minst 3 rader i hver gruppe.")
+        raise ValueError("Needs at least 3 rows in each group.")
     va, vb = a.var() / len(a), b.var() / len(b)
     df = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1)) if va + vb else 1
-    t = _t(f"Snitt {names[0]} − snitt {names[1]}", a.mean() - b.mean(), np.sqrt(va + vb), df, null, tail, level, f"{len(a):,} og {len(b):,} rader")
+    t = _t(f"Mean {names[0]} − mean {names[1]}", a.mean() - b.mean(), np.sqrt(va + vb), df, null, tail, level, f"{len(a):,} and {len(b):,} rows")
     d = (a.mean() - b.mean() - null) / np.sqrt((a.var() + b.var()) / 2)
     t.effect = ("Cohens d", float(d), _word(d, (0.2, 0.5, 0.8)))
     p = float(stats.mannwhitneyu(a - null, b, alternative=_ALT[tail]).pvalue)
-    t.checks = _sample_checks({names[0]: a, names[1]: b}, ("Kontroll: Mann-Whitney-test", p, t.alpha, (p < t.alpha) == t.found))
+    t.checks = _sample_checks({names[0]: a, names[1]: b}, ("Check: Mann-Whitney test", p, t.alpha, (p < t.alpha) == t.found))
     t.groups = group_table({names[0]: a, names[1]: b}, level)
     return t
 
 
 def share_test(hits: int, n: int, null: float = 0.5, tail="two", level=0.95) -> Test:
     if not 0 < null < 1:
-        raise ValueError("Andelen du sammenligner med må ligge mellom 0 og 100 %.")
+        raise ValueError("The share you compare with must be between 0 and 100%.")
     if n < 1:
-        raise ValueError("Ingen rader.")
+        raise ValueError("No rows.")
     se, share = np.sqrt(null * (1 - null) / n), hits / n
     low, high = proportion_confint(hits, n, (1 - level) * (1 if tail == "two" else 2), "wilson")
     few = min(n * null, n * (1 - null)) < 10
     stat = (share - null) / se
     p = float(stats.binomtest(hits, n, null, _ALT[tail]).pvalue) if few else _p(stats.norm, stat, tail)
     h = proportion_effectsize(share, null)
-    return Test("Andel", share, se, null, tail, level, stats.norm(), stat, "z", 0.0 if tail == "less" else float(low),
-                1.0 if tail == "greater" else float(high), p, f"{hits:,} av {n:,} rader", True, ("Cohens h", float(h), _word(h, (0.2, 0.5, 0.8))),
-                [("Nok rader", WATCH if few else OK, "Få forventede treff, så p-verdien er regnet eksakt (binomisk)." if few else
-                  "Minst 10 forventede treff og 10 bom.")])
+    return Test("Share", share, se, null, tail, level, stats.norm(), stat, "z", 0.0 if tail == "less" else float(low),
+                1.0 if tail == "greater" else float(high), p, f"{hits:,} of {n:,} rows", True, ("Cohens h", float(h), _word(h, (0.2, 0.5, 0.8))),
+                [("Enough rows", WATCH if few else OK, "Few expected hits, so the p-value is calculated exactly (binomial)." if few else
+                  "At least 10 expected hits and 10 misses.")])
 
 
 def two_shares(k1: int, n1: int, k2: int, n2: int, names=("A", "B"), tail="two", level=0.95) -> Test:
     if min(n1, n2) < 1:
-        raise ValueError("Begge gruppene må ha rader.")
+        raise ValueError("Both groups must have rows.")
     p1, p2, pool = k1 / n1, k2 / n2, (k1 + k2) / (n1 + n2)
     se = np.sqrt(pool * (1 - pool) * (1 / n1 + 1 / n2))
     if not se > 0:
-        raise ValueError("Alle radene i begge grupper har samme svar, så det er ingen forskjell å teste.")
+        raise ValueError("All rows in both groups have the same answer, so there is no difference to test.")
     alpha = (1 - level) * (1 if tail == "two" else 2)
     try:
         low, high = confint_proportions_2indep(k1, n1, k2, n2, method="score", compare="diff", alpha=alpha, correction=False)
@@ -234,11 +234,11 @@ def two_shares(k1: int, n1: int, k2: int, n2: int, names=("A", "B"), tail="two",
     rows = []
     for name, k, n in ((names[0], k1, n1), (names[1], k2, n2)):
         a, b = proportion_confint(k, n, 1 - level, "wilson")
-        rows.append({"Gruppe": name, "Rader": n, "Snitt": k / n, "Fra": a, "Til": b})
-    return Test(f"Andel {names[0]} − andel {names[1]}", p1 - p2, se, 0.0, tail, level, stats.norm(), stat, "z", -1.0 if tail == "less" else float(low),
-                1.0 if tail == "greater" else float(high), p, f"{n1:,} og {n2:,} rader", True, ("Cohens h", float(h), _word(h, (0.2, 0.5, 0.8))),
-                [("Nok rader", WATCH if few else OK, "Få forventede treff, så p-verdien er regnet eksakt (Fisher)." if few else
-                  "Minst 5 forventede treff og bom i hver gruppe.")], pd.DataFrame(rows))
+        rows.append({"Group": name, "Rows": n, "Mean": k / n, "From": a, "To": b})
+    return Test(f"Share {names[0]} − share {names[1]}", p1 - p2, se, 0.0, tail, level, stats.norm(), stat, "z", -1.0 if tail == "less" else float(low),
+                1.0 if tail == "greater" else float(high), p, f"{n1:,} and {n2:,} rows", True, ("Cohens h", float(h), _word(h, (0.2, 0.5, 0.8))),
+                [("Enough rows", WATCH if few else OK, "Few expected hits, so the p-value is calculated exactly (Fisher)." if few else
+                  "At least 5 expected hits and misses in each group.")], pd.DataFrame(rows))
 
 
 def group_table(samples: dict, level: float = 0.95) -> pd.DataFrame:
@@ -247,7 +247,7 @@ def group_table(samples: dict, level: float = 0.95) -> pd.DataFrame:
     for name, v in samples.items():
         n, sd = len(v), v.std()
         reach = stats.t.ppf(1 - (1 - level) / 2, n - 1) * sd / np.sqrt(n) if n > 1 else np.nan
-        rows.append({"Gruppe": str(name), "Rader": n, "Snitt": v.mean(), "Median": v.median(), "Standardavvik": sd, "Fra": v.mean() - reach, "Til": v.mean() + reach})
+        rows.append({"Group": str(name), "Rows": n, "Mean": v.mean(), "Median": v.median(), "Standard deviation": sd, "From": v.mean() - reach, "To": v.mean() + reach})
     return pd.DataFrame(rows)
 
 
@@ -257,7 +257,7 @@ def many_means(d: pd.DataFrame, group, value, level: float = 0.95) -> dict:
     samples = {k: v.astype(float) for k, v in d.groupby(group, observed=True)[value] if len(v) >= 3 and v.nunique() > 1}
     left_out = d[group].nunique() - len(samples)
     if len(samples) < 2:
-        raise ValueError("Trenger minst to grupper med 3 rader og ulike verdier.")
+        raise ValueError("Needs at least two groups with 3 rows and different values.")
     arrays = [v.to_numpy() for v in samples.values()]
     f = anova_oneway(arrays, use_var="unequal")
     every = np.concatenate(arrays)
@@ -267,34 +267,34 @@ def many_means(d: pd.DataFrame, group, value, level: float = 0.95) -> dict:
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             t = stats.ttest_ind(samples[a], samples[b], equal_var=False)
-            pairs.append({"Par": f"{a} − {b}", "Forskjell": samples[a].mean() - samples[b].mean(), "p": float(t.pvalue)})
+            pairs.append({"Par": f"{a} − {b}", "Difference": samples[a].mean() - samples[b].mean(), "p": float(t.pvalue)})
     pairs = pd.DataFrame(pairs)
-    pairs["p justert"] = multipletests(pairs.p, method="holm")[1]
-    pairs["Skiller seg"] = pairs["p justert"] < 1 - level
+    pairs["p adjusted"] = multipletests(pairs.p, method="holm")[1]
+    pairs["Stands out"] = pairs["p adjusted"] < 1 - level
     rank = float(stats.kruskal(*arrays).pvalue)
     p = float(f.pvalue)
     return {"stat": float(f.statistic), "p": p, "eta": eta, "word": _word(eta, (0.01, 0.06, 0.14)), "found": p < 1 - level, "level": level,
-            "groups": group_table(samples, level).sort_values("Snitt", ascending=False, ignore_index=True), "left_out": left_out,
-            "pairs": pairs.sort_values("p justert", ignore_index=True),
-            "checks": _sample_checks(samples, ("Kontroll: Kruskal-Wallis-test", rank, 1 - level, (rank < 1 - level) == (p < 1 - level)))}
+            "groups": group_table(samples, level).sort_values("Mean", ascending=False, ignore_index=True), "left_out": left_out,
+            "pairs": pairs.sort_values("p adjusted", ignore_index=True),
+            "checks": _sample_checks(samples, ("Check: Kruskal-Wallis test", rank, 1 - level, (rank < 1 - level) == (p < 1 - level)))}
 
 
 def association(a: pd.Series, b: pd.Series, level: float = 0.95) -> dict:
     """Chi-square test of two category columns. `more` = cells with more or fewer rows than chance gives, in standard deviations."""
     seen = pd.crosstab(a, b)
     if min(seen.shape) < 2:
-        raise ValueError("Begge kolonnene må ha minst to ulike verdier i de samme radene.")
+        raise ValueError("Both columns must have at least two different values in the same rows.")
     chi, p, df, expected = stats.chi2_contingency(seen, correction=False)
     n = seen.to_numpy().sum()
     v = float(np.sqrt(chi / (n * (min(seen.shape) - 1))))
     row, col = seen.sum(axis=1).to_numpy()[:, None] / n, seen.sum(axis=0).to_numpy()[None, :] / n
     more = (seen - expected) / np.sqrt(expected * (1 - row) * (1 - col))
     low = float((expected < 5).mean())
-    text = f"{low:.0%} av cellene venter under 5 rader."
-    checks = [("Nok rader i hver celle", OK if low <= 0.2 else WATCH, text + ("" if low <= 0.2 else " Slå sammen sjeldne verdier før du stoler på p-verdien."))]
+    text = f"{low:.0%} of the cells expect fewer than 5 rows."
+    checks = [("Enough rows in each cell", OK if low <= 0.2 else WATCH, text + ("" if low <= 0.2 else " Merge rare values before you trust the p-value."))]
     if low > 0.2 and seen.shape == (2, 2):
         p = float(stats.fisher_exact(seen)[1])
-        checks[0] = ("Nok rader i hver celle", WATCH, text + " p-verdien er derfor regnet eksakt (Fisher).")
+        checks[0] = ("Enough rows in each cell", WATCH, text + " The p-value is therefore calculated exactly (Fisher).")
     k = min(seen.shape) - 1
     return {"seen": seen, "expected": pd.DataFrame(expected, seen.index, seen.columns), "more": more, "stat": float(chi), "df": int(df), "p": float(p),
             "v": v, "word": _word(v * np.sqrt(k), (0.1, 0.3, 0.5)), "found": p < 1 - level, "level": level, "checks": checks, "n": int(n)}
@@ -312,7 +312,7 @@ def _whole_population(n: float, population: int | None) -> int:
 def rows_for_margin(margin: float, level: float, sd: float | None = None, share: float | None = None, population: int | None = None) -> int:
     """Rows needed for an estimate that is at most `margin` away, for a mean (sd) or a share."""
     if not margin > 0:
-        raise ValueError("Feilmarginen må være over 0.")
+        raise ValueError("The margin of error must be above 0.")
     z = stats.norm.ppf(1 - (1 - level) / 2)
     n = z ** 2 * (share * (1 - share) if sd is None else sd ** 2) / margin ** 2
     if sd is not None and 1 < n < 1000:
@@ -324,7 +324,7 @@ def rows_for_margin(margin: float, level: float, sd: float | None = None, share:
 def rows_for_difference(difference: float, sd: float, level=0.95, power=0.8, groups: int = 2) -> int:
     """Rows needed (per group) to find a difference of this size with the given chance."""
     if not (difference and sd > 0):
-        raise ValueError("Forskjellen og standardavviket må være over 0.")
+        raise ValueError("The difference and the standard deviation must be above 0.")
     model, d = (TTestIndPower() if groups == 2 else TTestPower()), abs(difference) / sd
     if d < 0.01:
         d_n = (stats.norm.ppf(1 - (1 - level) / 2) + stats.norm.ppf(power)) ** 2 / d ** 2
@@ -365,23 +365,23 @@ def regression(df: pd.DataFrame, y, xs: list, level: float = 0.95) -> dict:
     X = pd.concat(parts, axis=1)
     X = X.loc[:, X.std() > 0]
     if X.empty:
-        raise ValueError("Forklaringsvariabelen har samme verdi i alle radene.")
+        raise ValueError("The feature has the same value in every row.")
     if len(d) < X.shape[1] + 5:
-        raise ValueError(f"{len(d)} hele rader er for få til {X.shape[1]} variabler.")
+        raise ValueError(f"{len(d)} complete rows are too few for {X.shape[1]} features.")
     q = np.linalg.qr(np.column_stack([np.ones(len(X)), (X - X.mean()) / X.std()]))[1]
     same = np.abs(np.diag(q))[1:] < 1e-8 * np.sqrt(len(X))
     dropped = [c for c, s in zip(X, same) if s]
     X = X.drop(columns=dropped)
     target = d[y].astype(float)
     if not target.std() > 0:
-        raise ValueError("Målet har samme verdi i alle radene.")
+        raise ValueError("The target has the same value in every row.")
     fit = sm.OLS(target, sm.add_constant(X, has_constant="add")).fit()
     uneven = float(stats.spearmanr(fit.fittedvalues, fit.resid.abs())[0]) if np.ptp(fit.fittedvalues) > 0 else 0.0
     robust = abs(uneven) >= 0.2 and fit.rsquared < 1 - 1e-9
     use = fit.get_robustcov_results("HC3", use_t=True) if robust else fit
     span = np.asarray(use.conf_int(1 - level))
-    table = pd.DataFrame({"Ledd": ["Konstantledd", *X], "Koeffisient": np.asarray(use.params), "Fra": span[:, 0], "Til": span[:, 1],
-                          "Standardfeil": np.asarray(use.bse), "p": np.asarray(use.pvalues)})
+    table = pd.DataFrame({"Term": ["Intercept", *X], "Coefficient": np.asarray(use.params), "From": span[:, 0], "To": span[:, 1],
+                          "Standard error": np.asarray(use.bse), "p": np.asarray(use.pvalues)})
     h = np.clip(fit.get_influence().hat_matrix_diag, 0, 1 - 1e-9)
     r2_new = 1 - float(((fit.resid / (1 - h)) ** 2).sum() / ((target - target.mean()) ** 2).sum())
     return {"fit": fit, "X": X, "y": target, "target": y, "xs": xs, "base": base, "dropped": dropped, "table": table, "robust": robust, "level": level,

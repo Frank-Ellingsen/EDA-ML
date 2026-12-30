@@ -11,8 +11,8 @@ import pandas as pd
 import statsmodels.api as sm
 
 # name -> (label, days in one full round, which level a date belongs to)
-SEASONS = {"hour": ("Time på døgnet", 1, lambda i: i.hour), "weekday": ("Ukedag", 7, lambda i: i.dayofweek),
-           "month": ("Måned", 365, lambda i: i.month), "quarter": ("Kvartal", 365, lambda i: i.quarter)}
+SEASONS = {"hour": ("Hour of day", 1, lambda i: i.hour), "weekday": ("Weekday", 7, lambda i: i.dayofweek),
+           "month": ("Month", 365, lambda i: i.month), "quarter": ("Quarter", 365, lambda i: i.quarter)}
 BY_FREQUENCY = {"H": ["hour", "weekday", "month"], "D": ["weekday", "month"], "W": ["month"], "M": ["month"], "Q": ["quarter"]}
 ADDITIVE, MULTIPLICATIVE = "additive", "multiplicative"
 
@@ -43,11 +43,11 @@ def _train(y: pd.Series, x, seasons, mode: str):
     seasons = [s for s in seasons if s in seasons_in(y.index)]
     has = y.notna().to_numpy()
     if mode == MULTIPLICATIVE and not (y[has] > 0).all():
-        raise ValueError("Multiplikativ modell krever at alle verdier er over 0. Velg additiv.")
+        raise ValueError("A multiplicative model needs all values to be above 0. Choose additive.")
     seen = {s: np.unique(v) for s, v in _levels(y.index[has], seasons).items()}
     design = _design(y.index, 0, seasons, seen, x)[has]
     if has.sum() < design.shape[1] + 3:
-        raise ValueError("For få perioder til så mange sesonger og faktorer.")
+        raise ValueError("Too few periods for this many seasons and factors.")
     target = y[has].to_numpy(float)
     return sm.OLS(np.log(target) if mode == MULTIPLICATIVE else target, design).fit(), seasons, seen
 
@@ -117,6 +117,6 @@ def explain(y: pd.Series, x=None, seasons=(), mode: str = ADDITIVE) -> dict:
         at += len(seen[s]) - 1
     robust = model.get_robustcov_results("HAC", maxlags=max(1, int(4 * (model.nobs / 100) ** (2 / 9))))
     factors = pd.DataFrame([{"Exogenous Feature": c, "Coefficient": float(size(b[at + i])), "p-value": float(robust.pvalues[at + i]),
-                             "Impact": "Statistisk signifikant (p < 0.05)" if robust.pvalues[at + i] < 0.05 else "Ikke signifikant"}
+                             "Impact": "Statistically significant (p < 0.05)" if robust.pvalues[at + i] < 0.05 else "Not significant"}
                             for i, c in enumerate(x.columns if x is not None else [])])
     return {"trend": float(size(b[1])), "seasons": parts, "factors": factors, "r2": float(model.rsquared)}

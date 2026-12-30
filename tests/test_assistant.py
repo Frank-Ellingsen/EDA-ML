@@ -8,7 +8,7 @@ import pytest
 from src import assistant as ai
 from test_app import clean, open_app
 
-PAGE = "PART VIII: AI Assistant"
+PAGE = "AI assistant"
 
 
 @pytest.fixture
@@ -89,7 +89,7 @@ def test_only_one_read_only_query():
 @pytest.mark.parametrize("sql", ["SELECT * FROM read_csv('requirements.txt')", "SELECT * FROM 'data/insurance.csv'"])
 def test_the_model_cannot_read_files(monkeypatch, sql):
     ollama(monkeypatch, sql)
-    with pytest.raises(ValueError, match="virket ikke"):
+    with pytest.raises(ValueError, match="did not work"):
         ai.ask_data(pd.DataFrame({"a": [1]}), "hva", "small:1b")
 
 
@@ -106,7 +106,7 @@ def test_overspend_follows_the_sign_rule():
     from src.infer import budget_columns
     pair = budget_columns(d)
     if pair:
-        assert f'SUM("{pair["actual"]}") - SUM("{pair["budget"]}")' in ai.describe(d) and "ORDER BY avvik DESC" in ai.examples(d)
+        assert f'SUM("{pair["actual"]}") - SUM("{pair["budget"]}")' in ai.describe(d) and "ORDER BY variance DESC" in ai.examples(d)
     from src.data_pipeline import run_sql
     for line in ai.examples(d).split("\n"):
         if line.startswith("SQL: "):
@@ -147,9 +147,9 @@ def test_page_with_and_without_ollama(base, monkeypatch, tmp_path):
     at = clean(open_app(monkeypatch, tmp_path / "home", "financial_test_data.csv", PAGE))
     clean(at.chat_input[0].set_value("Forklar recall").run())
     assert any("dyrt å overse noe [1]. Ellers ikke." in m.value for m in at.markdown)
-    ollama(monkeypatch, "SELECT COUNT(*) AS antall FROM df_clean")
+    ollama(monkeypatch, "SELECT COUNT(*) AS row_count FROM df_clean")
     clean(at.chat_input[0].set_value("Hvor mange rader har datasettet?").run())
-    assert [m.value for m in at.metric if m.label == "antall"] == ["250"]
+    assert [m.value for m in at.metric if m.label == "row_count"] == ["250"]
 
 
 def test_vectors_continue_where_they_stopped(base, monkeypatch):

@@ -10,7 +10,7 @@ from statsmodels.stats.stattools import durbin_watson
 
 from src import viz_style as ft
 
-OK, WATCH, BAD = "✅ OK", "⚠️ Se på", "❌ Brudd"
+OK, WATCH, BAD = "✅ OK", "⚠️ Look at", "❌ Broken"
 
 
 def _grade(value, watch, bad) -> str:
@@ -37,41 +37,41 @@ def regression_checks(X: pd.DataFrame, y, fitted, r2_test: float, numeric: list)
     total = ((y - y.mean()) ** 2).sum()
     r2_train = 1 - (res ** 2).sum() / total if total else np.nan
     rows = []
-    add = lambda name, value, status, text: rows.append({"Forutsetning": name, "Målt": value, "Status": status, "Betyr": text})
+    add = lambda name, value, status, text: rows.append({"Assumption": name, "Measured": value, "Status": status, "Meaning": text})
     if sd <= 1e-9 * max(1, np.abs(y).max()):
-        add("Feil", "0", WATCH, "Modellen treffer helt nøyaktig. Sjekk om en forklaringsvariabel er regnet ut fra målet.")
+        add("Error", "0", WATCH, "The model is exactly right. Check whether a feature is calculated from the target.")
         return {"table": pd.DataFrame(rows), "fig": None}
 
     # Curvature: does the squared prediction explain what the line leaves behind?
     z = (fitted - fitted.mean()) / (fitted.std() or 1)
     bend = np.column_stack([np.ones_like(z), z, z ** 2])
     curve = 1 - ((res - bend @ np.linalg.lstsq(bend, res, rcond=None)[0]) ** 2).sum() / (res ** 2).sum()
-    add("Rett linje", f"{curve:.0%} av feilen er en kurve", _grade(curve, 0.05, 0.15),
-        "Er feilen buet, passer en rett linje dårlig. Prøv log, kvadrat eller en tremodell.")
+    add("Straight line", f"{curve:.0%} of the error is a curve", _grade(curve, 0.05, 0.15),
+        "If the error is curved, a straight line fits badly. Try log, square or a tree model.")
     dw = float(durbin_watson(res))
-    add("Uavhengige feil", f"Durbin-Watson {dw:.2f}", _grade(abs(dw - 2), 0.5, 1),
-        "Nær 2 er bra. Avvik betyr at rader ved siden av hverandre ligner. Er dataene i datorekkefølge, bruk Part V.")
+    add("Independent errors", f"Durbin-Watson {dw:.2f}", _grade(abs(dw - 2), 0.5, 1),
+        "Close to 2 is good. A deviation means that neighbouring rows resemble each other. If the data is in date order, use Forecasting.")
     skew, tail = float(stats.skew(res)), float(stats.kurtosis(res))
-    add("Normalfordelte feil", f"Skjevhet {skew:+.2f}, kurtose {tail:+.1f}", _grade(max(abs(skew), abs(tail) / 3), 0.5, 1),
-        "Påvirker usikkerhetsmål mest, treffsikkerheten mindre. Log av målet hjelper ofte.")
+    add("Normally distributed errors", f"Skewness {skew:+.2f}, kurtosis {tail:+.1f}", _grade(max(abs(skew), abs(tail) / 3), 0.5, 1),
+        "Affects measures of uncertainty most, accuracy less. The log of the target often helps.")
     spread = float(stats.spearmanr(fitted, np.abs(res))[0]) if np.ptp(fitted) else 0.0
-    add("Jevn spredning", f"Korrelasjon {spread:+.2f} mellom prognose og feil", _grade(abs(spread), 0.2, 0.4),
-        "Vokser feilen med nivået, er store prognoser mer usikre enn RMSE tilsier.")
+    add("Even spread", f"Correlation {spread:+.2f} between prediction and error", _grade(abs(spread), 0.2, 0.4),
+        "If the error grows with the level, large predictions are less certain than RMSE suggests.")
     numeric = [c for c in numeric if c in X]
     v = vif(X[numeric]) if len(numeric) > 1 else pd.Series(dtype=float)
     if len(v):
-        add("Ulike forklaringsvariabler", f"Høyeste VIF {v.iloc[0]:.1f} ({v.index[0]})", _grade(v.iloc[0], 5, 10),
-            "Over 5: variabelen forklares av de andre, og koeffisientene blir ustabile. Fjern én, eller bruk Ridge.")
+        add("Distinct features", f"Highest VIF {v.iloc[0]:.1f} ({v.index[0]})", _grade(v.iloc[0], 5, 10),
+            "Above 5: the feature is explained by the others, and the coefficients become unstable. Remove one, or use Ridge.")
     q, r = np.linalg.qr(np.column_stack([np.ones(len(X)), X]))
     q = q[:, np.abs(np.diag(r)) > 1e-8 * np.abs(np.diag(r)).max()]
     h = np.clip((q ** 2).sum(axis=1), 0, 1 - 1e-9)
     p = q.shape[1]
     cook = res ** 2 / (p * (res ** 2).sum() / max(1, len(y) - p)) * h / (1 - h) ** 2
-    add("Ingen rad styrer alene", f"Høyeste Cooks avstand {cook.max():.2f}", _grade(cook.max(), 0.5, 1),
-        f"Over 1: én rad flytter resultatet mye. Se på rad {X.index[int(cook.argmax())]}.")
+    add("No single row decides", f"Highest Cook's distance {cook.max():.2f}", _grade(cook.max(), 0.5, 1),
+        f"Above 1: one row moves the result a lot. Look at row {X.index[int(cook.argmax())]}.")
     gap = r2_train - r2_test
-    add("Ikke overtilpasset", f"R² {r2_train:.2f} i trening, {r2_test:.2f} i test", _grade(gap, 0.1, 0.25),
-        "Mye bedre i trening enn i test: modellen har lært støy. Bruk færre variabler eller mer regularisering.")
+    add("Not overfitted", f"R² {r2_train:.2f} in training, {r2_test:.2f} in the test", _grade(gap, 0.1, 0.25),
+        "Much better in training than in the test: the model has learned noise. Use fewer features or more regularization.")
 
     fig, ax = plt.subplots(figsize=(6, 4.6))
     (x_q, y_q), _ = stats.probplot(res / sd, dist="norm")
@@ -81,8 +81,8 @@ def regression_checks(X: pd.DataFrame, y, fitted, r2_test: float, numeric: list)
     ax.scatter(x_q, y_q, s=14, color=ft.TEAL, alpha=0.6, edgecolors="none")
     ends = [min(x_q[0], y_q[0]), max(x_q[-1], y_q[-1])]
     ax.plot(ends, ends, color=ft.REFERENCE, ls="--", lw=1.4)
-    ft.style_axes(ax, "Følger feilene en normalfordeling?", "Prikker på linjen = ja · avvik i endene = flere store feil",
-                  xlabel="Forventet (standardavvik)", ylabel="Målt feil (standardavvik)", grid_axis="both")
+    ft.style_axes(ax, "Do the errors follow a normal distribution?", "Dots on the line = yes · off the line at the ends = more large errors",
+                  xlabel="Expected (standard deviations)", ylabel="Measured error (standard deviations)", grid_axis="both")
     fig.tight_layout()
     return {"table": pd.DataFrame(rows), "fig": fig}
 
@@ -95,8 +95,8 @@ def calibration_plot(actual, probability):
     ax.plot([0, 1], [0, 1], color=ft.REFERENCE, ls="--", lw=1.4)
     ax.plot(said, share, color=ft.TEAL, marker="o", ms=5, lw=2)
     ax.set(xlim=(0, 1), ylim=(0, 1.02))
-    ft.style_axes(ax, f"Sannsynlighetene bommer med {100 * miss:.0f} prosentpoeng i snitt",
-                  "Under linjen: modellen er for sikker · over: for forsiktig", xlabel="Sannsynlighet fra modellen",
-                  ylabel="Andel som faktisk var positive", grid_axis="both")
+    ft.style_axes(ax, f"The probabilities are off by {100 * miss:.0f} percentage points on average",
+                  "Below the line: the model is too sure · above: too cautious", xlabel="Probability from the model",
+                  ylabel="Share that really were positive", grid_axis="both")
     fig.tight_layout()
     return fig

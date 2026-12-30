@@ -18,12 +18,12 @@ def files(tmp_path):
 
 def test_model_page(monkeypatch, tmp_path, files):
     monkeypatch.setattr(model_page, "DATA", str(tmp_path))
-    at = open_app(monkeypatch, tmp_path / "h", "financial_test_data.csv", "PART X: Data Model")
+    at = open_app(monkeypatch, tmp_path / "h", "financial_test_data.csv", "Connect files")
     monkeypatch.setattr(model_page.monitoring_page, "UPLOADS", str(tmp_path / "u"))
     page = lambda tab: _model(monkeypatch, tmp_path, tab)
-    assert any("minst én fil" in i.value for i in clean(at).info)
-    clean(page("1️⃣ Tabeller og koblinger"))
-    at = clean(page("2️⃣ Én samlet tabell"))
+    assert any("at least one file" in i.value for i in clean(at).info)
+    clean(page("1️⃣ Tables and connections"))
+    at = clean(page("2️⃣ One joined table"))
     assert at.metric[0].value == "600" and at.selectbox(key="model_j_p").value == "pris"
     at = clean(page("3️⃣ SQL"))
     clean(at.button(key="btn_model_sql").click().run())
@@ -46,10 +46,10 @@ def _model(monkeypatch, folder, tab):
 def test_the_joined_table_is_saved_for_the_app(monkeypatch, tmp_path):
     monkeypatch.setattr(model_page, "DATA", str(tmp_path))
     file = model_page.save_model(pd.DataFrame({"a": [1, "x"], "b": [1, 2]}), "Mitt salg/2025")
-    assert file == "modell_Mitt_salg_2025.parquet" and len(pd.read_parquet(tmp_path / file)) == 2
+    assert file == "model_Mitt_salg_2025.parquet" and len(pd.read_parquet(tmp_path / file)) == 2
 
 
-@pytest.mark.parametrize("tab", ["1️⃣ Status", "2️⃣ Hva flyttet tallet", "3️⃣ Hva betyr mest", "4️⃣ Kunder", "5️⃣ Kjøpes sammen", "6️⃣ Trakt"])
+@pytest.mark.parametrize("tab", ["1️⃣ Status", "2️⃣ What moved the number", "3️⃣ What matters most", "4️⃣ Customers", "5️⃣ Bought together", "6️⃣ Funnel"])
 def test_business_tabs(monkeypatch, tmp_path, tab):
     from streamlit.testing.v1 import AppTest
 
@@ -68,7 +68,7 @@ def test_business_tabs(monkeypatch, tmp_path, tab):
 
 
 def test_report_text_can_be_changed(monkeypatch, tmp_path):
-    at = clean(open_app(monkeypatch, tmp_path, "financial_test_data.csv", "PART XII: Report"))
+    at = clean(open_app(monkeypatch, tmp_path, "financial_test_data.csv", "Report"))
     titles = [t for t in at.text_input if str(t.key).startswith("rep_t_")]
     assert len(titles) >= 3
     clean(titles[0].set_value("Ny overskrift").run())

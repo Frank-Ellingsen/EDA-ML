@@ -30,12 +30,12 @@ REGRESSION = {"RMSE": (rmse, False, False), "RMSLE": (_rmsle, False, False), "MA
               "R²": (r2_score, True, False)}
 CLASSES = {"Accuracy": (accuracy_score, True, False), "F1 (macro)": (lambda a, p: f1_score(a, p, average="macro"), True, False),
            "ROC-AUC": (None, True, True), "Log loss": (None, False, True)}
-MODELS = {"Enkel (lineær)": (lambda: LogisticRegression(max_iter=1000), lambda: Ridge()),
+MODELS = {"Simple (linear)": (lambda: LogisticRegression(max_iter=1000), lambda: Ridge()),
           "Random Forest": (lambda: RandomForestClassifier(300, min_samples_leaf=2, random_state=42, n_jobs=2),
                             lambda: RandomForestRegressor(300, min_samples_leaf=2, random_state=42, n_jobs=2)),
           "Gradient Boosting": (lambda: HistGradientBoostingClassifier(learning_rate=0.06, early_stopping=True, max_iter=400, random_state=42),
                                 lambda: HistGradientBoostingRegressor(learning_rate=0.06, early_stopping=True, max_iter=400, random_state=42))}
-BLEND = "Snitt av modellene"
+BLEND = "Average of the models"
 
 
 def roles(train: pd.DataFrame, test: pd.DataFrame, sample: pd.DataFrame | None = None) -> dict:
@@ -65,14 +65,14 @@ def shift(train: pd.DataFrame, test: pd.DataFrame, features: list) -> pd.DataFra
             sd = a.std()
             gap = abs(a.mean() - b.mean()) / sd if sd else 0.0
             if gap > 0.25:
-                rows.append((c, f"Snittet er flyttet {gap:.1f} standardavvik"))
+                rows.append((c, f"The mean has moved {gap:.1f} standard deviations"))
         elif not pd.api.types.is_numeric_dtype(a):
             new = ~b.dropna().astype(str).isin(a.dropna().astype(str).unique())
             if new.mean() > 0.05:
-                rows.append((c, f"{new.mean():.0%} av test har verdier som ikke finnes i train"))
+                rows.append((c, f"{new.mean():.0%} of test has values that do not exist in train"))
         if b.isna().mean() - a.isna().mean() > 0.1:
-            rows.append((c, f"Mangler oftere i test: {b.isna().mean():.0%} mot {a.isna().mean():.0%}"))
-    return pd.DataFrame(rows, columns=["Kolonne", "Forskjell"])
+            rows.append((c, f"Missing more often in test: {b.isna().mean():.0%} vs {a.isna().mean():.0%}"))
+    return pd.DataFrame(rows, columns=["Column", "Difference"])
 
 
 def _score(metric: str, y, out, labels) -> float:
@@ -101,15 +101,15 @@ def compete(train: pd.DataFrame, test: pd.DataFrame, target: str, features: list
         y = y.astype("int64")
     labels = sorted(y.unique(), key=lambda v: (str(type(v)), v)) if classes else []
     if classes and y.value_counts().min() < 2:
-        raise ValueError("En klasse har bare én rad i train og kan ikke valideres.")
+        raise ValueError("One class has only one row in train and cannot be validated.")
     if classes and len(labels) > 50:
-        raise ValueError(f"Målet har {len(labels)} klasser. Velg et mål for tall, for eksempel RMSE.")
+        raise ValueError(f"The target has {len(labels)} classes. Choose a metric for numbers, such as RMSE.")
     log = metric == "RMSLE"
     if log and (y < 0).any():
-        raise ValueError("RMSLE krever at målet ikke er negativt.")
+        raise ValueError("RMSLE requires a target that is not negative.")
     missing = [c for c in features if c not in test]
     if missing or not features:
-        raise ValueError(f"Finnes ikke i test: {', '.join(missing)}" if missing else "Velg minst én forklaringsvariabel.")
+        raise ValueError(f"Not in test: {', '.join(missing)}" if missing else "Choose at least one feature.")
 
     schema = build_schema(d[features])
     X, X_test = coerce_frame(d[features], schema), coerce_frame(test[features], schema)
@@ -151,7 +151,7 @@ def compete(train: pd.DataFrame, test: pd.DataFrame, target: str, features: list
     for m, v in held.items():
         per_fold = [_score(metric, y.iloc[va], v[va], labels) for _, va in split if not classes or y.iloc[va].nunique() == len(labels)
                     or metric not in ("ROC-AUC",)]
-        rows.append({"Modell": m, metric: _score(metric, y, v, labels), "Spredning mellom delene": float(np.std(per_fold))})
+        rows.append({"Model": m, metric: _score(metric, y, v, labels), "Spread between the folds": float(np.std(per_fold))})
     # The simplest guess: the middle value or the most common class
     if classes:
         share = y.value_counts(normalize=True).reindex(labels).to_numpy()
@@ -159,7 +159,7 @@ def compete(train: pd.DataFrame, test: pd.DataFrame, target: str, features: list
     else:
         guess = np.full(len(y), np.expm1(np.log1p(y).mean()) if log else y.median() if metric == "MAE" else y.mean())
     table = pd.DataFrame(rows).sort_values(metric, ascending=not better, ignore_index=True)
-    return {"table": table, "best": table.Modell[0], "out": out, "labels": labels, "metric": metric, "higher": better,
+    return {"table": table, "best": table.Model[0], "out": out, "labels": labels, "metric": metric, "higher": better,
             "baseline": _score(metric, y, guess, labels), "folds": len(split), "target": target, "test_index": test.index}
 
 
@@ -185,15 +185,15 @@ def submission(result: dict, model: str, test: pd.DataFrame, id_col: str | None,
 
 def problems(sub: pd.DataFrame, sample: pd.DataFrame | None) -> list:
     """What would make the upload fail."""
-    out = [f"Tomme verdier i {c}" for c in sub if sub[c].isna().any()]
+    out = [f"Empty values in {c}" for c in sub if sub[c].isna().any()]
     if sample is None:
         return out
     if list(sub.columns) != list(sample.columns):
-        out.append(f"Kolonnene er {list(sub.columns)}, men eksempelfilen har {list(sample.columns)}")
+        out.append(f"The columns are {list(sub.columns)}, but the sample file has {list(sample.columns)}")
     if len(sub) != len(sample):
-        out.append(f"{len(sub):,} rader, men eksempelfilen har {len(sample):,}")
+        out.append(f"{len(sub):,} rows, but the sample file has {len(sample):,}")
     elif sub.columns[0] in sample and set(sub.iloc[:, 0]) != set(sample[sub.columns[0]]):
-        out.append(f"Verdiene i {sub.columns[0]} er ikke de samme som i eksempelfilen")
+        out.append(f"The values in {sub.columns[0]} are not the same as in the sample file")
     return out
 
 

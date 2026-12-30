@@ -18,7 +18,7 @@ def test_the_trend_is_removed_and_the_season_stays():
 
 
 def test_a_straight_line_has_nothing_left():
-    with pytest.raises(ValueError, match="trenden er fjernet"):
+    with pytest.raises(ValueError, match="the trend is removed"):
         compute_acf_pacf(pd.Series(0.1 * T))
 
 

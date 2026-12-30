@@ -56,18 +56,18 @@ def test_both_models_are_tested_on_the_same_dates():
 @pytest.mark.parametrize("k", ["u", "m"])
 def test_both_models_in_the_app(monkeypatch, tmp_path, k):
     at = open_app(monkeypatch, tmp_path, "financial_test_data.csv", PARTS[4])
-    at.selectbox(key=f"ts_{k}_freq").select("Ukentlig (W)").run()
+    at.selectbox(key=f"ts_{k}_freq").select("Weekly (W)").run()
     clean(at.pills(key=f"ts_{k}_model").set_value(["SARIMAX", "Prophet"]).run())
     clean(at.button(key=f"btn_run_{k}_sarimax").click().run())
     clean(at.button(key=f"btn_run_{k}_backtest").click().run())
-    assert [m.label for m in at.metric].count("Snittfeil (MAE)") == 2
-    assert any("Modell" in d.value.columns and len(d.value) == 3 for d in at.dataframe)
+    assert [m.label for m in at.metric].count("Mean error (MAE)") == 2
+    assert any("Model" in d.value.columns and len(d.value) == 3 for d in at.dataframe)
 
 
 def test_works_without_the_package(monkeypatch, tmp_path):
     monkeypatch.setattr(pm, "available", lambda: False)
     at = clean(open_app(monkeypatch, tmp_path, "financial_test_data.csv", PARTS[4]))
-    assert any("ikke installert" in c.value for c in at.caption)
+    assert any("not installed" in c.value for c in at.caption)
 
 
 def test_parts_chart_for_daily_data_with_holidays_and_growing_season():

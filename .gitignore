@@ -11,6 +11,7 @@ __pycache__/
 data/cache/
 data/uploads/
 data/modell_*
+data/model_*
 mlops/
 outputs/
 *.log

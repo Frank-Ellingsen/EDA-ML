@@ -33,12 +33,12 @@ def test_a_test_never_sees_later_values(monkeypatch):
     rng = np.random.default_rng(1)
     y = monthly(rng.normal(50, 5, 60))
     x = pd.DataFrame({"x": rng.normal(0, 1, 60)}, index=y.index)
-    first = ts.backtest_sarimax(y, x, "Historisk snitt", horizon=3, tests=3)["rows"]
+    first = ts.backtest_sarimax(y, x, "Historical mean", horizon=3, tests=3)["rows"]
     start = first.trained_to.min()
     y2, x2 = y.copy(), x.copy()
     y2[y2.index > start] += 1000
     x2[x2.index > start] += 1000
-    second = ts.backtest_sarimax(y2, x2, "Historisk snitt", horizon=3, tests=3)["rows"]
+    second = ts.backtest_sarimax(y2, x2, "Historical mean", horizon=3, tests=3)["rows"]
     pick = lambda d: d[d.trained_to == start].forecast
     np.testing.assert_allclose(pick(first), pick(second))
 
@@ -54,7 +54,7 @@ def test_gaps_short_series_and_failed_dates(monkeypatch):
     y = monthly(np.arange(40.0))
     y.iloc[-2] = np.nan
     assert len(ts.backtest_sarimax(y, horizon=4, tests=2)["rows"]) == 7      # empty period is not scored
-    with pytest.raises(ValueError, match="for kort"):
+    with pytest.raises(ValueError, match="too short"):
         ts.backtest_sarimax(y.iloc[:14], horizon=6)
     fit, calls = ts._fit, []
 
@@ -71,10 +71,10 @@ def test_gaps_short_series_and_failed_dates(monkeypatch):
 @pytest.mark.parametrize("k", ["u", "m"])
 def test_backtest_in_the_app(monkeypatch, tmp_path, k):
     at = open_app(monkeypatch, tmp_path, "financial_test_data.csv", PARTS[4])
-    at.selectbox(key=f"ts_{k}_freq").select("Ukentlig (W)").run()
+    at.selectbox(key=f"ts_{k}_freq").select("Weekly (W)").run()
     clean(at.button(key=f"btn_run_{k}_sarimax").click().run())
     clean(at.button(key=f"btn_run_{k}_backtest").click().run())
     labels = [m.label for m in at.metric]
-    assert "Snittfeil (MAE)" in labels and "Feil på testperioder (MAE)" in labels      # both results stay
+    assert "Mean error (MAE)" in labels and "Error on test periods (MAE)" in labels      # both results stay
     at.slider(key=f"ts_{k}_horizon").set_value(1).run()
-    assert "Snittfeil (MAE)" not in [m.label for m in clean(at).metric]                # other settings: old result is gone
+    assert "Mean error (MAE)" not in [m.label for m in clean(at).metric]                # other settings: old result is gone

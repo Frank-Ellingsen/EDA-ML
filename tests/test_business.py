@@ -46,8 +46,8 @@ def test_every_split_adds_up_to_the_change(df, roles):
     a, z = pd.Period("2025-04"), pd.Period("2025-05")
     diff = periods.Sum[z] - periods.Sum[a]
     assert periods.Sum.sum() == pytest.approx(df.sum_kr.sum())
-    for got in (b.contributions(d, df.region, a, z).Endring.sum(), b.driver_tree(d, a, z).Bidrag.sum(), b.price_volume_mix(d, a, z).sum(),
-                b.driver_tree(b.prepare(df, replace(roles, order=None, customer=None)), a, z).Bidrag.sum()):
+    for got in (b.contributions(d, df.region, a, z).Change.sum(), b.driver_tree(d, a, z).Contribution.sum(), b.price_volume_mix(d, a, z).sum(),
+                b.driver_tree(b.prepare(df, replace(roles, order=None, customer=None)), a, z).Contribution.sum()):
         assert got == pytest.approx(diff)
 
 
@@ -55,9 +55,9 @@ def test_price_volume_mix_separates_the_three():
     t = pd.to_datetime(["2025-01-10", "2025-01-10", "2025-02-10", "2025-02-10"])
     split = lambda q, amount: b.price_volume_mix(pd.DataFrame({"t": t, "product": list("abab"), "quantity": q, "amount": amount}, dtype=None), pd.Period("2025-01"), pd.Period("2025-02")).round(6)
     price, volume, mix = split([10., 10, 10, 10], [100., 200, 120, 200]), split([10., 10, 20, 20], [100., 200, 200, 400]), split([10., 10, 5, 15], [100., 200, 50, 300])
-    assert price["Pris"] == 20 and price.sum() == 20
-    assert volume["Volum"] == 300 and volume.sum() == 300
-    assert mix["Miks"] == 50 and mix.sum() == 50
+    assert price["Price"] == 20 and price.sum() == 20
+    assert volume["Volume"] == 300 and volume.sum() == 300
+    assert mix["Mix"] == 50 and mix.sum() == 50
 
 
 def test_incomplete_period_is_not_compared(df, roles):
@@ -74,13 +74,13 @@ def test_running_totals_become_amounts_per_period():
     rows = [(m, u, u * 10.5 * m.month) for u in (1, 2, 3) for m in months]
     d = pd.DataFrame(rows, columns=["dag", "enhet", "sum_hittil"])
     flow, note = b.to_flow(d, "dag", "sum_hittil")
-    assert "hittil i år" in note and flow.groupby(d.dag).sum().round(6).eq(63).all()
+    assert "year to date" in note and flow.groupby(d.dag).sum().round(6).eq(63).all()
 
 
 def test_abc_and_customers(df, roles):
     d = b.prepare(df, roles)
     t = b.abc(d, df.p)
-    assert t.Andel.sum() == pytest.approx(1) and t.Klasse.iloc[0] == "A" and t["Løpende andel"][t.Klasse == "A"].iloc[-1] >= 0.8
+    assert t.Share.sum() == pytest.approx(1) and t.Class.iloc[0] == "A" and t["Running share"][t.Class == "A"].iloc[-1] >= 0.8
     r = b.rfm(d)
     assert len(r) == df.k.nunique() and r.Sum.sum() == pytest.approx(df.sum_kr.sum()) and set(r.Segment) <= set(b.SEGMENTS)
     share, size = b.cohorts(d)
@@ -96,10 +96,10 @@ def test_pairs_and_funnel():
     rows = [(i, p) for i in range(40) for p in (("brød", "smør") if i < 20 else ("melk",))]
     d = pd.DataFrame(rows, columns=["order", "product"])
     t = b.pairs(d, least=5)
-    assert len(t) == 1 and t.Lift[0] == 2 and t["Andel som tar begge"][0] == 1 and t["Andel av alle kjøp"][0] == 0.5
+    assert len(t) == 1 and t.Lift[0] == 2 and t["Share that take both"][0] == 1 and t["Share of all purchases"][0] == 0.5
     steps = pd.DataFrame([(i, s) for i in range(100) for s in ["hjem", "kurv", "betalt"][:1 + (i < 50) + (i < 10)]], columns=["c", "s"])
     assert b.suggest_steps(steps.c, steps.s) == ["hjem", "kurv", "betalt"]
-    assert list(b.funnel(steps.c, steps.s, ["hjem", "kurv", "betalt"]).Antall) == [100, 50, 10]
+    assert list(b.funnel(steps.c, steps.s, ["hjem", "kurv", "betalt"]).Count) == [100, 50, 10]
 
 
 def test_report_exports(df, roles):
@@ -110,12 +110,12 @@ def test_report_exports(df, roles):
     found = rp.findings(df, d, roles, "Salg", periods, inc, s, b.dimensions(df, roles))
     assert {f.key for f in found} >= {"trend", "group", "driver", "abc", "customers"} and all(f.image for f in found)
     figures = rp.key_figures("Salg", s, False, s.now.Sum - 100)
-    budget = next(f for f in figures if "budsjett" in f[0])
+    budget = next(f for f in figures if "budget" in f[0])
     assert budget[1] == "+100" and budget[3] == rp.BAD          # overspend is positive and red
     r = rp.Report("<b>Tittel</b>", rp.headline("Salg", s), "Hvorfor?", "Ledelsen", figures, found, ["Merknad"],
-                  pd.DataFrame({"Tiltak": ["Ring", None], "Ansvarlig": ["Salgssjef", None], "Frist": [pd.Timestamp("2026-02-01"), pd.NaT]}))
+                  pd.DataFrame({"Actions": ["Ring", None], "Ansvarlig": ["Salgssjef", None], "Deadline": [pd.Timestamp("2026-02-01"), pd.NaT]}))
     html = rp.to_html(r)
-    assert "&lt;b&gt;Tittel" in html and "<b>Tittel" not in html and "http" not in re.sub(r"base64,[^\"]+", "", html) and "01.02.2026" in html
+    assert "&lt;b&gt;Tittel" in html and "<b>Tittel" not in html and "http" not in re.sub(r"base64,[^\"]+", "", html) and "01 Feb 2026" in html
     deck = Presentation(io.BytesIO(rp.to_pptx(r)))
     assert len(deck.slides) == len(found) + 3 and all(x.shapes.title.text for x in deck.slides)
 

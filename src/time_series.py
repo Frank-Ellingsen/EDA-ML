@@ -15,10 +15,10 @@ def run_adf_test(series: pd.Series) -> dict:
     """Executes the Augmented Dickey-Fuller test for stationarity."""
     clean_s = series.dropna()
     if len(clean_s) < 10:
-        return {"error": "Under 10 datapunkter er tilgjengelig for ADF-test."}
+        return {"error": "Fewer than 10 data points are available for the ADF test."}
     
     if clean_s.nunique() == 1:
-        return {"error": "Alle verdiene er like, så det er ingenting å teste."}
+        return {"error": "All the values are equal, so there is nothing to test."}
 
     res = adfuller(clean_s)
     p_val = res[1]
@@ -31,7 +31,7 @@ def run_adf_test(series: pd.Series) -> dict:
         "n_obs": int(res[3]),
         "critical_values": {k: float(v) for k, v in res[4].items()},
         "is_stationary": is_stat,
-        "interpretation": "Serien er stasjonær (p < 0.05)." if is_stat else "Serien er IKKE stasjonær (p >= 0.05) – differensiering kreves."
+        "interpretation": "The series is stationary (p < 0.05)." if is_stat else "The series is NOT stationary (p >= 0.05) – differencing is needed."
     }
 
 
@@ -54,9 +54,9 @@ def compute_acf_pacf(series: pd.Series, nlags: int = 20, diff: int = 1):
     for _ in range(diff):
         clean_s = clean_s.diff().dropna()
     if len(clean_s) < 6:
-        raise ValueError("Minst 6 verdier trengs.")
+        raise ValueError("At least 6 values are needed.")
     if clean_s.std() <= 1e-9 * max(1.0, series.abs().max()):
-        raise ValueError("Alle verdiene er like" + (" når trenden er fjernet" if diff else "") + ", så det er ingen mønstre å vise.")
+        raise ValueError("All the values are equal" + (" once the trend is removed" if diff else "") + ", so there is no pattern to show.")
     basis = {0: "", 1: " · change from the period before", 2: " · differenced twice"}[diff]
     max_lags = min(nlags, (len(clean_s) // 2) - 1)
     if max_lags < 2:
@@ -135,7 +135,7 @@ def season_type(series: pd.Series, period: int) -> str:
     return "multiplicative" if left_mul < 0.9 * left else "additive"
 
 
-FREQUENCIES = {"Per time (H)": "H", "Daglig (D)": "D", "Ukentlig (W)": "W", "Månedlig (MS)": "MS", "Kvartalsvis (QS)": "QS", "Årlig (YS)": "YS"}
+FREQUENCIES = {"Hourly (H)": "H", "Daily (D)": "D", "Weekly (W)": "W", "Monthly (MS)": "MS", "Quarterly (QS)": "QS", "Yearly (YS)": "YS"}
 
 
 FREQUENCY_LABELS = dict(zip(FREQUENCIES, ["Hour", "Day", "Week", "Month", "Quarter", "Year"]))      # names in time_profile
@@ -158,7 +158,7 @@ def build_dated_series(df: pd.DataFrame, date_col: str, value_cols: list, freq: 
     """
     dates = parse_dates(df[date_col])
     if dates.isna().all():
-        raise ValueError(f"'{date_col}' inneholder ingen gyldige datoer.")
+        raise ValueError(f"'{date_col}' contains no valid dates.")
     data = df.loc[dates.notna(), value_cols].set_index(pd.DatetimeIndex(dates[dates.notna()]))
     grouped = data.resample(freq)
     out = grouped.sum(min_count=1) if how == "sum" else grouped.mean()
@@ -219,9 +219,9 @@ def recent(predict, window: int):
 
 
 SCENARIOS = {
-    "Siste kjente verdi": lambda x, i: x.iloc[-1],
-    "Vekst +2 % per periode": lambda x, i: x.iloc[-1] * 1.02 ** i,
-    "Historisk snitt": lambda x, i: x.mean(),
+    "Last known value": lambda x, i: x.iloc[-1],
+    "Growth +2% per period": lambda x, i: x.iloc[-1] * 1.02 ** i,
+    "Historical mean": lambda x, i: x.mean(),
 }
 
 
@@ -257,7 +257,7 @@ def backtest_origins(n: int, horizon: int, tests: int, min_train: int) -> list:
 def sarimax_min_train(order, seasonal_order) -> int:
     s = seasonal_order[3]
     if s == 1:
-        raise ValueError("Sesongperioden må være 0 eller minst 2.")
+        raise ValueError("The season length must be 0 or at least 2.")
     lost = order[1] + seasonal_order[1] * s
     return max(12, 2 * s, lost + 3 * (order[0] + order[2] + seasonal_order[0] + seasonal_order[2] + 1))
 
@@ -280,8 +280,8 @@ def backtest(series: pd.Series, predict, exog: pd.DataFrame = None, scenario: st
     y = with_data(series)
     origins = backtest_origins(len(y), horizon, tests, min_train)
     if not origins:
-        raise ValueError(f"Serien er for kort: {len(y)} perioder, men testen trenger minst {min_train} til trening og "
-                         f"{horizon} til kontroll. Velg færre perioder fram eller en enklere modell.")
+        raise ValueError(f"The series is too short: {len(y)} periods, but the test needs at least {min_train} for training and "
+                         f"{horizon} for checking. Choose fewer periods ahead or a simpler model.")
     rows, failed = [], []
     for i, k in enumerate(origins):
         train, test = y.iloc[:k], y.iloc[k:k + horizon]
@@ -301,7 +301,7 @@ def backtest(series: pd.Series, predict, exog: pd.DataFrame = None, scenario: st
             progress((i + 1) / len(origins))
     done = pd.concat(rows, ignore_index=True).dropna(subset=["actual"]) if rows else pd.DataFrame()
     if done.empty:
-        raise ValueError("Modellen kunne ikke trenes på noen av testdatoene. Prøv en enklere modell.")
+        raise ValueError("The model could not be trained on any of the test dates. Try a simpler model.")
     done["error"] = done.actual - done.forecast
     done["abs_error"], done["naive_abs_error"] = done.error.abs(), (done.actual - done.naive).abs()
     done["inside"] = done.actual.between(done.lower_ci, done.upper_ci)
@@ -327,13 +327,13 @@ def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.Da
     """
     y = with_data(series)
     if y.notna().sum() < 8:
-        raise ValueError("Minst 8 perioder med data trengs.")
+        raise ValueError("At least 8 periods with data are needed.")
     if s == 1:
-        raise ValueError("Sesongperioden må være 0 eller minst 2.")
+        raise ValueError("The season length must be 0 or at least 2.")
     if exog is not None:
         exog = exog.loc[y.index].ffill().bfill()
         if future_exog is None or len(future_exog) < forecast_steps:
-            raise ValueError("Fremtidige verdier for de eksogene faktorene mangler.")
+            raise ValueError("Future values for the exogenous factors are missing.")
         future_exog = future_exog.iloc[:forecast_steps]
     order, seasonal = (p, d, q), (P, D, Q, s)
     fitted = _fit(y, exog, order, seasonal)
@@ -346,6 +346,6 @@ def fit_sarimax(series: pd.Series, exog: pd.DataFrame = None, future_exog: pd.Da
                "AIC": float(fitted.aic), "BIC": float(fitted.bic)}
     summary = pd.DataFrame([{
         "Exogenous Feature": c, "Coefficient": float(fitted.params[c]), "p-value": float(fitted.pvalues[c]),
-        "Impact": "Statistisk signifikant (p < 0.05)" if fitted.pvalues[c] < 0.05 else "Ikke signifikant"
+        "Impact": "Statistically significant (p < 0.05)" if fitted.pvalues[c] < 0.05 else "Not significant"
     } for c in (exog.columns if exog is not None else [])])
     return fitted, forecast_df, fitted.fittedvalues, metrics, summary

@@ -12,13 +12,13 @@ import pandas as pd
 from src.infer import parse_dates
 
 METHODS = {
-    "remaining_budget": "Resten av året følger budsjettet",
-    "run_rate": "Snitt per måned hittil fortsetter",
-    "spend_ratio": "Forbruksgraden hittil gjelder resten av året",
+    "remaining_budget": "The rest of the year follows the budget",
+    "run_rate": "The mean per month so far continues",
+    "spend_ratio": "The spending rate so far holds for the rest of the year",
 }
 Z80 = 1.2816    # 80 % interval
 MIN_ORIGIN = 3  # months of actuals needed before a forecast is tested
-TOTAL = "Totalt"
+TOTAL = "Total"
 
 
 def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str, units: list[str],

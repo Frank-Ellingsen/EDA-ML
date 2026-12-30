@@ -790,7 +790,7 @@ CHART_CATALOG = {
                      "viz_time.forecast_fan", "viz_time.bar_in_bar", "viz_time.variance_columns",
                      "viz_time.cycle_plot", "viz_time.calendar_heatmap", "viz_time.slope_graph",
                      "viz_time.bump_chart", "viz_time.sparkline_table", "viz_time.small_multiples"],
-        "in_app": "Time Profile (Part I), Line Trend Chart (Part II), time series profile, SARIMAX forecasts, budget & year-end forecast, drift over time",
+        "in_app": "Time Profile (Data quality), Line Trend Chart (Explore data), time series profile, SARIMAX forecasts, budget & year-end forecast, drift over time",
     },
     "Magnitude": {
         "when": "Compare discrete quantities across categories.",

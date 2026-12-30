@@ -48,15 +48,15 @@ def test_false_alarms_and_coverage_are_as_promised():
 def test_warnings_for_skewed_and_dependent_rows():
     status = lambda x: [c for c in t.mean_test(pd.Series(x)).checks if c[1] == t.WATCH]
     assert not status(R.normal(1, 1, 200))
-    assert any("Nok rader" in c[0] for c in status(R.lognormal(0, 1.5, 60)))
-    assert any("Uavhengige" in c[0] for c in status(np.cumsum(R.normal(size=300))))
+    assert any("Enough rows" in c[0] for c in status(R.lognormal(0, 1.5, 60)))
+    assert any("Independent" in c[0] for c in status(np.cumsum(R.normal(size=300))))
 
 
 def test_many_groups():
     d = pd.DataFrame({"g": np.repeat(list("abcd"), 50), "v": np.r_[R.normal(0, 1, 100), R.normal(0, 1, 50), R.normal(2, 3, 50)]})
     m = t.many_means(d, "g", "v")
-    assert m["found"] and m["groups"].Gruppe[0] == "d" and m["pairs"][m["pairs"]["Skiller seg"]].Par.str.contains("d").all()
-    assert (m["pairs"]["p justert"] >= m["pairs"].p).all()
+    assert m["found"] and m["groups"].Group[0] == "d" and m["pairs"][m["pairs"]["Stands out"]].Par.str.contains("d").all()
+    assert (m["pairs"]["p adjusted"] >= m["pairs"].p).all()
     two = d[d.g.isin(["a", "d"])]
     assert t.many_means(two, "g", "v")["p"] == pytest.approx(stats.ttest_ind(two.v[two.g == "a"], two.v[two.g == "d"], equal_var=False).pvalue)
 
@@ -65,7 +65,7 @@ def test_association():
     a = pd.Series(R.choice(["x", "y"], 600))
     linked = pd.Series(np.where(R.random(600) < 0.8, a, "z"))
     r = t.association(a, linked)
-    assert r["found"] and r["word"] == "stor" and r["more"].loc["x", "x"] > 5 and r["p"] == pytest.approx(stats.chi2_contingency(r["seen"], correction=False)[1])
+    assert r["found"] and r["word"] == "large" and r["more"].loc["x", "x"] > 5 and r["p"] == pytest.approx(stats.chi2_contingency(r["seen"], correction=False)[1])
     assert not t.association(pd.Series(["x", "y"] * 300), pd.Series(np.repeat(["u", "v"], 300)))["found"]
     with pytest.raises(ValueError):
         t.association(a, pd.Series(["same"] * 600))
@@ -85,8 +85,8 @@ def test_description_and_frequency():
     assert (d["mean"], d["median"], d["mode"], d["missing"], d["outliers"], d["range"]) == (21.6, 2, 2, 1, 1, 99)
     assert t.describe(pd.Series([-5, 5, 6.0]))["cv"] is None            # relative spread has no meaning across zero
     f = t.frequency(A, 6)
-    assert f.Antall.sum() == 40 and len(f) == 6 and f.Kumulativ.iloc[-1] == pytest.approx(1)
-    assert t.frequency(pd.Series(list("aab"))).Verdi.tolist() == ["a", "b"]
+    assert f.Count.sum() == 40 and len(f) == 6 and f.Cumulative.iloc[-1] == pytest.approx(1)
+    assert t.frequency(pd.Series(list("aab"))).Value.tolist() == ["a", "b"]
 
 
 def test_normal_curve_and_sample_means():
@@ -104,8 +104,8 @@ def test_regression_and_prediction():
     d = pd.DataFrame({"x": R.normal(100, 10, n), "g": R.choice(["a", "b", "b"], n), "k": 1})
     d["y"] = 5 + 2 * d.x + 30 * (d.g == "a") + R.normal(0, 4, n)
     r = t.regression(d, "y", ["x", "g", "k"])
-    c = r["table"].set_index("Ledd")
-    assert c.Koeffisient["x"] == pytest.approx(2, abs=0.1) and c.Koeffisient["g = a"] == pytest.approx(30, abs=2) and r["base"]["g"] == "b"
+    c = r["table"].set_index("Term")
+    assert c.Coefficient["x"] == pytest.approx(2, abs=0.1) and c.Coefficient["g = a"] == pytest.approx(30, abs=2) and r["base"]["g"] == "b"
     p = t.predict(r, {"x": 100, "g": "a", "k": 1})
     assert p["value"] == pytest.approx(235, abs=2) and p["row"][0] < p["mean"][0] < p["mean"][1] < p["row"][1] and not p["outside"]
     assert t.predict(r, {"x": 300, "g": "b"})["outside"] == ["x"]
@@ -125,5 +125,5 @@ def test_the_pair_measured_twice_is_found():
 @pytest.mark.parametrize("call", [lambda: t.mean_test(pd.Series([1, 1, 1, 1])), lambda: t.mean_test(pd.Series([1.0])), lambda: t.two_shares(0, 9, 0, 9),
                                   lambda: t.regression(pd.DataFrame({"a": [1] * 9, "b": range(9)}), "a", ["b"]), lambda: t.rows_for_margin(0, 0.95, sd=1)])
 def test_data_without_an_answer_is_explained(call):
-    with pytest.raises(ValueError, match="[a-zæøå]{3}"):
+    with pytest.raises(ValueError, match="[a-z]{3}"):
         call()

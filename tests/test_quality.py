@@ -12,20 +12,20 @@ R = np.random.default_rng(0)
 
 
 def findings(df):
-    return set(q.check(df)[["Kolonne", "Funn"]].itertuples(index=False, name=None))
+    return set(q.check(df)[["Column", "Finding"]].itertuples(index=False, name=None))
 
 
 def test_planted_problems_are_found_and_clean_data_is_quiet():
     n = 400
     clean = pd.DataFrame({"a": R.normal(50, 5, n).clip(37, 63), "b": R.choice(["north", "south"], n)})
-    assert q.check(clean).empty or findings(clean) <= {("a", "Mulig avkuttet måling")}
+    assert q.check(clean).empty or findings(clean) <= {("a", "Possible censored measurement")}
     bad = pd.DataFrame({"cap": np.minimum(R.normal(50, 10, n), 55), "gap": np.where(np.arange(n) % 2, np.nan, 1.5 + np.arange(n)),
                         "txt": ["North", "north ", "South", "Marketing"] * 99 + ["Marketting"] * 4, "same": 1})
     bad.loc[3, "gap"] = 1e6
     got = findings(bad)
-    assert {("cap", "Mulig avkuttet måling"), ("gap", "Manglende verdier"), ("gap", "Uteliggere"), ("txt", "Ulik skrivemåte"),
-            ("same", "Samme verdi i alle rader")} <= got
-    assert q.check(bad).Alvor[0] == "Bør rettes"
+    assert {("cap", "Possible censored measurement"), ("gap", "Missing values"), ("gap", "Outliers"), ("txt", "Inconsistent spelling"),
+            ("same", "Same value in every row")} <= got
+    assert q.check(bad).Severity[0] == "Should be fixed"
 
 
 def test_different_codes_are_not_typos():
@@ -44,12 +44,12 @@ def test_vif_and_assumptions():
     v = vif(x)
     assert v["b"] < 1.1 and v["a"] > 50 and np.isinf(vif(x.assign(d=x.a * 2))["d"])
     y = 3 * x.a + R.normal(size=500)
-    status = lambda y, fit, X=x[["a", "b"]]: regression_checks(X, y, fit, 0.9, list(X))["table"].set_index("Forutsetning").Status
+    status = lambda y, fit, X=x[["a", "b"]]: regression_checks(X, y, fit, 0.9, list(X))["table"].set_index("Assumption").Status
     assert status(y, 3 * x.a).str.startswith("✅").all()
-    assert status(x.a ** 2 + 3 * x.a + R.normal(0, .3, 500), 3 * x.a + 1)["Rett linje"].startswith("❌")
-    assert status(3 * x.a + np.cumsum(R.normal(size=500)), 3 * x.a)["Uavhengige feil"].startswith("❌")
+    assert status(x.a ** 2 + 3 * x.a + R.normal(0, .3, 500), 3 * x.a + 1)["Straight line"].startswith("❌")
+    assert status(3 * x.a + np.cumsum(R.normal(size=500)), 3 * x.a)["Independent errors"].startswith("❌")
     wide = pd.DataFrame({"a": np.r_[R.normal(size=99), 50]})
-    assert status(np.r_[R.normal(size=99), 80], wide.a, wide)["Ingen rad styrer alene"].startswith("❌")
+    assert status(np.r_[R.normal(size=99), 80], wide.a, wide)["No single row decides"].startswith("❌")
 
 
 @pytest.mark.parametrize("model", ["Linear Regression (OLS)", "Random Forest", "Gradient Boosting"])
@@ -81,6 +81,30 @@ def test_text_labels_and_similar_texts():
     assert tm.label_columns(d, "t") == ["l"]
     for m in tm.MODELS:
         r = tm.classify(d, "t", "l", m)
-        assert r["accuracy"] == 1 and "parcel" in r["words"].set_index("Klasse").iloc[:, 0]["post"]
-    assert tm.similar(d.t, "broken parcel").Tekst.str.contains("parcel").all()
+        assert r["accuracy"] == 1 and "parcel" in r["words"].set_index("Class").iloc[:, 0]["post"]
+    assert tm.similar(d.t, "broken parcel").Text.str.contains("parcel").all()
     assert tm.similar(d.t, "zzz").empty
+
+
+def test_every_category_is_counted_with_its_name():
+    df = pd.DataFrame({"k1": ["å", "å", "b", None, " "], "k2": pd.Categorical(["x"] * 5, categories=["x", "unused"]), "k3": [0, 1, 1, 1, 0]})
+    t = q.categories(df, ["k1", "k2", "k3"])
+    assert list(t[["Column", "Value", "Rows"]].itertuples(index=False, name=None)) == [
+        ("k1", "å", 2), ("k1", "b", 1), ("k1", "(blank text)", 1), ("k1", "(missing)", 1), ("k2", "x", 5), ("k3", "1", 3), ("k3", "0", 2)]
+    assert (t.groupby("Column").Rows.sum() == len(df)).all() and (t.groupby("Column").Share.sum().round(9) == 1).all()
+    assert q.categories(df, []).empty and q.categories(df.head(0), ["k1"]).empty
+
+
+def test_the_categories_are_on_the_page():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import pandas as pd
+        from src.ui import quality_page
+        df = pd.DataFrame({"who": ["Ann", "Bo", "Bo", None], "what": ["film", "film", "book", "game"]})
+        quality_page.render_categories(df, ["who", "what"], "f")
+        quality_page.render_categories(df, [], "g")
+    at = AppTest.from_function(draw).run()
+    assert not at.exception and at.metric[0].value == "5" and len(at.dataframe[1].value) == 6
+    at.selectbox[0].set_value("who").run()
+    assert not at.exception and list(at.dataframe[1].value.Value) == ["Bo", "Ann", "(missing)"]

@@ -9,8 +9,8 @@ import pandas as pd
 
 from src.infer import is_identifier
 
-ORDER = {"Bør rettes": 0, "Vurder": 1, "Til info": 2}
-COLUMNS = ["Alvor", "Kolonne", "Funn", "Detaljer", "Hva du kan gjøre"]
+ORDER = {"Should be fixed": 0, "Consider": 1, "For information": 2}
+COLUMNS = ["Severity", "Column", "Finding", "Details", "What you can do"]
 
 
 def row_key(df: pd.DataFrame) -> list:
@@ -52,7 +52,7 @@ def _limit(v: pd.Series) -> tuple | None:
         return None
     counts = v.value_counts()
     usual = counts.median()
-    for value, side in ((v.max(), "høyeste"), (v.min(), "laveste")):
+    for value, side in ((v.max(), "highest"), (v.min(), "lowest")):
         if counts[value] >= max(0.03 * len(v), 5 * usual, 10):
             return value, side, counts[value] / len(v)
     return None
@@ -75,13 +75,13 @@ def check(df: pd.DataFrame) -> pd.DataFrame:
         v = s.dropna()
         empty = 1 - len(v) / n
         if empty:
-            add("Bør rettes" if empty > 0.3 else "Vurder", c, "Manglende verdier", f"{len(df) - len(v):,} rader ({empty:.1%})",
-                "Finn ut hvorfor de mangler. Tom er ikke det samme som 0.")
+            add("Should be fixed" if empty > 0.3 else "Consider", c, "Missing values", f"{len(df) - len(v):,} rows ({empty:.1%})",
+                "Find out why they are missing. Empty is not the same as 0.")
         if v.nunique() == 1:
-            add("Vurder", c, "Samme verdi i alle rader", str(v.iloc[0])[:40], "Gir ingen informasjon. Utelat fra modeller.")
+            add("Consider", c, "Same value in every row", str(v.iloc[0])[:40], "Gives no information. Leave it out of models.")
             continue
         if len(v) and is_identifier(s, df):
-            add("Til info", c, "Ser ut som en ID", f"{v.nunique():,} ulike verdier", "Ikke regn snitt, og ikke bruk som forklaringsvariabel.")
+            add("For information", c, "Looks like an ID", f"{v.nunique():,} different values", "Do not average it, and do not use it as a feature.")
             continue
         if pd.api.types.is_bool_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
             continue
@@ -91,14 +91,28 @@ def check(df: pd.DataFrame) -> pd.DataFrame:
             if len(v) < 10:
                 continue
             if hit := _limit(v):
-                add("Vurder", c, "Mulig avkuttet måling", f"{hit[2]:.1%} av radene har {hit[1]} verdi, {hit[0]:g}",
-                    "Kan være en grense i kilden. Sanne verdier kan ligge utenfor.")
+                add("Consider", c, "Possible censored measurement", f"{hit[2]:.1%} of the rows have the {hit[1]} value, {hit[0]:g}",
+                    "May be a limit in the source. True values can lie beyond it.")
             wide, far = outliers(v)
             if v.nunique() > 10 and far:
-                add("Vurder", c, "Uteliggere", f"{far:,} over 3 standardavvik fra snittet, {wide:,} utenfor 1,5 × IQR",
-                    "Sjekk om de er feil eller ekte. Bruk median hvis de er ekte.")
+                add("Consider", c, "Outliers", f"{far:,} more than 3 standard deviations from the mean, {wide:,} outside 1.5 × IQR",
+                    "Check whether they are errors or real. Use the median if they are real.")
         else:
             for g in spelling_variants(s)[:5]:
-                add("Bør rettes", c, "Ulik skrivemåte", " / ".join(map(str, g[:4])), "Slå sammen hvis de betyr det samme.")
+                add("Should be fixed", c, "Inconsistent spelling", " / ".join(map(str, g[:4])), "Merge them if they mean the same.")
     out = pd.DataFrame(rows, columns=COLUMNS)
-    return out.sort_values("Alvor", key=lambda a: a.map(ORDER), kind="stable").reset_index(drop=True)
+    return out.sort_values("Severity", key=lambda a: a.map(ORDER), kind="stable").reset_index(drop=True)
+
+
+def categories(df: pd.DataFrame, columns: list) -> pd.DataFrame:
+    """One row per value in each column: column, value, rows and share of all rows. The most common first, missing values last."""
+    parts = []
+    for c in columns:
+        n = df[c].value_counts()
+        n = n[n > 0]                     # category columns also list values that are not in use
+        names = [str(v) if str(v).strip() else "(blank text)" for v in n.index]
+        parts.append(pd.DataFrame({"Column": str(c), "Value": names, "Rows": n.to_numpy()}))
+        if missing := int(df[c].isna().sum()):
+            parts.append(pd.DataFrame({"Column": [str(c)], "Value": ["(missing)"], "Rows": [missing]}))
+    out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame({"Column": [], "Value": [], "Rows": []})
+    return out.assign(Share=out.Rows / max(len(df), 1))

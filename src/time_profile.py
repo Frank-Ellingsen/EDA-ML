@@ -1,5 +1,5 @@
 """
-Calculations for the interactive time charts in Part I and Part II.
+Calculations for the interactive time charts on the Data quality and Explore data pages.
 
 One row per period on a complete time axis. Periods without data are NaN, never 0.
 """

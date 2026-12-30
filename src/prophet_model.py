@@ -9,7 +9,7 @@ import pandas as pd
 
 MIN_TRAIN = 12
 PER_YEAR = {"H": 8760, "D": 365, "W": 52, "M": 12, "Q": 4, "Y": 1, "A": 1}     # pandas 2.1 calls yearly data A
-PARTS = {"trend": "Trend", "yearly": "Årssesong", "weekly": "Ukesesong", "daily": "Døgnsesong", "holidays": "Helligdager"}
+PARTS = {"trend": "Trend", "yearly": "Yearly season", "weekly": "Weekly season", "daily": "Daily season", "holidays": "Holidays"}
 
 
 def available() -> bool:

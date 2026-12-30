@@ -39,7 +39,7 @@ def classify(df: pd.DataFrame, text: str, label: str, model: str = "Naïve Bayes
     counts = d[label].value_counts()
     d = d[d[label].isin(counts[counts >= 2].index)]
     if d[label].nunique() < 2 or len(d) < 20:
-        raise ValueError("Trenger minst 20 tekster og to klasser med flere tekster i hver.")
+        raise ValueError("Needs at least 20 texts and two classes with several texts in each.")
     texts, y = d[text].astype(str), d[label].astype(str)
     _need_words(texts)
     X_tr, X_te, y_tr, y_te = split_data(texts, y, stratify=True)
@@ -51,10 +51,10 @@ def classify(df: pd.DataFrame, text: str, label: str, model: str = "Naïve Bayes
     else:
         p = est.feature_log_prob_
         w = p - (p.sum(axis=0) - p) / (len(p) - 1)
-    words = pd.DataFrame({"Klasse": est.classes_, "Ord som taler for klassen": [", ".join(names[np.argsort(-r)[:10]]) for r in w]})
+    words = pd.DataFrame({"Class": est.classes_, "Words that point to the class": [", ".join(names[np.argsort(-r)[:10]]) for r in w]})
     labels = list(est.classes_)
     accuracy, base = float((pred == y_te).mean()), float(y_te.value_counts(normalize=True).max())
-    wrong = pd.DataFrame({"Tekst": X_te, "Fasit": y_te, "Modellen": pred})[pred != y_te]
+    wrong = pd.DataFrame({"Text": X_te, "True class": y_te, "The model": pred})[pred != y_te]
     return {"accuracy": accuracy, "baseline": base, "f1": float(f1_score(y_te, pred, average="macro")), "words": words, "wrong": wrong,
             "n_test": len(y_te), "model": pipe,
             "fig": ft.confusion_matrix_plot(confusion_matrix(y_te, pred, labels=labels), labels,
@@ -69,4 +69,4 @@ def similar(texts: pd.Series, query: str, top: int = 10) -> pd.DataFrame:
     m = v.fit_transform(t)
     score = pd.Series((m @ v.transform([query]).T).toarray().ravel(), index=t.index).sort_values(ascending=False)
     score = score[score > 0].head(top)
-    return pd.DataFrame({"Likhet": score.round(3), "Tekst": t[score.index]})
+    return pd.DataFrame({"Similarity": score.round(3), "Text": t[score.index]})

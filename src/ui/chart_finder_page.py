@@ -1,4 +1,4 @@
-"""PART II: Chart Finder. Purpose -> charts that fit the data -> the chart on the user's own data."""
+"""Explore data: Chart Finder. Purpose -> charts that fit the data -> the chart on the user's own data."""
 import io
 from types import SimpleNamespace
 
@@ -108,4 +108,4 @@ def render(df):
     png = io.BytesIO()
     fig.savefig(png, format="png", dpi=160, bbox_inches="tight")
     st.download_button("Download PNG", png.getvalue(), f"{chart.name.lower().replace(' ', '_').replace('/', '-')}.png",
-                       "image/png", key="finder_png")
+                       "image/png", key="finder_png", help=tip("finder_png"))

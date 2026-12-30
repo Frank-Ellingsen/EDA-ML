@@ -37,5 +37,5 @@ def test_sql_cannot_reach_files(tmp_path, query):
 def test_continuous_target_is_refused_with_advice():
     from src.machine_learning import train_and_eval_classifier
     d = pd.DataFrame({"x": range(300), "pay": range(1000, 1300)})
-    with pytest.raises(ValueError, match="regresjon"):
+    with pytest.raises(ValueError, match="regression"):
         train_and_eval_classifier(d[["x"]], d.pay)

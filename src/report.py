@@ -37,7 +37,7 @@ class Report:
     figures: list = field(default_factory=list)     # (label, value, comparison, tone)
     findings: list = field(default_factory=list)
     notes: list = field(default_factory=list)
-    actions: pd.DataFrame | None = None             # Tiltak, Ansvarlig, Frist
+    actions: pd.DataFrame | None = None             # Actions, Responsible (role), Deadline
     made: date = field(default_factory=date.today)
 
 
@@ -52,11 +52,11 @@ def name_of(p: pd.Period) -> str:
     kind = p.freqstr[0]
     if kind == "M":
         return f"{viz.MONTHS[p.month - 1]} {p.year}"
-    return f"{p.quarter}. kvartal {p.year}" if kind == "Q" else str(p.year) if kind in "AY" else f"uke {p.start_time.isocalendar().week} {p.start_time.isocalendar().year}" if kind == "W" else f"{p.start_time:%d.%m.%Y}"
+    return f"Q{p.quarter} {p.year}" if kind == "Q" else str(p.year) if kind in "AY" else f"week {p.start_time.isocalendar().week} {p.start_time.isocalendar().year}" if kind == "W" else f"{p.start_time:%d %b %Y}"
 
 
 def percent(share) -> str:
-    return "" if share is None else f"{share:+.1%}".replace(".", ",")
+    return "" if share is None else f"{share:+.1%}"
 
 
 def tone(diff, high_is_good: bool) -> str:
@@ -66,28 +66,28 @@ def tone(diff, high_is_good: bool) -> str:
 def headline(name: str, s: b.Status) -> str:
     """One sentence: how much, against the period before and last year."""
     parts = []
-    for other, what in ((s.before, f"mot {name_of(s.period - 1)}"), (s.last_year, "mot samme periode i fjor")):
+    for other, what in ((s.before, f"vs {name_of(s.period - 1)}"), (s.last_year, "vs the same period last year")):
         diff, share = b.change(s.now.Sum, None if other is None else other.Sum)
         if diff is not None:
             parts.append(f"{percent(share) or signed(diff)} {what}")
-    return f"{name} ble {compact(s.now.Sum)} i {name_of(s.period)}" + (f", {' og '.join(parts)}." if parts else ".")
+    return f"{name} was {compact(s.now.Sum)} in {name_of(s.period)}" + (f", {' and '.join(parts)}." if parts else ".")
 
 
 def key_figures(name: str, s: b.Status, high_is_good: bool, budget: float | None = None) -> list:
     out = []
     def add(label, value, before, good=True):
         diff, share = b.change(value, before)
-        out.append((label, compact(value), "" if diff is None else f"{percent(share) or signed(diff)} mot perioden før", tone(diff, high_is_good) if good else PLAIN))
+        out.append((label, compact(value), "" if diff is None else f"{percent(share) or signed(diff)} vs the period before", tone(diff, high_is_good) if good else PLAIN))
     was = lambda c: None if s.before is None or c not in s.before else s.before[c]
     add(name, s.now.Sum, was("Sum"))
     if budget is not None:
         diff = s.now.Sum - budget
-        out.append(("Avvik mot budsjett", signed(diff), f"budsjett {compact(budget)}", tone(diff, high_is_good)))
+        out.append(("Variance vs budget", signed(diff), f"budget {compact(budget)}", tone(diff, high_is_good)))
     diff, share = b.change(s.ytd, s.ytd_last_year)
-    out.append(("Hittil i år", compact(s.ytd), "" if diff is None else f"{percent(share) or signed(diff)} mot i fjor", tone(diff, high_is_good)))
-    for c in ("Kunder", "Kjøp", "Per kjøp", "Antall"):
+    out.append(("Year to date", compact(s.ytd), "" if diff is None else f"{percent(share) or signed(diff)} vs last year", tone(diff, high_is_good)))
+    for c in ("Customers", "Purchases", "Per purchase", "Count"):
         if c in s.now:
-            add({"Per kjøp": "Beløp per kjøp", "Antall": "Antall enheter"}.get(c, c), s.now[c], was(c), False)
+            add({"Per purchase": "Amount per purchase", "Count": "Units"}.get(c, c), s.now[c], was(c), False)
     return out[:6]
 
 
@@ -101,38 +101,38 @@ def findings(df, d, roles, name, periods, incomplete, s: b.Status, dims, high_is
         if best and diff:
             c, v, row = best[0]
             table = b.contributions(d, df[c], a, z)
-            up = row.Endring > 0
-            out.append(Finding("group", f"{v} ({c}) {'økte' if up else 'falt' if row.Endring < 0 else 'sto stille'} {'' if not row.Endring else 'med ' + compact(abs(row.Endring))} og skiller seg mest ut".replace("  ", " "),
-                               f"Samlet endring var {signed(diff)}. {v} gikk fra {compact(row['Før'])} til {compact(row['Nå'])}. Hadde gruppen fulgt resten, ville den endret seg med {signed(row.Endring - row['Utover snittet'])}.",
-                               png(viz.bridge(table, s.before.Sum, f"Hva endret seg per {c}?", name_of(a), name_of(z), high_is_good))))
+            up = row.Change > 0
+            out.append(Finding("group", f"{v} ({c}) {'rose' if up else 'fell' if row.Change < 0 else 'did not change'} {'' if not row.Change else 'by ' + compact(abs(row.Change))} and stands out most".replace("  ", " "),
+                               f"The total change was {signed(diff)}. {v} went from {compact(row['Before'])} to {compact(row['Now'])}. If the group had followed the rest, it would have changed by {signed(row.Change - row['Beyond the average'])}.",
+                               png(viz.bridge(table, s.before.Sum, f"What changed per {c}?", name_of(a), name_of(z), high_is_good))))
         tree = b.driver_tree(d, a, z)
-        if tree is not None and diff and tree.Driver[0] != "Rader":
-            top = tree.loc[tree.Bidrag.abs().idxmax()]
-            out.append(Finding("driver", f"{top.Driver} forklarer mest av endringen: {signed(top.Bidrag)}",
-                               " ".join(f"{r.Driver}: {compact(r['Før'])} → {compact(r['Nå'])} ({percent(r['Endring %'])}), bidrag {signed(r.Bidrag)}." for _, r in tree.iterrows()),
-                               png(viz.steps(tree.set_index("Driver").Bidrag, "Endringen delt på driverne", high_is_good))))
+        if tree is not None and diff and tree.Driver[0] != "Rows":
+            top = tree.loc[tree.Contribution.abs().idxmax()]
+            out.append(Finding("driver", f"{top.Driver} explains most of the change: {signed(top.Contribution)}",
+                               " ".join(f"{r.Driver}: {compact(r['Before'])} → {compact(r['Now'])} ({percent(r['Change %'])}), contribution {signed(r.Contribution)}." for _, r in tree.iterrows()),
+                               png(viz.steps(tree.set_index("Driver").Contribution, "The change split by driver", high_is_good))))
     if roles.product or dims:
         c = roles.product or max(dims, key=lambda x: df[x].nunique())
         t = b.abc(d, df[c])
         if len(t) >= 5:
-            n = (t.Klasse == "A").sum()
-            out.append(Finding("abc", f"{n} av {len(t)} i {c} står for {t.Andel[t.Klasse == 'A'].sum():.0%} av beløpet",
-                               f"Størst er {t.index[0]} med {f'{t.Andel.iloc[0]:.1%}'.replace('.', ',')}. " + ("Beløpet er spredt på mange, så ingen enkelt gruppe avgjør." if n > 0.5 * len(t) else "Følg disse tettest."),
+            n = (t.Class == "A").sum()
+            out.append(Finding("abc", f"{n} of {len(t)} in {c} make up {t.Share[t.Class == 'A'].sum():.0%} of the amount",
+                               f"The largest is {t.index[0]} with {f'{t.Share.iloc[0]:.1%}'}. " + ("The amount is spread over many, so no single group decides." if n > 0.5 * len(t) else "Follow these most closely."),
                                png(viz.pareto(t, c, 10))))
     if "customer" in d and "order" in d and d.customer.nunique() >= 20:
         r = b.rfm(d)
         g = r.groupby("Segment").Sum.agg(["size", "sum"])
-        lost = g.loc["I ferd med å forsvinne"] if "I ferd med å forsvinne" in g.index else None
-        out.append(Finding("customers", f"{b.repeat_rate(d):.0%} av kundene har kjøpt mer enn én gang",
-                           (f"{viz.whole(lost['size'])} kunder som pleide å kjøpe ofte, har ikke vært innom på en stund. De har kjøpt for {compact(lost['sum'])} til sammen." if lost is not None else "Ingen store kundegrupper er i ferd med å forsvinne."),
+        lost = g.loc["Slipping away"] if "Slipping away" in g.index else None
+        out.append(Finding("customers", f"{b.repeat_rate(d):.0%} of the customers have bought more than once",
+                           (f"{viz.whole(lost['size'])} customers who used to buy often have not been back for a while. They have bought for {compact(lost['sum'])} in total." if lost is not None else "No large customer groups are slipping away."),
                            png(viz.segments(r))))
     return out
 
 
 def _trend_text(periods, incomplete, s) -> str:
     whole = periods.drop(index=incomplete).Sum.dropna()
-    text = f"Høyest var {name_of(whole.idxmax())} ({compact(whole.max())}), lavest {name_of(whole.idxmin())} ({compact(whole.min())})." if len(whole) > 2 else ""
-    return text + (f" {', '.join(name_of(p) for p in incomplete)} er ikke komplett og er holdt utenfor sammenligningen." if incomplete else "")
+    text = f"Highest was {name_of(whole.idxmax())} ({compact(whole.max())}), lowest {name_of(whole.idxmin())} ({compact(whole.min())})." if len(whole) > 2 else ""
+    return text + (f" {', '.join(name_of(p) for p in incomplete)} is not complete and is left out of the comparison." if incomplete else "")
 
 
 # ---------------------------------------------------------------- export
@@ -149,12 +149,12 @@ def _actions(r: Report) -> pd.DataFrame:
         return pd.DataFrame()
     t = r.actions.copy()
     for c in t:
-        t[c] = t[c].map(lambda v: "" if pd.isna(v) else f"{v:%d.%m.%Y}" if hasattr(v, "strftime") else str(v))
+        t[c] = t[c].map(lambda v: "" if pd.isna(v) else f"{v:%d %b %Y}" if hasattr(v, "strftime") else str(v))
     return t[t.iloc[:, 0].str.strip() != ""]
 
 
 def _meta(r: Report) -> str:
-    return " · ".join(x for x in (f"Til: {r.audience}" if r.audience else "", f"{r.made:%d.%m.%Y}") if x)
+    return " · ".join(x for x in (f"To: {r.audience}" if r.audience else "", f"{r.made:%d %b %Y}") if x)
 
 
 def to_html(r: Report) -> str:
@@ -162,9 +162,9 @@ def to_html(r: Report) -> str:
     kpis = "".join(f'<div class="kpi"><span>{e(l)}</span><b>{e(v)}</b><span class="{t}">{e(c)}</span></div>' for l, v, c, t in r.figures)
     parts = "".join(f"<section><h2>{e(f.title)}</h2><p>{e(f.text)}</p>" + (f'<img alt="{e(f.title)}" src="data:image/png;base64,{base64.b64encode(f.image).decode()}">' if f.image else "") + "</section>" for f in r.findings)
     t = _actions(r)
-    actions = "" if t.empty else "<section><h2>Tiltak</h2><table><tr>" + "".join(f"<th>{e(c)}</th>" for c in t) + "</tr>" + "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in row) + "</tr>" for row in t.to_numpy()) + "</table></section>"
-    notes = "<section><h2>Om tallene</h2><ul>" + "".join(f"<li>{e(n)}</li>" for n in r.notes) + "</ul></section>" if r.notes else ""
-    return (f'<!DOCTYPE html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(r.title)}</title><style>{_CSS}</style></head><body><main>'
+    actions = "" if t.empty else "<section><h2>Actions</h2><table><tr>" + "".join(f"<th>{e(c)}</th>" for c in t) + "</tr>" + "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in row) + "</tr>" for row in t.to_numpy()) + "</table></section>"
+    notes = "<section><h2>About the numbers</h2><ul>" + "".join(f"<li>{e(n)}</li>" for n in r.notes) + "</ul></section>" if r.notes else ""
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(r.title)}</title><style>{_CSS}</style></head><body><main>'
             f'<h1>{e(r.title)}</h1><div class="meta">{e(_meta(r))}</div>' + (f"<p>{e(r.purpose)}</p>" if r.purpose else "") + f'<p class="lead">{e(r.headline)}</p><div class="kpis">{kpis}</div>{parts}{actions}{notes}</main></body></html>')
 
 
@@ -220,7 +220,7 @@ def to_pptx(r: Report) -> bytes:
     if not t.empty:
         for start in range(0, len(t), 9):
             part = t.iloc[start:start + 9]
-            s = page("Tiltak" if not start else "Tiltak (forts.)")
+            s = page("Actions" if not start else "Actions (cont.)")
             grid = s.shapes.add_table(len(part) + 1, t.shape[1], left, Inches(1.7), wide, Inches(0.5) * (len(part) + 1)).table
             for j, c in enumerate(t):
                 for i, v in enumerate([c, *part[c]]):
@@ -228,7 +228,7 @@ def to_pptx(r: Report) -> bytes:
                 grid.cell(0, j).fill.solid()
                 grid.cell(0, j).fill.fore_color.rgb = teal
     if r.notes:
-        s = page("Om tallene")
+        s = page("About the numbers")
         box(s, left, Inches(1.7), wide, Inches(5), *[(f"• {n}", 16, ink) for n in r.notes[:12]])
     out = io.BytesIO()
     p.save(out)

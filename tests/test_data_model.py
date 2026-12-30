@@ -64,15 +64,15 @@ def test_wide_periods_sheets_and_titles_are_read(tmp_path):
     wide = pd.DataFrame({"Avdeling": ["A", "B"], "jan 2025": [1.0, 2], "feb 2025": [3.0, 4], "mar 2025": [5.0, 6]})
     with pd.ExcelWriter(tmp_path / "bok.xlsx", engine="openpyxl") as w:
         wide.to_excel(w, sheet_name="Bred", index=False)
-        pd.DataFrame({"Navn": ["Ola", "Kari", "Per"], "Antall": [1, 2, 3], "By": ["X", "Y", "Z"]}).to_excel(w, sheet_name="Rot", index=False, startrow=3)
+        pd.DataFrame({"Navn": ["Ola", "Kari", "Per"], "Count": [1, 2, 3], "By": ["X", "Y", "Z"]}).to_excel(w, sheet_name="Rot", index=False, startrow=3)
         w.sheets["Rot"]["A1"] = "Rapport for ledelsen"
     with sqlite3.connect(tmp_path / "b.db") as con:
         wide.to_sql("fra_db", con, index=False)
     con.close()
     (tmp_path / "feil.xlsx").write_text("ikke excel")
     t, notes = dm.read_tables([tmp_path / "bok.xlsx", tmp_path / "b.db", tmp_path / "feil.xlsx"])
-    assert t["Bred"].Verdi.sum() == 21 and t["Bred"].Periode.nunique() == 3
-    assert list(t["Rot"]) == ["Navn", "Antall", "By"] and t["Rot"].Antall.sum() == 6
+    assert t["Bred"].Value.sum() == 21 and t["Bred"].Period.nunique() == 3
+    assert list(t["Rot"]) == ["Navn", "Count", "By"] and t["Rot"].Count.sum() == 6
     assert "fra_db" in t and any("feil.xlsx" in n for n in notes)
 
 
@@ -88,8 +88,8 @@ def test_examples_run_and_agree_with_pandas():
     links = dm.relationships(t)
     results = {k: run_sql(t, q) for k, q in dm.sql_examples(t, links, "salg", "stk", "dag").items()}
     assert len(results) == 5
-    assert results["Koble på et oppslag og summer"].total.sum() == t["salg"].stk.sum()
-    assert results["Sum per måned, løpende total og endring"].hittil_i_ar.max() == t["salg"].stk.sum()
+    assert results["Join a lookup and sum"].total.sum() == t["salg"].stk.sum()
+    assert results["Sum per month, running total and change"].year_to_date.max() == t["salg"].stk.sum()
 
 
 def test_dax_names_the_real_columns():

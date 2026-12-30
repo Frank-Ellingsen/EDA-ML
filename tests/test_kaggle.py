@@ -6,7 +6,7 @@ from src import kaggle as kg
 from src.model_pipeline import split_data
 from test_app import PARTS, clean, open_app
 
-KAGGLE = "PART VII: Kaggle Competitions"
+KAGGLE = "Kaggle"
 
 
 def files(n=400, classes=False, seed=0):
@@ -60,25 +60,25 @@ def test_three_classes_with_one_column_each():
 
 def test_wrong_files_are_reported():
     train, test, sample, _ = files()
-    r = kg.compete(train, test, "ans", ["f1"], "RMSE", 3, ("Enkel (lineær)",))
-    assert "rader" in kg.problems(kg.submission(r, r["best"], test, "zid").head(5), sample)[-1]
-    with pytest.raises(ValueError, match="Finnes ikke i test"):
+    r = kg.compete(train, test, "ans", ["f1"], "RMSE", 3, ("Simple (linear)",))
+    assert "rows" in kg.problems(kg.submission(r, r["best"], test, "zid").head(5), sample)[-1]
+    with pytest.raises(ValueError, match="Not in test"):
         kg.compete(train.assign(q=1), test, "ans", ["q"], "RMSE")
     moved = kg.shift(train, test.assign(f1=test.f1 + 5, f2="new"), ["f1", "f2"])
-    assert moved.Kolonne.tolist() == ["f1", "f2"] and kg.shift(train, test, ["f1", "f2"]).empty
+    assert moved.Column.tolist() == ["f1", "f2"] and kg.shift(train, test, ["f1", "f2"]).empty
 
 
 def test_groups_stay_together():
     train, test, _, _ = files()
-    r = kg.compete(train.assign(cust=np.arange(300) // 30), test, "ans", ["f1", "f2"], "RMSE", 5, ("Enkel (lineær)",), group="cust")
+    r = kg.compete(train.assign(cust=np.arange(300) // 30), test, "ans", ["f1", "f2"], "RMSE", 5, ("Simple (linear)",), group="cust")
     assert r["folds"] == 5
 
 
 def test_practice_in_the_app(monkeypatch, tmp_path):
     at = clean(open_app(monkeypatch, tmp_path, "insurance.csv" if __import__("os").path.exists("data/insurance.csv") else "financial_test_data.csv", KAGGLE))
-    clean(at.radio(key="kg_source").set_value("Øv på datasettet i sidemenyen").run())
-    clean(at.multiselect(key="kg_models").set_value(["Enkel (lineær)"]).run())
+    clean(at.radio(key="kg_source").set_value("Practise on the dataset in the side menu").run())
+    clean(at.multiselect(key="kg_models").set_value(["Simple (linear)"]).run())
     clean(at.button(key="btn_run_kaggle").click().run())
-    assert any("gjemte radene" in m.label for m in at.metric)
+    assert any("hidden rows" in m.label for m in at.metric)
     clean(at.slider(key="kg_folds").set_value(4).run())
-    assert not any("gjemte radene" in m.label for m in at.metric)       # other settings: the old result is gone
+    assert not any("hidden rows" in m.label for m in at.metric)       # other settings: the old result is gone
