@@ -31,6 +31,13 @@ _BUDGET_HINT = re.compile(r"bud|plan|target")
 _ACTUAL_HINT = re.compile(r"actual|regnskap|faktisk")
 
 
+def time_unit(freqstr: str) -> str:
+    """H, D, W, M, Q or Y for the spacing of a dated index. pandas has spelled hours H and h, and years A and Y. Minutes are T."""
+    if freqstr.startswith("min"):
+        return "T"
+    return {"A": "Y"}.get(freqstr[0].upper(), freqstr[0].upper())
+
+
 def _name(column) -> str:
     return re.sub(r"(?<=[a-zæøå])(?=[A-ZÆØÅ])", "_", str(column)).lower()       # WindSpeed -> wind_speed
 

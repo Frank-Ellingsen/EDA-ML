@@ -11,6 +11,7 @@ import pandas as pd
 from matplotlib.dates import DateFormatter, MonthLocator
 from matplotlib.ticker import FuncFormatter, PercentFormatter
 
+from src import infer
 from src.viz_style import (DIVERGING_CMAP, INK, MUTED, NAVY, NEGATIVE, POSITIVE, REFERENCE, SEQUENTIAL_CMAP, TEAL,
                            WARNING, _bar_height, _finish, _finish_titled, direct_label_lines, ensure_zero_baseline,
                            style_axes)
@@ -36,7 +37,7 @@ def signed(v) -> str:
 
 def when(t, freq: str = "M") -> str:
     """Date as text, as exact as the frequency: hour, day or month."""
-    return f"{t:{'%d %b %Y %H:00' if freq[0] == 'H' else '%d %b %Y' if freq[0] in 'DW' else '%b %Y'}}"
+    return f"{t:{'%d %b %Y %H:00' if infer.time_unit(freq) == 'H' else '%d %b %Y' if freq[0] in 'DW' else '%b %Y'}}"
 
 
 def _dates(ax, first, last):

@@ -53,7 +53,7 @@ def _prophet_settings(k, freq) -> dict:
     mode = b.radio("Seasonal effect", list(MODES), format_func=MODES.get, key=f"ts_{k}_mode",
                    help="Choose multiplicative when the swings get larger as the level rises.")
     country = None
-    if freq in ("H", "D"):     # a holiday is a single day, so it cannot be placed in longer periods
+    if freq in ("h", "D"):     # a holiday is a single day, so it cannot be placed in longer periods
         codes = [None, *pm.countries()]
         country = c.selectbox("Holidays in", codes, format_func=lambda x: x or "None", key=f"ts_{k}_holidays",
                               help="Country code, for example NO for Norway.")
@@ -339,7 +339,7 @@ def _backtest(k, y, target, model, name, with_exog, wanted, r):
         st.pyplot(vt.error_by_step(r["steps"], "Mean error by number of periods ahead", "Lower is better"))
     names = {"trained_to": "Trained through", "first": "From", "last": "To", "mae": "Mean error", "naive_mae": "Naive forecast",
              "bias": "Bias"}
-    day = "{:%d %b %Y %H:%M}" if y.index.freqstr[0] == "H" else "{:%d %b %Y}"
+    day = "{:%d %b %Y %H:%M}" if infer.time_unit(y.index.freqstr) == "H" else "{:%d %b %Y}"
     show = folds.rename(columns=names)
     st.dataframe(show.style.format({**{c: day for c in ("Trained through", "From", "To")},
                                     **{c: "{:,.2f}" for c in ("Mean error", "Naive forecast", "Bias")}}),

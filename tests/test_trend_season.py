@@ -135,3 +135,12 @@ def test_all_models_in_the_app_on_hourly_data_with_unknown_names(monkeypatch, tm
     assert [m.label for m in at.metric].count("Mean error (MAE)") == len(models)
     assert any("Model" in d.value.columns and len(d.value) == len(models) + 1 for d in at.dataframe)
     assert [s.value for s in at.slider if s.label == "Season length (period)"] == [24]
+
+
+def test_time_units_are_known_in_old_and_new_pandas():
+    from src import infer, prophet_model, viz_time
+    for spelled, unit in {"H": "H", "h": "H", "D": "D", "B": "B", "W-MON": "W", "MS": "M", "ME": "M", "M": "M", "QS-OCT": "Q", "QE-DEC": "Q", "YS-JAN": "Y", "AS-JAN": "Y", "A-DEC": "Y", "min": "T", "T": "T"}.items():
+        assert infer.time_unit(spelled) == unit
+    hours = pd.date_range("2025-01-01", periods=24 * 30, freq=pd.Timedelta(hours=1))
+    assert infer.time_unit(hours.freqstr) == "H" and prophet_model._seasons(hours)["daily_seasonality"] and prophet_model._seasons(hours)["weekly_seasonality"]
+    assert viz_time.when(hours[5], hours.freqstr) == "01 Jan 2025 05:00"

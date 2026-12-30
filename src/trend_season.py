@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
+from src import infer
+
 # name -> (label, days in one full round, which level a date belongs to)
 SEASONS = {"hour": ("Hour of day", 1, lambda i: i.hour), "weekday": ("Weekday", 7, lambda i: i.dayofweek),
            "month": ("Month", 365, lambda i: i.month), "quarter": ("Quarter", 365, lambda i: i.quarter)}
@@ -20,7 +22,7 @@ ADDITIVE, MULTIPLICATIVE = "additive", "multiplicative"
 def seasons_in(index: pd.DatetimeIndex) -> list:
     """Seasons the data covers at least twice. With only one round, season and trend cannot be told apart."""
     days = (index[-1] + index.freq - index[0]) / pd.Timedelta(days=1)
-    return [s for s in BY_FREQUENCY.get(index.freqstr[0], []) if days >= 2 * SEASONS[s][1]]
+    return [s for s in BY_FREQUENCY.get(infer.time_unit(index.freqstr), []) if days >= 2 * SEASONS[s][1]]
 
 
 def _levels(index, seasons) -> dict:

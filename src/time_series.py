@@ -135,7 +135,7 @@ def season_type(series: pd.Series, period: int) -> str:
     return "multiplicative" if left_mul < 0.9 * left else "additive"
 
 
-FREQUENCIES = {"Hourly (H)": "H", "Daily (D)": "D", "Weekly (W)": "W", "Monthly (MS)": "MS", "Quarterly (QS)": "QS", "Yearly (YS)": "YS"}
+FREQUENCIES = {"Hourly (H)": "h", "Daily (D)": "D", "Weekly (W)": "W", "Monthly (MS)": "MS", "Quarterly (QS)": "QS", "Yearly (YS)": "YS"}
 
 
 FREQUENCY_LABELS = dict(zip(FREQUENCIES, ["Hour", "Day", "Week", "Month", "Quarter", "Year"]))      # names in time_profile
@@ -148,7 +148,7 @@ def frequency_choices(dates: pd.Series) -> tuple[list, str]:
     best = suggest_frequency(dates)
     if hourly and (dates.max() - dates.min()).days <= 31:
         best = "Hour"
-    return [f for f in FREQUENCIES if hourly or FREQUENCIES[f] != "H"], next(k for k, v in FREQUENCY_LABELS.items() if v == best)
+    return [f for f in FREQUENCIES if hourly or FREQUENCIES[f] != "h"], next(k for k, v in FREQUENCY_LABELS.items() if v == best)
 
 
 def build_dated_series(df: pd.DataFrame, date_col: str, value_cols: list, freq: str, how: str = "sum") -> pd.DataFrame:
@@ -230,7 +230,7 @@ def future_exog(exog: pd.DataFrame, steps: int, scenario: str) -> pd.DataFrame:
     return pd.DataFrame([SCENARIOS[scenario](exog, i) for i in range(1, steps + 1)], columns=exog.columns)
 
 
-SEASONS = {"H": 24, "D": 7, "W": 52, "MS": 12, "QS": 4}
+SEASONS = {"h": 24, "D": 7, "W": 52, "MS": 12, "QS": 4}
 
 
 def season_hint(series: pd.Series, freq: str) -> int:

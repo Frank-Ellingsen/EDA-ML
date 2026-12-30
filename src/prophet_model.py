@@ -7,8 +7,10 @@ from importlib.util import find_spec
 import numpy as np
 import pandas as pd
 
+from src import infer
+
 MIN_TRAIN = 12
-PER_YEAR = {"H": 8760, "D": 365, "W": 52, "M": 12, "Q": 4, "Y": 1, "A": 1}     # pandas 2.1 calls yearly data A
+PER_YEAR = {"H": 8760, "D": 365, "W": 52, "M": 12, "Q": 4, "Y": 1}
 PARTS = {"trend": "Trend", "yearly": "Yearly season", "weekly": "Weekly season", "daily": "Daily season", "holidays": "Holidays"}
 
 
@@ -23,11 +25,11 @@ def countries() -> list:
 
 def _seasons(index: pd.DatetimeIndex) -> dict:
     """Seasonal patterns the data can show: at least two full rounds, and no finer than the periods allow."""
-    per_year = PER_YEAR[index.freqstr[0]] if index.freqstr[0] in PER_YEAR else 12
+    per_year = PER_YEAR.get(infer.time_unit(index.freqstr), 12)
     days = (index[-1] - index[0]).days
     return {"yearly_seasonality": min(10, per_year // 2) if days >= 725 and per_year > 1 else False,
-            "weekly_seasonality": bool(index.freqstr in ("H", "D") and days >= 14),
-            "daily_seasonality": bool(index.freqstr == "H" and days >= 2)}
+            "weekly_seasonality": bool(index.freqstr.upper() in ("H", "D") and days >= 14),
+            "daily_seasonality": bool(index.freqstr.upper() == "H" and days >= 2)}
 
 
 def _train(y: pd.Series, x: pd.DataFrame | None, flexibility: float, mode: str, country: str | None):

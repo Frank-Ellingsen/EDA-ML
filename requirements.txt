@@ -1,10 +1,11 @@
 # EDA-ML Streamlit Cloud - Python 3.11
 # Direct dependencies and selected compatibility pins
 streamlit==1.66.1
-pandas==2.1.4
-numpy==1.26.4
-scipy==1.11.4
-matplotlib==3.7.5
+pandas==2.3.3
+numpy==2.4.6
+# statsmodels 0.14.4 cannot be loaded with SciPy 1.16 or newer
+scipy==1.15.3
+matplotlib==3.11.2
 seaborn==0.13.2
 scikit-learn==1.5.2
 statsmodels==0.14.4
@@ -12,7 +13,7 @@ prophet==1.6.0
 plotly==6.9.0
 
 duckdb==1.5.6
-pyarrow==23.0.1
+pyarrow==26.0.1
 openpyxl==3.1.5
 
 # Assistant: reads PDFs, talks to a local Ollama, checks free memory
