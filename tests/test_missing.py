@@ -229,3 +229,25 @@ def test_the_boxes_carry_out_the_advice_and_undo_it():
     assert not at.exception and at.session_state["shape"] == (N, 4, 280) and not at.checkbox[0].value
     next(c for c in at.checkbox if "fill in" in c.label).uncheck().run()
     assert at.session_state["shape"] == (N, 4, 360) and not at.success
+
+
+def test_types_and_groups_count_the_rows_that_are_left():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import streamlit as st
+        from src.ui import prepare_page
+        df = st.session_state["df"]
+        prepare_page.render(df, prepare_page.prepared(df, "f.csv", st.sidebar), "f.csv")
+    d = pd.DataFrame({"who": [f"p{i % 100}" for i in range(N)], "rare": ["x"] * 3 + ["y"] * 197 + ["z"] * 200, "n": np.random.default_rng(2).normal(5, 1, N)})
+    d.loc[:4, "n"] = np.nan                                      # every row with "x" goes
+    a = m.advise(d).iloc[0]
+    assert a.Recommendation == m.DELETE
+    at = AppTest.from_function(draw, default_timeout=60)
+    at.session_state["df"] = d
+    at.session_state["prepared"] = {"f.csv": {"best": True, "types": {}, "groups": [], "missing": [(a.Column, a.Recommendation, a.How)], "blank": False}}
+    at.run()
+    assert not at.exception and "5 rows deleted. The table has 395 rows now (400 in the file)" in at.info[0].value
+    next(b for b in at.selectbox if b.label == "Column").set_value("who").run()
+    assert not at.exception and "All 100 categories in who" in at.warning[0].value       # a person with one row less is still there
+    assert not any(b.label == "Column" and "rare" in b.options for b in at.selectbox)       # x is gone, and two values are nothing to group

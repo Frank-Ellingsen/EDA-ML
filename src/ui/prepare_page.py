@@ -50,6 +50,13 @@ def handled(df, path: str) -> tuple:
     return _carry_out(df, tuple(c["missing"]), c["blank"])
 
 
+def _kept(df, path: str):
+    """`df` without the rows that are deleted for missing values. Columns and empty fields are as before."""
+    c = _choices(path)
+    rows = tuple(t for t in c["missing"] if t[1] == missing.DELETE)
+    return _carry_out(df, rows, c["blank"])[0] if rows or c["blank"] else df
+
+
 def said(done: dict) -> str:
     """What was done with the missing values, in words. Empty when nothing was."""
     counts = [(done["rows"], "row", "deleted"), (done["filled"], "value", "filled in"), (len(done["dropped"]), "column", "deleted")]
@@ -107,13 +114,17 @@ def _remove_group(path, i):
 # ---- The tab ----------------------------------------------------------------
 def render(original, df, path: str) -> None:
     """`original` is the table as it was read, `df` the one in use."""
-    if said := st.session_state.pop("prepare_said", None):
-        (st.success if said[0] else st.warning)(said[1])
+    if message := st.session_state.pop("prepare_said", None):
+        (st.success if message[0] else st.warning)(message[1])
     st.caption("The choices here apply to all pages while this file is open. The file itself is not changed.")
-    before = typed(original, path)       # columns that are deleted for missing values still have a type here
-    _types(original, before, path)
+    before = typed(original, path)
+    done = handled(before, path)[1]
+    if text := said(done):
+        st.info(f"Missing values: {text}. The table has {len(df):,} rows now ({len(original):,} in the file).")
+    kept = _kept(before, path)           # without the deleted rows, but deleted columns still have a type here
+    _types(original, kept, path)
     st.divider()
-    _groups(before, path)
+    _groups(kept, path)
     st.divider()
     _download(df, path)
 
@@ -136,7 +147,7 @@ def _types(original, df, path) -> None:
                                "Why": ["You chose this." if x in c["types"] else w for x, w in zip(table.Column, table.Why)]}), hide_index=True, width="stretch", column_config={
         "In the file": st.column_config.TextColumn(help="The type when the file was read. Text with numbers or dates is already turned into numbers and dates."),
         "Best": st.column_config.TextColumn(help="Suggested from the values, not from the column name."),
-        "In use": st.column_config.TextColumn(help="The type all the pages use now."), "Why": st.column_config.TextColumn(width="large", help="The reason for the suggestion.")})
+        "In use": st.column_config.TextColumn(help="The type all the pages use now."), "Why": st.column_config.TextColumn(width="large", help="The reason for the suggestion, counted in the file as it was read.")})
     a, b, d = st.columns([3, 2, 2], vertical_alignment="bottom")
     a.selectbox("Change the type of", list(original.columns), key=f"prepare_column_{path}", help=tip("prepare_column"))
     b.selectbox("To", pr.KINDS, key=f"prepare_to_{path}", help=tip("prepare_to"))
