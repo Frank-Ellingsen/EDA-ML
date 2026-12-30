@@ -220,14 +220,14 @@ def test_the_boxes_carry_out_the_advice_and_undo_it():
     at = AppTest.from_function(draw, default_timeout=60)
     at.session_state["df"] = hole(hole(base(), "q1", spread(0.2)), "q2", spread(0.7)).rename(columns={"q1": "*a_[b]*"})
     at.run()
-    assert not at.exception and at.session_state["shape"] == (N, 4, 360) and [c.value for c in at.checkbox] == [False] * 3
+    assert not at.exception and at.session_state["shape"] == (N, 4, 360) and not any(c.value for c in at.checkbox)
     at.checkbox[0].check().run()
-    assert not at.exception and at.session_state["shape"] == (N, 3, 0) and all(c.value for c in at.checkbox)
+    assert not at.exception and at.session_state["shape"] == (N, 3, 0) and [c.value for c in at.checkbox if c.label.startswith(("Follow", "Recommended"))] == [True] * 3
     assert "80 values filled in, 1 column deleted" in at.success[0].value and len(at.sidebar.caption) == 1
-    drop = next(c for c in at.checkbox if "delete the column" in c.label)
+    drop = next(c for c in at.checkbox if c.label == "Recommended: Delete the column")
     drop.uncheck().run()
     assert not at.exception and at.session_state["shape"] == (N, 4, 280) and not at.checkbox[0].value
-    next(c for c in at.checkbox if "fill in" in c.label).uncheck().run()
+    next(c for c in at.checkbox if c.label.startswith("Recommended: Mean")).uncheck().run()
     assert at.session_state["shape"] == (N, 4, 360) and not at.success
 
 
@@ -251,3 +251,89 @@ def test_types_and_groups_count_the_rows_that_are_left():
     next(b for b in at.selectbox if b.label == "Column").set_value("who").run()
     assert not at.exception and "All 100 categories in who" in at.warning[0].value       # a person with one row less is still there
     assert not any(b.label == "Column" and "rare" in b.options for b in at.selectbox)       # x is gone, and two values are nothing to group
+
+
+def picked(d, way, c="n", within=None, order=None, value=""):
+    return m.carry_out(d, ((c, way, within, order, value),))[0][c]
+
+
+def test_every_way_to_fill_in_numbers():
+    r = np.random.default_rng(3)
+    d = pd.DataFrame({"g": r.choice(list("abc"), 200), "t": r.permutation(pd.date_range("2024-01-01", periods=200)), "n": r.integers(1, 9, 200) * 1.5})
+    d.loc[r.choice(200, 40, replace=False), "n"] = np.nan
+    n, by, gap = d.n, d.groupby("g").n, d.n.isna()
+    for way, whole, group in [(m.MEAN, n.mean(), "mean"), (m.MEDIAN, n.median(), "median"), (m.LOWEST, n.min(), "min"), (m.HIGHEST, n.max(), "max"), (m.COMMON, n.value_counts().index[0], lambda s: s.value_counts().index[0])]:
+        assert picked(d, way).to_numpy() == pytest.approx(n.fillna(whole).to_numpy())
+        assert picked(d, way, within="g").to_numpy() == pytest.approx(n.fillna(by.transform(group)).to_numpy())
+    assert (picked(d, m.ZERO)[gap] == 0).all() and (picked(d, m.OWN, value="1 234,5")[gap] == 1234.5).all()
+    s = d.sort_values("t")
+    pd.testing.assert_series_equal(picked(d, m.FORWARD), n.ffill())
+    pd.testing.assert_series_equal(picked(d, m.FORWARD, order="t"), s.n.ffill().sort_index())
+    pd.testing.assert_series_equal(picked(d, m.BACKWARD, within="g", order="t"), s.groupby("g").n.bfill().sort_index())
+    want = s.set_index("t").n.interpolate("time", limit_direction="both").to_numpy()
+    assert picked(d, m.BETWEEN, order="t")[s.index].to_numpy() == pytest.approx(want)
+    for way in m.ways(d.n):                                      # what was there is never touched
+        if way not in (m.DELETE, m.COLUMN):
+            assert (picked(d, way, value="7")[~gap] == n[~gap]).all()
+
+
+def test_ways_for_text_dates_and_whole_numbers():
+    text = pd.DataFrame({"x": pd.Categorical(["a", None, "b", "b"])})
+    assert m.MEAN not in m.ways(text.x) and m.UNKNOWN in m.ways(text.x) and m.ZERO not in m.ways(pd.Series(pd.to_datetime(["2024-01-01", None])))
+    assert [picked(text, w, "x", value="new")[1] for w in (m.COMMON, m.FORWARD, m.BACKWARD, m.UNKNOWN, m.OWN)] == ["b", "a", "b", "Unknown", "new"]
+    days = pd.DataFrame({"x": pd.to_datetime(["2024-01-01", None, "2024-03-01"])})
+    assert [picked(days, w, "x")[1].month for w in (m.LOWEST, m.HIGHEST, m.FORWARD, m.BACKWARD)] == [1, 3, 1, 3]
+    whole = pd.DataFrame({"x": pd.Series([1, None, 2], dtype="Int64")})
+    assert picked(whole, m.MEAN, "x")[1] == 1.5 and str(picked(whole, m.HIGHEST, "x").dtype) == "Int64"
+    flags = pd.DataFrame({"x": pd.Series([True, None, True], dtype="boolean")})
+    assert bool(picked(flags, m.COMMON, "x")[1]) and picked(flags, m.UNKNOWN, "x").tolist() == ["True", "Unknown", "True"]
+
+
+def test_fields_without_a_value_to_use_stay_empty_and_are_counted():
+    d = pd.DataFrame({"g": list("aabb"), "n": [None, 1.0, None, None]})
+    out, done = m.carry_out(d, (("n", m.FORWARD, None, None, ""),))
+    assert done["filled"] == 2 and out.n.isna().sum() == 1
+    p = m.preview(d, ("n", m.MEAN, "g", None, ""))
+    assert (p["missing"], p["filled"]) == (3, 1)
+    assert m.carry_out(d, (("n", m.OWN, None, None, "abc"),))[0].equals(d) and m.carry_out(d, (("gone", m.MEAN, None, None, ""),))[0].equals(d)
+    with pytest.raises(ValueError, match="holds numbers"):
+        m.preview(d, ("n", m.OWN, None, None, "abc"))
+
+
+def test_someone_picks_another_way_on_the_page():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import streamlit as st
+        from src.ui import prepare_page, quality_page
+        df = st.session_state["df"]
+        out = prepare_page.prepared(df, "f.csv", st.sidebar)
+        quality_page.render_missing(prepare_page.typed(df, "f.csv"), "f.csv")
+        st.session_state["out"] = out
+    d = hole(base(), "q1", spread(0.2)).assign(day=pd.date_range("2024-01-01", periods=N))
+    at = AppTest.from_function(draw, default_timeout=60)
+    at.session_state["df"] = d
+    at.run()
+    gap = d.q1.isna()
+    def box(label):
+        return next(c for c in at.checkbox if c.label.startswith(label))
+
+    def on():
+        return [c.label for c in at.checkbox if c.value]
+    assert not at.exception and not on() and {m.MEAN, m.MEDIAN, "Most common value (mode)", m.LOWEST, m.HIGHEST, m.FORWARD, m.BACKWARD, m.BETWEEN, m.ZERO, m.OWN, m.DELETE, m.COLUMN} < {c.label for c in at.checkbox}
+    box("Recommended").check().run()
+    assert at.session_state["out"].q1[gap].to_numpy() == pytest.approx(d.q1.mean())
+    box(m.HIGHEST).check().run()                                 # replaces the first tick
+    assert not at.exception and on() == [m.HIGHEST] and (at.session_state["out"].q1[gap] == d.q1.max()).all() and "one side" in at.warning[0].value
+    box(m.FORWARD).check().run()
+    assert on() == [m.FORWARD] and "nearest rows" in at.warning[0].value
+    next(s for s in at.selectbox if s.label == "Sort by").set_value("day").run()
+    assert not at.exception and not at.warning and at.session_state["out"].q1.iloc[-1] == d.q1.ffill().iloc[-1]
+    box(m.OWN).check().run()
+    assert on() == [m.OWN] and at.session_state["out"].q1.isna().sum() == 80
+    at.text_input[0].set_value("12,5").run()
+    assert not at.exception and (at.session_state["out"].q1[gap] == 12.5).all()
+    box(m.OWN).uncheck().run()
+    assert not on() and at.session_state["out"].q1.isna().sum() == 80
+    box(m.DELETE).check().run()
+    assert not at.exception and len(at.session_state["out"]) == N - 80

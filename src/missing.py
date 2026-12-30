@@ -14,6 +14,9 @@ from src import infer
 
 DELETE, IMPUTE, COLUMN, LEAVE = "Delete the rows", "Impute", "Delete the column", "Leave empty"
 COMMON, UNKNOWN, ALONG, WITHIN, MEDIAN, MEAN = "Most common value", "A category of its own: Unknown", "Interpolate along", "Median within each", "Median", "Mean"
+LOWEST, HIGHEST, FORWARD, BACKWARD, BETWEEN, ZERO, OWN = "Lowest value (min)", "Highest value (max)", "Last known value (forward fill)", "Next known value (backward fill)", "Interpolate between neighbours", "Zero", "A value of your own"
+BY_ORDER = (FORWARD, BACKWARD, BETWEEN)
+BY_GROUP = (MEAN, MEDIAN, COMMON, LOWEST, HIGHEST, FORWARD, BACKWARD, BETWEEN)
 FEW = 0.05            # so few rows can be deleted without changing the picture
 MOST_LOST = 0.10      # never advise deleting more of the rows than this in total
 HALF = 0.5
@@ -141,30 +144,119 @@ def _filled(df, c, dates) -> pd.Series:
     return out.astype(s.dtype)
 
 
+# ---- Ways someone can pick --------------------------------------------------
+def ways(s: pd.Series) -> list:
+    """The ways that fit the values in a column, for someone who does not want the recommended one."""
+    v = s.dropna()
+    if v.empty:
+        return [COLUMN, LEAVE]
+    if pd.api.types.is_datetime64_any_dtype(s):
+        fill = [FORWARD, BACKWARD, LOWEST, HIGHEST, COMMON]
+    elif pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+        fill = [MEAN, MEDIAN, COMMON, LOWEST, HIGHEST, FORWARD, BACKWARD, BETWEEN, ZERO, OWN]
+    else:
+        fill = [COMMON, FORWARD, BACKWARD, UNKNOWN, OWN]
+    return [*fill, DELETE, COLUMN, LEAVE]
+
+
+def _chosen(df: pd.DataFrame, item: tuple) -> pd.Series:
+    """The column filled in the way someone picked. Fields without a value to use stay empty. ValueError when the value does not fit."""
+    c, way, within, order, value = item
+    s, m = df[c], df[c].isna()
+    number = pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
+    if way in (UNKNOWN, OWN) and not number:
+        text = s.astype(object)
+        if not infer.is_text(s) or text.dropna().map(type).eq(bool).any():
+            text = text.map(str, na_action="ignore")
+        out = text.where(~m, "Unknown" if way == UNKNOWN else str(value).strip())
+        return out.astype("category") if isinstance(s.dtype, pd.CategoricalDtype) else out
+    if way == OWN:
+        parsed = infer.parse_numbers(pd.Series([str(value)], dtype=object))
+        if parsed is None:
+            raise ValueError(f"{c} holds numbers, so “{value}” cannot be filled in.")
+    v = s.astype(float).where(lambda x: np.isfinite(x)) if number else s.astype(object)
+    key = df[within] if within in df.columns else None
+    if way in (ZERO, OWN):
+        new = pd.Series(0.0 if way == ZERO else float(parsed.iloc[0]), index=s.index)
+    elif way in BY_ORDER:
+        if order in df.columns:          # rows without a date have no place in the order
+            at = infer.parse_dates(df[order]) if order in infer.date_columns(df[[order]]) else df[order]
+            at = at.dropna().sort_values(kind="stable")
+        else:
+            at = pd.Series(range(len(s)), index=s.index)
+        v, near = v[at.index], None if key is None else key[at.index]
+        if way == BETWEEN:
+            place = at.astype("int64").astype(float) if pd.api.types.is_datetime64_any_dtype(at) else at.astype(float)
+
+            def between(part):
+                known = part.dropna()
+                return pd.Series(np.interp(place[part.index], place[known.index], known) if len(known) else np.nan, index=part.index)
+            new = between(v) if near is None else pd.concat([between(p) for _, p in v.groupby(near, observed=True)] or [v])
+        else:
+            step = v if near is None else v.groupby(near, observed=True)
+            new = step.ffill() if way == FORWARD else step.bfill()
+    else:
+        def one(part):
+            part = part.dropna()
+            if part.empty:
+                return np.nan
+            if way == COMMON:
+                return part.value_counts().index[0]
+            return {MEAN: part.mean, MEDIAN: part.median, LOWEST: part.min, HIGHEST: part.max}[way]() if number else {LOWEST: min, HIGHEST: max}[way](part)
+        new = pd.Series(one(v), index=s.index) if key is None else key.map({g: one(p) for g, p in v.groupby(key, observed=True)}).astype(object)
+    if not number:
+        out = s.astype(object).where(~m, new.reindex(s.index))
+        return pd.to_datetime(out) if pd.api.types.is_datetime64_any_dtype(s) else out.astype(s.dtype)
+    out = s.astype(float).where(~m, pd.to_numeric(new).reindex(s.index))
+    # A mean of whole numbers is seldom whole, and is not rounded behind anyone's back
+    return out.astype(s.dtype) if (out.dropna() % 1 == 0).all() or not pd.api.types.is_integer_dtype(s) else out
+
+
+def preview(df: pd.DataFrame, item: tuple) -> dict:
+    """What a picked way does to its column: fields filled, the values that go in, and the mean before and after."""
+    d = df[~mostly_empty(df)]
+    s, new = d[item[0]], _chosen(d, item)
+    m = s.isna()
+    put = new[m].dropna()
+    number = pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
+
+    def show(v):
+        return f"{v:,.4g}" if number else f"{v:%Y-%m-%d}" if hasattr(v, "strftime") else str(v)[:40]
+    different = list(dict.fromkeys(put.head(LARGE)))
+    values = "nothing" if put.empty else show(different[0]) if len(different) == 1 else \
+        f"values from {show(put.min())} to {show(put.max())}" if number else f"{len(different):,} different values, such as {show(different[0])}"
+    return {"missing": int(m.sum()), "filled": len(put), "values": values, "before": s.astype(float).mean() if number else None, "after": new.astype(float).mean() if number else None}
+
+
 def carry_out(df: pd.DataFrame, columns: tuple = (), blank_rows: bool = False) -> tuple:
     """
     (new table, what was done). Does what `advise` says for `columns`, and deletes the mostly empty rows when `blank_rows`.
 
-    columns: (column, recommendation, how) as in the advice. One that no longer matches the advice is skipped, so a changed
+    columns: (column, way, within, order, value) for a way that someone picked: see `ways`. `within` is a column to group by and
+    `order` one to sort by, or None. Or (column, recommendation, how) as in the advice. One that no longer matches the advice is skipped, so a changed
     table never gets another treatment than the one that was ticked. Values are worked out before anything is deleted.
     `df` is not changed.
     """
     done = {"rows": 0, "filled": 0, "dropped": []}
     blank = mostly_empty(df)
-    advice = advise(df) if columns else pd.DataFrame(columns=COLUMNS)
+    picked = [t for t in columns if len(t) == 5 and t[0] in df.columns]
+    advice = advise(df) if len(picked) < len(columns) else pd.DataFrame(columns=COLUMNS)
     now = {(r.Column, r.Recommendation, r.How) for r in advice.itertuples()}
-    todo = [t for t in columns if tuple(t) in now]
+    todo = [t for t in columns if t in picked or tuple(t) in now]
     d = df[~blank]
     dates = infer.date_columns(d) if todo else []
     out, gone = df.copy(deep=False), blank.copy() if blank_rows else pd.Series(False, index=df.index)
-    for c, what, _ in todo:
+    for c, what, *more in todo:
         if what == DELETE:
             gone |= df[c].isna() & ~blank
         elif what == COLUMN:
             done["dropped"].append(c)
-        elif what == IMPUTE:
-            new = _filled(d, c, dates)
-            done["filled"] += int(d[c].isna().sum())
+        elif what != LEAVE:
+            try:
+                new = _filled(d, c, dates) if what == IMPUTE else _chosen(d, (c, what, *more))
+            except ValueError:           # a value that does not fit: the page says so
+                continue
+            done["filled"] += int(d[c].isna().sum() - new.isna().sum())
             out[c] = new if not blank.any() else new.reindex(df.index)
             if blank.any() and not blank_rows:             # half records keep what they had
                 out[c] = out[c].astype(object).where(~blank, df[c].astype(object)).astype(out[c].dtype)

@@ -13,7 +13,7 @@ MOST_CHOICES = 2_000
 
 
 def _choices(path: str) -> dict:
-    return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": [], "missing": [], "blank": False})
+    return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": [], "missing": [], "blank": False, "ways": {}})
 
 
 @st.cache_data(show_spinner="Setting the data types …", max_entries=3)
@@ -77,8 +77,13 @@ def prepared(df, path: str, place):
 
 
 def missing_choices(path: str) -> dict:
-    """The ticked advice: `missing` is a list of (column, recommendation, how), `blank` is for the mostly empty rows."""
-    return _choices(path)
+    """
+    `missing` is what is ticked: the advice as (column, recommendation, how), or (column, way, within, order, value).
+    `blank` is for the mostly empty rows, and `ways` is what someone picked per column, ticked or not.
+    """
+    c = _choices(path)
+    c.setdefault("ways", {})
+    return c
 
 
 # ---- Changes ----------------------------------------------------------------

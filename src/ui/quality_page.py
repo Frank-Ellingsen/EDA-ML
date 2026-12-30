@@ -1,6 +1,4 @@
 """Data quality: findings from the quality checks."""
-import re
-
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -8,7 +6,7 @@ import streamlit as st
 from src import missing, quality
 from src.glossary import tip
 from src.prepare import kind
-from src.ui import prepare_page
+from src.ui import missing_page
 from src.viz_style import INK, TEAL
 
 
@@ -164,57 +162,6 @@ def advice(df):
     return found, missing.rows_deleted(df, found), int(missing.mostly_empty(df).sum())
 
 
-def _tick(path, key, item):
-    c = prepare_page.missing_choices(path)
-    if item is None:
-        c["blank"] = st.session_state[key]
-    elif st.session_state[key]:
-        c["missing"].append(item)
-    else:
-        c["missing"].remove(item)
-
-
-def _tick_all(path, key, items, blank):
-    c = prepare_page.missing_choices(path)
-    on = st.session_state[key]
-    c["missing"], c["blank"] = list(items) if on else [], bool(on and blank)
-
-
-def _plain(text) -> str:
-    """Names from the file shown as they are, not read as Markdown."""
-    return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~$:])", r"\\\1", str(text))
-
-
-def _ticks(df, path, found, blank):
-    """A box per piece of advice. The boxes are set from the saved choices, so they are right when the page is opened again."""
-    c = prepare_page.missing_choices(path)
-    items = [(r.Column, r.Recommendation, r.How) for r in found.itertuples() if r.Recommendation != missing.LEAVE]
-    c["missing"] = [t for t in c["missing"] if t in items]            # the advice may have changed with the types or groups
-    if not items and not blank:
-        return
-    st.markdown("**Tick what the app should do**")
-    if len(items) + bool(blank) > 1:
-        key = f"missing_do_all_{path}"
-        st.session_state[key] = len(c["missing"]) == len(items) and c["blank"] == bool(blank)
-        st.checkbox("Follow all the advice", key=key, on_change=_tick_all, args=(path, key, items, blank), help="Ticks or clears all the boxes below.")
-    if blank:
-        key = f"missing_do_blank_{path}"
-        st.session_state[key] = c["blank"]
-        st.checkbox(f"Delete the {blank:,} rows that are mostly empty", key=key, on_change=_tick, args=(path, key, None), help="Rows where more than half of the columns are empty.")
-    for i, item in enumerate(items):
-        column, what, how = item
-        n = int(found.Missing[found.Column == column].iloc[0])
-        label = {missing.DELETE: f"delete the {n:,} rows where it is empty", missing.COLUMN: "delete the column"}.get(what, f"fill in {n:,} values. {_plain(how)}")
-        key = f"missing_do_{i}_{column}_{path}"
-        st.session_state[key] = item in c["missing"]
-        st.checkbox(f"**{_plain(column)}**: {label}", key=key, on_change=_tick, args=(path, key, item), help=_plain(found.Why[found.Column == column].iloc[0]))
-    out, done = prepare_page.handled(df, path)
-    if text := prepare_page.said(done):
-        st.success(f"Done: {text}. The table now has {len(out):,} rows and {len(out.columns):,} columns, on all pages. Clear a box to undo it.")
-    elif c["missing"] or c["blank"]:
-        st.warning("Nothing was done, because no rows or columns would be left.")
-
-
 def render_missing(df, path=None):
     """
     Delete or impute, column by column, with the reason. Nothing is shown when no values are missing.
@@ -237,7 +184,7 @@ def render_missing(df, path=None):
             "Why": st.column_config.TextColumn(width="large", help="Worked out from how much is missing, where, and what kind of values the column has.")})
     st.caption((f"Following this deletes {gone:,} of {len(df):,} rows ({gone / len(df):.1%}). " if gone else "") + missing.CAUTION + (" The file itself is never changed." if path else " The app only gives advice here and does not change the data."))
     if path:
-        _ticks(df, path, found, blank)
+        missing_page.render(df, path, found, blank)
 
 
 def render(df):
