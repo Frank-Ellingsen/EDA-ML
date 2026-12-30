@@ -214,7 +214,7 @@ else:
 
                 quality_page.render_columns(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render_details(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
-                quality_page.render_missing(df_clean)
+                quality_page.render_missing(prepare_page.typed(df_read, active_file_path), active_file_path)
                 quality_page.render_categories(df_clean, hue_options, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render(df_clean)
 

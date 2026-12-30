@@ -108,6 +108,8 @@ def _missing(df, name, question) -> dict:
     found = advice(df)[0]
     named = [c for c in found.Column if re.search(rf"(?<!\w){re.escape(str(c))}(?!\w)", question, re.I)]
     text = missing.summary(df, found[found.Column.isin(named)] if named else found)
+    if done := st.session_state.get("missing_done"):
+        text = f"Already handled under Data quality: {done}.\n\n{text}"
     return {"question": question, "answer": text, "note": f"Worked out by rules from the values in {name}, not by a language model. {missing.CAUTION}"}
 
 

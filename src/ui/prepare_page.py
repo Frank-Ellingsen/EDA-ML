@@ -5,6 +5,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+from src import missing
 from src import prepare as pr
 from src.glossary import tip
 
@@ -12,7 +13,7 @@ MOST_CHOICES = 2_000
 
 
 def _choices(path: str) -> dict:
-    return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": []})
+    return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": [], "missing": [], "blank": False})
 
 
 @st.cache_data(show_spinner="Setting the data types …", max_entries=3)
@@ -30,13 +31,47 @@ def _size(df) -> float:
     return df.memory_usage(deep=True).sum() / 1e6
 
 
-def prepared(df, path: str, place):
-    """The table with the user's choices in place, and a line in the menu that says what was done."""
+@st.cache_data(show_spinner="Handling the missing values...", max_entries=3)
+def _carry_out(df, columns, blank):
+    return missing.carry_out(df, columns, blank)
+
+
+def typed(df, path: str):
+    """The table with types and groups in place, before anything is done with the missing values."""
     c = _choices(path)
-    out = _apply(df, c["best"], tuple(c["types"].items()), tuple(c["groups"]))
+    return _apply(df, c["best"], tuple(c["types"].items()), tuple(c["groups"]))
+
+
+def handled(df, path: str) -> tuple:
+    """(table, what was done) after the ticked advice on missing values. `df` comes from `typed`."""
+    c = _choices(path)
+    if not c["missing"] and not c["blank"]:
+        return df, {"rows": 0, "filled": 0, "dropped": []}
+    return _carry_out(df, tuple(c["missing"]), c["blank"])
+
+
+def said(done: dict) -> str:
+    """What was done with the missing values, in words. Empty when nothing was."""
+    counts = [(done["rows"], "row", "deleted"), (done["filled"], "value", "filled in"), (len(done["dropped"]), "column", "deleted")]
+    parts = [f"{n:,} {thing}{'' if n == 1 else 's'} {verb}" for n, thing, verb in counts if n]
+    return ", ".join(parts)
+
+
+def prepared(df, path: str, place):
+    """The table with the user's choices in place, and lines in the menu that say what was done."""
+    c = _choices(path)
+    out, done = handled(typed(df, path), path)
+    st.session_state["missing_done"] = said(done)
+    if text := said(done):
+        place.caption(f"🩹 Missing values: {text}. See Data quality.")
     if c["groups"]:
         place.caption(f"🧺 {sum(len(v) for _, v, _ in c['groups']):,} categories are grouped. See Data quality, Types & Groups.")
     return out
+
+
+def missing_choices(path: str) -> dict:
+    """The ticked advice: `missing` is a list of (column, recommendation, how), `blank` is for the mostly empty rows."""
+    return _choices(path)
 
 
 # ---- Changes ----------------------------------------------------------------
@@ -75,9 +110,10 @@ def render(original, df, path: str) -> None:
     if said := st.session_state.pop("prepare_said", None):
         (st.success if said[0] else st.warning)(said[1])
     st.caption("The choices here apply to all pages while this file is open. The file itself is not changed.")
-    _types(original, df, path)
+    before = typed(original, path)       # columns that are deleted for missing values still have a type here
+    _types(original, before, path)
     st.divider()
-    _groups(df, path)
+    _groups(before, path)
     st.divider()
     _download(df, path)
 
@@ -147,7 +183,7 @@ def _groups(df, path) -> None:
 
 
 def _download(df, path) -> None:
-    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, as a new file.")
+    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, and the missing values handled as you ticked, as a new file.")
     stem = os.path.splitext(os.path.basename(path))[0]
     a, b = st.columns(2)
     a.download_button("Download as CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=f"{stem}_prepared.csv", mime="text/csv", key="btn_dl_prepared_csv", on_click="ignore",

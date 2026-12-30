@@ -13,6 +13,7 @@ import pandas as pd
 from src import infer
 
 DELETE, IMPUTE, COLUMN, LEAVE = "Delete the rows", "Impute", "Delete the column", "Leave empty"
+COMMON, UNKNOWN, ALONG, WITHIN, MEDIAN, MEAN = "Most common value", "A category of its own: Unknown", "Interpolate along", "Median within each", "Median", "Mean"
 FEW = 0.05            # so few rows can be deleted without changing the picture
 MOST_LOST = 0.10      # never advise deleting more of the rows than this in total
 HALF = 0.5
@@ -76,28 +77,102 @@ def _explains(df, c) -> str | None:
     return best
 
 
-def _fill(df, c, dates) -> tuple:
-    """(how to fill in, why that way)."""
+def _method(df, c, dates) -> tuple:
+    """(way to fill in, what it uses, why that way). The advice is written from this, and `carry_out` does it, so they always agree."""
     s = df[c]
     v = s.dropna()
     if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s) or v.nunique() <= 2:
         n = v.value_counts(normalize=True)
         if n.iloc[0] >= 0.8:
-            return f"Most common value: {n.index[0]}", f"{n.iloc[0]:.0%} of the filled rows have it."
-        return "A category of its own: Unknown", "No value is common enough to guess. This keeps the rows and shows what is not known."
+            return COMMON, n.index[0], f"{n.iloc[0]:.0%} of the filled rows have it."
+        return UNKNOWN, None, "No value is common enough to guess. This keeps the rows and shows what is not known."
     if dates and dates[0] != c:
         t = infer.parse_dates(df[dates[0]])
         follows = v.astype(float)[t[v.index].sort_values().index].autocorr() if t.notna().all() and t.is_unique and len(v) >= 12 else 0
         if follows > 0.5:                # a customer's age has nothing to do with the customer who signed up the day before
-            return f"Interpolate along {dates[0]}", "There is one row per date, and values close in time are alike."
+            return ALONG, dates[0], "There is one row per date, and values close in time are alike."
     if g := _explains(df if len(df) <= LARGE else df.sample(LARGE, random_state=0), c):
-        return f"Median within each {g}", f"The level differs clearly between the groups in {g}."
+        return WITHIN, g, f"The level differs clearly between the groups in {g}."
     v = v.astype(float)
+    v = v[np.isfinite(v)]
     whole = (v % 1 == 0).all()
     if abs(v.skew()) > 1 or whole:
-        middle = f"{round(v.median()):,}" if whole else f"{v.median():,.4g}"
-        return f"Median: {middle}", "The median is not pulled by extreme values." if abs(v.skew()) > 1 else "The column has whole numbers, and the median stays close to a value that occurs."
-    return f"Mean: {v.mean():,.4g}", "The values are spread evenly around the mean."
+        return MEDIAN, float(round(v.median())) if whole else v.median(), "The median is not pulled by extreme values." if abs(v.skew()) > 1 else "The column has whole numbers, and the median stays close to a value that occurs."
+    return MEAN, v.mean(), "The values are spread evenly around the mean."
+
+
+def _fill(df, c, dates) -> tuple:
+    """(how to fill in, why that way), in words."""
+    way, by, why = _method(df, c, dates)
+    if way in (MEDIAN, MEAN):
+        by = f"{by:,.0f}" if way == MEDIAN and by % 1 == 0 else f"{by:,.4g}"
+    return f"{way}{'' if by is None else (': ' if way in (COMMON, MEDIAN, MEAN) else ' ') + str(by)}", why
+
+
+def _filled(df, c, dates) -> pd.Series:
+    """The column with its empty fields filled in as advised."""
+    way, by, _ = _method(df, c, dates)
+    s, m = df[c], df[c].isna()
+    if way == COMMON:
+        return s.fillna(by).infer_objects()
+    if way == UNKNOWN:
+        text = s.astype(object)
+        if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+            text = text.map(lambda v: f"{v:g}", na_action="ignore")       # 0 and 1, not 0.0 and 1.0
+        elif infer.is_text(s) is False or text.dropna().map(type).eq(bool).any():
+            text = text.map(str, na_action="ignore")
+        out = text.where(~m, "Unknown")
+        return out.astype("category") if isinstance(s.dtype, pd.CategoricalDtype) else out
+    v = s.astype(float)
+    real = v[np.isfinite(v)]
+    if way == ALONG:
+        t = infer.parse_dates(df[by]).astype("int64").astype(float)
+        known = t[real.index].sort_values()
+        new = pd.Series(np.interp(t[m], known, real[known.index]), index=t[m].index)
+    elif way == WITHIN:
+        new = real.groupby(df[by], observed=True).median()
+        new = df.loc[m, by].astype(object).map(new).astype(float).fillna(real.median())
+    else:
+        new = pd.Series(by, index=s.index[m])
+    if (real % 1 == 0).all():
+        new = new.round()
+    out = v.copy()
+    out[m] = new
+    return out.astype(s.dtype)
+
+
+def carry_out(df: pd.DataFrame, columns: tuple = (), blank_rows: bool = False) -> tuple:
+    """
+    (new table, what was done). Does what `advise` says for `columns`, and deletes the mostly empty rows when `blank_rows`.
+
+    columns: (column, recommendation, how) as in the advice. One that no longer matches the advice is skipped, so a changed
+    table never gets another treatment than the one that was ticked. Values are worked out before anything is deleted.
+    `df` is not changed.
+    """
+    done = {"rows": 0, "filled": 0, "dropped": []}
+    blank = mostly_empty(df)
+    advice = advise(df) if columns else pd.DataFrame(columns=COLUMNS)
+    now = {(r.Column, r.Recommendation, r.How) for r in advice.itertuples()}
+    todo = [t for t in columns if tuple(t) in now]
+    d = df[~blank]
+    dates = infer.date_columns(d) if todo else []
+    out, gone = df.copy(deep=False), blank.copy() if blank_rows else pd.Series(False, index=df.index)
+    for c, what, _ in todo:
+        if what == DELETE:
+            gone |= df[c].isna() & ~blank
+        elif what == COLUMN:
+            done["dropped"].append(c)
+        elif what == IMPUTE:
+            new = _filled(d, c, dates)
+            done["filled"] += int(d[c].isna().sum())
+            out[c] = new if not blank.any() else new.reindex(df.index)
+            if blank.any() and not blank_rows:             # half records keep what they had
+                out[c] = out[c].astype(object).where(~blank, df[c].astype(object)).astype(out[c].dtype)
+    if len(done["dropped"]) == len(df.columns) or gone.all():
+        return df, {"rows": 0, "filled": 0, "dropped": []}
+    done["rows"] = int(gone.sum())
+    out = out.drop(columns=done["dropped"])
+    return (out[~gone].reset_index(drop=True) if done["rows"] else out), done
 
 
 def advise(df: pd.DataFrame) -> pd.DataFrame:

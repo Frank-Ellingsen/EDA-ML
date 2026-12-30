@@ -134,3 +134,98 @@ def test_the_page_and_the_assistant_say_the_same(monkeypatch):
     assert not at.exception and "**q1** (80 missing, 20.0%): **impute**. Mean" in said and "**q3**" in said
     at.chat_input[0].set_value("Should I delete the missing values in q3?").run()
     assert "**q1**" not in at.session_state["ai_log"][-1]["answer"]
+
+
+def follow(d, only=None, blank=False):
+    a = m.advise(d)
+    return m.carry_out(d, tuple((r.Column, r.Recommendation, r.How) for r in a.itertuples() if only is None or r.Column in only), blank)
+
+
+def test_each_way_to_fill_in_gives_the_value_in_the_advice():
+    d = hole(hole(hole(hole(base(), "q1", range(80)), "q2", range(80, 160)), "q3", range(160, 240)), "q4", range(240, 320))
+    kept = d.copy(deep=True)
+    out, done = follow(d)
+    pd.testing.assert_frame_equal(d, kept)                       # the table that came in is not changed
+    assert len(out) == N and not out.isna().any().any() and done == {"rows": 0, "filled": 320, "dropped": []}
+    gap = d.isna()
+    assert out.q1[gap.q1].to_numpy() == pytest.approx(d.q1.mean()) and out.q2[gap.q2].to_numpy() == pytest.approx(d.q2.median())
+    assert set(out.q3[gap.q3]) == {"Unknown"} and set(out.q4[gap.q4]) == {"yes"}
+    for c in d:                                                  # values that were there stay as they were
+        assert (out[c][~gap[c]] == d[c][~gap[c]]).all()
+
+
+def test_fill_within_groups_and_along_dates():
+    d = base()
+    d["q1"] += d.q3.map({"æ": 0, "ø": 100, "å": 300})
+    out, _ = follow(hole(d, "q1", spread(0.2)))
+    gap = d.q1.isna()
+    assert (out.q1[gap] == d.groupby("q3").q1.transform("median")[gap]).all()
+    line = pd.DataFrame({"t": pd.date_range("2024-01-01", periods=N), "a": np.arange(N) * 2.5}).sample(frac=1, random_state=1).reset_index(drop=True)
+    want = line.a.copy()
+    line.loc[(want > 100) & (want < 300), "a"] = np.nan
+    out, done = follow(line)
+    assert done["filled"] > 0 and out.a.to_numpy() == pytest.approx(want.to_numpy())
+
+
+def test_rows_and_columns_are_deleted_only_when_ticked():
+    d = hole(hole(base(), "q1", spread(0.02)), "q2", spread(0.7))
+    out, done = follow(d)
+    assert "q2" not in out and len(out) == N - 8 == len(d) - m.rows_deleted(d, m.advise(d)) and list(out.index) == list(range(N - 8)) and done["dropped"] == ["q2"]
+    out, done = follow(d, only=["q1"])
+    assert "q2" in out and out.q2.isna().any() and done == {"rows": 8, "filled": 0, "dropped": []}
+    assert m.carry_out(d)[0].equals(d)
+    assert m.carry_out(d, (("q1", m.IMPUTE, "Mean: 1"),))[0].equals(d)       # not what the advice says now, so it is left alone
+
+
+def test_mostly_empty_rows_are_left_alone_until_ticked():
+    d = hole(base(), "q1", spread(0.2))
+    d.loc[[3, 9], :] = None
+    out, _ = follow(d)
+    assert len(out) == N and out.loc[[3, 9]].isna().all().all() and out.q1.isna().sum() == 2
+    out, done = follow(d, blank=True)
+    assert len(out) == N - 2 and done["rows"] == 2 and not out.isna().any().any()
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "category", "boolean", "float"])
+def test_types_survive_or_become_text(dtype):
+    values = {"Int64": list(range(20)) * 20, "category": list("abcd") * 100, "boolean": [True, False] * 200, "float": [0.0, 1.0] * 200}[dtype]
+    d = pd.DataFrame({"x": pd.Series(values, dtype=dtype), "y": np.random.default_rng(1).normal(0, 1, N)})
+    d.loc[spread(0.2), "x"] = None
+    out, _ = follow(d)
+    assert not out.x.isna().any()
+    if dtype in ("Int64", "category"):
+        assert str(out.x.dtype) == dtype
+    else:
+        assert set(out.x) == ({"True", "False", "Unknown"} if dtype == "boolean" else {"0", "1", "Unknown"})
+
+
+def test_strange_tables_are_never_emptied():
+    for d in (pd.DataFrame(), pd.DataFrame({"a": []}), pd.DataFrame({"a": [None]}), pd.DataFrame({"a": [1, None]}), pd.DataFrame({"a": [None, "x"], "b": [True, None]}),
+              pd.DataFrame({"a": pd.Categorical(["x", None, "y"]), "b": [np.nan, np.inf, 1]}), pd.DataFrame({"a": [np.inf, 1, 2, 3, None, 5]})):
+        out, _ = follow(d, blank=True)
+        assert out.shape[1] or not d.shape[1]
+
+
+def test_the_boxes_carry_out_the_advice_and_undo_it():
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import streamlit as st
+        from src.ui import prepare_page, quality_page
+        df = st.session_state["df"]
+        out = prepare_page.prepared(df, "f.csv", st.sidebar)
+        quality_page.render_missing(prepare_page.typed(df, "f.csv"), "f.csv")
+        prepare_page.render(df, out, "f.csv")
+        st.session_state["shape"] = (*out.shape, int(out.isna().sum().sum()))
+    at = AppTest.from_function(draw, default_timeout=60)
+    at.session_state["df"] = hole(hole(base(), "q1", spread(0.2)), "q2", spread(0.7)).rename(columns={"q1": "*a_[b]*"})
+    at.run()
+    assert not at.exception and at.session_state["shape"] == (N, 4, 360) and [c.value for c in at.checkbox] == [False] * 3
+    at.checkbox[0].check().run()
+    assert not at.exception and at.session_state["shape"] == (N, 3, 0) and all(c.value for c in at.checkbox)
+    assert "80 values filled in, 1 column deleted" in at.success[0].value and len(at.sidebar.caption) == 1
+    drop = next(c for c in at.checkbox if "delete the column" in c.label)
+    drop.uncheck().run()
+    assert not at.exception and at.session_state["shape"] == (N, 4, 280) and not at.checkbox[0].value
+    next(c for c in at.checkbox if "fill in" in c.label).uncheck().run()
+    assert at.session_state["shape"] == (N, 4, 360) and not at.success
