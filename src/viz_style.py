@@ -382,7 +382,7 @@ def grouped_distribution(df: pd.DataFrame, cat: str, num: str, kind: str = "Box 
     """Box / violin by category, ordered by median (ranking + distribution)."""
     d = df[[cat, num]].dropna().copy()
     d[cat] = d[cat].astype(str)
-    order = d.groupby(cat)[num].median().sort_values(ascending=False).index.tolist()
+    order = d.groupby(cat, observed=True)[num].median().sort_values(ascending=False).index.tolist()
     if len(order) > max_groups:
         keep = d[cat].value_counts().index[:max_groups]
         d = d[d[cat].isin(keep)]

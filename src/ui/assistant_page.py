@@ -1,9 +1,12 @@
 """Questions to the knowledge base and to the open dataset, and the glossary."""
+import re
+
 import pandas as pd
 import psutil
 import streamlit as st
 
 from src import assistant as ai
+from src import missing
 from src.glossary import TERMS, find, tip
 
 AUTO, KNOWLEDGE, DATA = "Automatic", "Knowledge base", "My data"
@@ -63,16 +66,18 @@ def render(df, name):
         _show(turn, i)
     if question:
         about_data = df is not None and (where == DATA or where == AUTO and ai.is_about_data(question, df))
+        about_missing = df is not None and where != KNOWLEDGE and missing.is_asked(question)
+        about_data = about_data or about_missing
         with st.chat_message("user"):
             st.write(question)
         with st.chat_message("assistant"):
-            turn = _data(df, name, question, ai.sql_model(found, model)) if about_data else _knowledge(search, question, model)
+            turn = _missing(df, name, question) if about_missing else _data(df, name, question, ai.sql_model(found, model)) if about_data else _knowledge(search, question, model)
         log.append(turn)
         del log[:-10]
         st.rerun()
     if not log:
         st.markdown("Try for example:\n- *When should I use recall instead of precision?*\n- *How do I choose the number of clusters?*\n"
-                    f"- *How many rows are there in the dataset {name}?*")
+                    + (f"- *How many rows are there in the dataset {name}?*\n- *Should I impute or delete the missing values?*" if df is not None else ""))
     if log and st.button("Clear the conversation", key="ai_clear", help=tip("ai_clear")):
         log.clear()
         st.rerun()
@@ -95,6 +100,15 @@ def _knowledge(search, question, model) -> dict:
         except Exception as e:
             turn["note"] = f"The language model did not answer ({e}). Here are the sources."
     return turn
+
+
+def _missing(df, name, question) -> dict:
+    """Delete or impute: the same advice as under Data quality. About one column when the question names it."""
+    from src.ui.quality_page import advice
+    found = advice(df)[0]
+    named = [c for c in found.Column if re.search(rf"(?<!\w){re.escape(str(c))}(?!\w)", question, re.I)]
+    text = missing.summary(df, found[found.Column.isin(named)] if named else found)
+    return {"question": question, "answer": text, "note": f"Worked out by rules from the values in {name}, not by a language model. {missing.CAUTION}"}
 
 
 def _data(df, name, question, model) -> dict:
@@ -145,8 +159,8 @@ def _status(search, index):
         if index.empty:
             st.info("The folder “knowledge base” is empty or missing. Add PDF, txt or md files. The app's glossary can be searched anyway.")
             return
-        used = search.pieces.groupby("document").size()
-        t = index.groupby("document").agg(Pages=("page", "nunique")).reset_index().rename(columns={"document": "Document"})
+        used = search.pieces.groupby("document", observed=True).size()
+        t = index.groupby("document", observed=True).agg(Pages=("page", "nunique")).reset_index().rename(columns={"document": "Document"})
         t["Searchable excerpts"] = t.Document.map(used).fillna(0).astype(int)
         st.dataframe(t, hide_index=True, width="stretch")
         empty = t.Document[t["Searchable excerpts"] == 0].tolist()

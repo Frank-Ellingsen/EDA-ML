@@ -1,0 +1,162 @@
+"""Data types and groups. The choices are kept per file and used by every page in the app."""
+import io
+import os
+
+import pandas as pd
+import streamlit as st
+
+from src import prepare as pr
+from src.glossary import tip
+
+MOST_CHOICES = 2_000
+
+
+def _choices(path: str) -> dict:
+    return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": []})
+
+
+@st.cache_data(show_spinner="Setting the data types …", max_entries=3)
+def _apply(df, use_best, types, groups):
+    return pr.apply(df, use_best, types, groups)
+
+
+@st.cache_data(show_spinner=False, max_entries=5)
+def _best(df):
+    return pr.best(df)
+
+
+@st.cache_data(show_spinner=False, max_entries=6)
+def _size(df) -> float:
+    return df.memory_usage(deep=True).sum() / 1e6
+
+
+def prepared(df, path: str, place):
+    """The table with the user's choices in place, and a line in the menu that says what was done."""
+    c = _choices(path)
+    out = _apply(df, c["best"], tuple(c["types"].items()), tuple(c["groups"]))
+    if c["groups"]:
+        place.caption(f"🧺 {sum(len(v) for _, v, _ in c['groups']):,} categories are grouped. See Data quality, Types & Groups.")
+    return out
+
+
+# ---- Changes ----------------------------------------------------------------
+def _set_best(path, key):
+    _choices(path)["best"] = st.session_state[key]
+
+
+def _set_type(df, path, column_key, type_key):
+    column, to = st.session_state[column_key], st.session_state[type_key]
+    try:
+        pr.convert(df[column], to)
+        _choices(path)["types"][column] = to
+        st.session_state["prepare_said"] = (True, f"{column} is now {to.lower()}.")
+    except (ValueError, TypeError, OverflowError) as e:
+        st.session_state["prepare_said"] = (False, f"{column} was not changed. {e}")
+
+
+def _reset_types(path):
+    _choices(path)["types"].clear()
+
+
+def _add_group(path, column, values_key, name_key):
+    values, name = st.session_state[values_key], st.session_state[name_key].strip() or pr.MISSING_NAME
+    if values:
+        _choices(path)["groups"].append((column, tuple(values), name))
+        st.session_state["prepare_said"] = (True, f"{len(values):,} categories in {column} are now “{name}”.")
+
+
+def _remove_group(path, i):
+    del _choices(path)["groups"][i]
+
+
+# ---- The tab ----------------------------------------------------------------
+def render(original, df, path: str) -> None:
+    """`original` is the table as it was read, `df` the one in use."""
+    if said := st.session_state.pop("prepare_said", None):
+        (st.success if said[0] else st.warning)(said[1])
+    st.caption("The choices here apply to all pages while this file is open. The file itself is not changed.")
+    _types(original, df, path)
+    st.divider()
+    _groups(df, path)
+    st.divider()
+    _download(df, path)
+
+
+def _types(original, df, path) -> None:
+    c = _choices(path)
+    st.markdown("### 🧬 Data Types", help=tip("Data type"))
+    key = f"prepare_best_{path}"
+    st.toggle("Use the best data types", value=c["best"], key=key, on_change=_set_best, args=(path, key), help=tip("prepare_best"))
+    a, b, d = st.columns(3)
+    before, after = _size(original), _size(df)
+    now = {x: pr.kind(df[x]) for x in df.columns}
+    changed = sum(pr.kind(original[x]) != now[x] for x in df.columns)
+    a.metric("Columns with a new type", changed, help="Compared with how the file was read.")
+    b.metric("Memory before", f"{before:,.1f} MB", help="What the table takes in memory with the types from the file.")
+    d.metric("Memory now", f"{after:,.1f} MB", delta=f"{after / before - 1:+.0%}" if before and changed else None, delta_color="inverse",
+             help="Text that is repeated takes much less room as a category. Numbers are kept at full precision.")
+    table = _best(original)
+    st.dataframe(pd.DataFrame({"Column": table.Column.astype(str), "In the file": table.Now, "Best": table.Best, "In use": [now[x] for x in table.Column],
+                               "Why": ["You chose this." if x in c["types"] else w for x, w in zip(table.Column, table.Why)]}), hide_index=True, width="stretch", column_config={
+        "In the file": st.column_config.TextColumn(help="The type when the file was read. Text with numbers or dates is already turned into numbers and dates."),
+        "Best": st.column_config.TextColumn(help="Suggested from the values, not from the column name."),
+        "In use": st.column_config.TextColumn(help="The type all the pages use now."), "Why": st.column_config.TextColumn(width="large", help="The reason for the suggestion.")})
+    a, b, d = st.columns([3, 2, 2], vertical_alignment="bottom")
+    a.selectbox("Change the type of", list(original.columns), key=f"prepare_column_{path}", help=tip("prepare_column"))
+    b.selectbox("To", pr.KINDS, key=f"prepare_to_{path}", help=tip("prepare_to"))
+    d.button("Set the type", key="btn_prepare_type", on_click=_set_type, args=(original, path, f"prepare_column_{path}", f"prepare_to_{path}"), help=tip("btn_prepare_type"))
+    if c["types"]:
+        st.button("Remove my own types", key="btn_prepare_reset", on_click=_reset_types, args=(path,), help=tip("btn_prepare_reset"))
+
+
+def _groups(df, path) -> None:
+    c = _choices(path)
+    st.markdown("### 🧺 Group Rare Categories", help=tip("Rare categories"))
+    columns = [x for x in df.columns if pr.kind(df[x]) in (pr.CATEGORY, pr.TEXT) and df[x].nunique() > 2]
+    if not columns:
+        st.info("No text or category column has more than two different values, so there is nothing to group.")
+    else:
+        a, b = st.columns(2)
+        column = a.selectbox("Column", columns, key=f"prepare_group_{path}", help=tip("prepare_group"))
+        share = b.slider("Rare means fewer than this share of the rows", 0.5, 25.0, 5.0, 0.5, format="%.1f%%", key=f"prepare_share_{path}", help=tip("prepare_share")) / 100
+        counts = df[column].astype(object).value_counts()
+        few = pr.rare(df[column], share)
+        everything = len(few) == len(counts)
+        if everything:
+            st.warning(f"All {len(counts):,} categories in {column} are below {share:.1%}, so grouping them would leave nothing to compare. Lower the limit, or pick the values yourself.")
+        elif not few:
+            st.caption(f"No category in {column} is below {share:.1%}. You can still pick values yourself.")
+        stamp = f"{path}_{column}_{share}_{len(c['groups'])}"
+        options = list(map(str, counts.index))[-MOST_CHOICES:]
+        values = st.multiselect("Categories to group", options, default=[] if everything else [v for v in few if v in set(options)], key=f"prepare_values_{stamp}", help=tip("prepare_values"))
+        a, b = st.columns([3, 2], vertical_alignment="bottom")
+        name = a.text_input("Name of the group", value=pr.MISSING_NAME, key=f"prepare_name_{path}", help=tip("prepare_name")).strip() or pr.MISSING_NAME
+        b.button("Group them", type="primary", key="btn_prepare_group", disabled=not values, on_click=_add_group, args=(path, column, f"prepare_values_{stamp}", f"prepare_name_{path}"), help=tip("btn_prepare_group"))
+        if values:
+            after = pr.group(df[column], values, name)
+            rows = int(df[column].astype(object).astype(str).isin(values).sum())
+            st.caption(f"{len(counts):,} categories become {after.nunique():,}. “{name}” gets {int((after.astype(object) == name).sum()):,} rows ({rows / len(df):.1%} of the file is renamed)."
+                       + (f" “{name}” is already a category, and the values are added to it." if name in options and name not in values else ""))
+    if c["groups"]:
+        st.markdown("**Groups in use**")
+        for i, (column, values, name) in enumerate(c["groups"]):
+            a, b = st.columns([5, 1], vertical_alignment="center")
+            a.write(f"{column}: **{name}** = {', '.join(values[:12])}" + (f" and {len(values) - 12:,} more" if len(values) > 12 else ""))
+            b.button("Remove", key=f"btn_prepare_remove_{i}", on_click=_remove_group, args=(path, i), help=tip("btn_prepare_remove"))
+        st.caption("A model trained on grouped categories expects the same groups in new files. Prepare those files in the same way first.")
+
+
+def _download(df, path) -> None:
+    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, as a new file.")
+    stem = os.path.splitext(os.path.basename(path))[0]
+    a, b = st.columns(2)
+    a.download_button("Download as CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=f"{stem}_prepared.csv", mime="text/csv", key="btn_dl_prepared_csv", on_click="ignore",
+                      help="Opens in Excel. A CSV file has no data types, so they are worked out again when it is read.")
+    b.download_button("Download as Parquet", lambda: _parquet(df), file_name=f"{stem}_prepared.parquet", key="btn_dl_prepared_parquet", on_click="ignore",
+                      help="Keeps the data types. For Python, Power BI and DuckDB.")
+
+
+def _parquet(df) -> bytes:
+    out = io.BytesIO()
+    df.to_parquet(out, index=False)
+    return out.getvalue()

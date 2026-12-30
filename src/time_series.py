@@ -306,9 +306,9 @@ def backtest(series: pd.Series, predict, exog: pd.DataFrame = None, scenario: st
     done["abs_error"], done["naive_abs_error"] = done.error.abs(), (done.actual - done.naive).abs()
     done["inside"] = done.actual.between(done.lower_ci, done.upper_ci)
     pick = {"mae": ("abs_error", "mean"), "naive_mae": ("naive_abs_error", "mean"), "bias": ("error", "mean")}
-    folds = done.groupby("trained_to").agg(first=("period", "min"), last=("period", "max"), **pick).reset_index()
+    folds = done.groupby("trained_to", observed=True).agg(first=("period", "min"), last=("period", "max"), **pick).reset_index()
     size = done.actual.abs().sum()
-    return {"rows": done, "folds": folds, "steps": done.groupby("ahead").agg(**pick, tests=("error", "size")).reset_index(),
+    return {"rows": done, "folds": folds, "steps": done.groupby("ahead", observed=True).agg(**pick, tests=("error", "size")).reset_index(),
             "failed": failed, "overlap": bool(done.period.duplicated().any()),
             "summary": {"MAE": done.abs_error.mean(), "Naive MAE": done.naive_abs_error.mean(),
                         "RMSE": float(np.sqrt((done.error ** 2).mean())), "Bias": done.error.mean(),

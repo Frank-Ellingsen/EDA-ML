@@ -246,7 +246,7 @@ def _funnel(x):
     # The step column is the one that takes several values within the same case
     c1, c2 = st.columns(2)
     case = c1.selectbox("Case or session", cases, index=0, key="bz6_case", help=tip("bz6_case"))
-    varies = lambda c: (x.df.iloc[:20_000].groupby(case)[c].nunique() > 1).mean()
+    varies = lambda c: (x.df.iloc[:20_000].groupby(case, observed=True)[c].nunique() > 1).mean()
     step = c2.selectbox("Step", sorted(steps, key=varies, reverse=True), key="bz6_step", help=tip("bz6_step"))
     order = x.df.sort_values(x.roles.date, kind="stable") if x.roles.date else x.df
     chosen = st.multiselect("Order", list(x.df[step].dropna().unique()), default=b.suggest_steps(order[case], order[step]), key=f"bz6_order_{case}_{step}", help=tip("bz6_order"))

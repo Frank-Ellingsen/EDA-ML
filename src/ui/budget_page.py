@@ -33,7 +33,7 @@ def _columns(df: pd.DataFrame):
     actual = pick(c, "Actual", nums, found["actual"], "bud_actual")
     used = (date, budget, actual)
     lines = [c for c in found["units"] if c not in used]
-    texts = lines + [c for c in df.columns if c not in (*used, *lines) and df[c].dtype == object and 2 <= df[c].nunique() <= 50]
+    texts = lines + [c for c in df.columns if c not in (*used, *lines) and infer.is_text(df[c]) and 2 <= df[c].nunique() <= 50]
     unit = st.selectbox("Unit", texts, key="bud_unit", help=tip("bud_unit")) if texts else None
     cumulative = st.checkbox("The amounts are accumulated year to date", value=found["cumulative"], key="bud_cumulative",
                              help="The suggestion is based on whether the numbers grow from zero through the year. Accumulated numbers are turned into amounts per month.")
@@ -61,8 +61,8 @@ def render(df: pd.DataFrame, path: str):
         st.warning(f"Cannot calculate monthly numbers: {e}")
         return
 
-    by_unit = monthly.groupby([unit, "period"])[["budget", "actual"]].sum(min_count=1)
-    known = monthly.groupby("period").actual.apply(lambda s: s.notna().any())
+    by_unit = monthly.groupby([unit, "period"], observed=True)[["budget", "actual"]].sum(min_count=1)
+    known = monthly.groupby("period", observed=True).actual.apply(lambda s: s.notna().any())
     known = known[known].index
     b, a = (by_unit[c].unstack("period") for c in ("budget", "actual"))
     order = b.sum(axis=1).nlargest(MAX_UNITS).index
@@ -130,10 +130,10 @@ def render(df: pd.DataFrame, path: str):
 
     days = infer.parse_dates(df[date])
     if not cumulative and days.nunique() > 40:      # calendar and weekday pattern need daily data
-        daily = (df[actual] - df[budget]).groupby(days).sum()
+        daily = (df[actual] - df[budget]).groupby(days, observed=True).sum()
         charts["Calendar: variance per day"] = lambda: vt.calendar_heatmap(
             daily, f"Highest overspend {daily.idxmax():%d %b %Y}", "Actual − budget per day · red = overspend, blue = underspend")
-        spend = df[actual].groupby(days).sum()
+        spend = df[actual].groupby(days, observed=True).sum()
         charts["Weekday pattern"] = lambda: vt.cycle_plot(
             spend, "Actual per weekday", "Line = development over time · black bar = mean for the day")
 
@@ -149,7 +149,7 @@ def render(df: pd.DataFrame, path: str):
     left.write("#### Forecast per unit")
     names = {"budget_year": "Annual budget", "actual_ytd": "Actual to date", "forecast_year": "Forecast",
              "variance_year": "Expected variance"}
-    s = forecast["summary"].assign(unit=lambda d: d.unit.str.split(" · ").str[0]).groupby("unit")[list(names)].sum()
+    s = forecast["summary"].assign(unit=lambda d: d.unit.str.split(" · ").str[0]).groupby("unit", observed=True)[list(names)].sum()
     left.dataframe(s.sort_values("variance_year", ascending=False).rename(columns=names).style.format("{:,.0f}"),
                    width="stretch")
     right.write("#### Test of the methods")

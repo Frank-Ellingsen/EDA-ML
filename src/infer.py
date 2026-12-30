@@ -39,6 +39,11 @@ def _is_number(s: pd.Series) -> bool:
     return pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
 
 
+def is_text(s: pd.Series) -> bool:
+    """Text, also when it is stored as a category."""
+    return s.dtype == object or isinstance(s.dtype, pd.CategoricalDtype)
+
+
 def _whole(v: pd.Series) -> bool:
     return len(v) > 0 and bool((v % 1 == 0).all())
 
@@ -79,7 +84,7 @@ def date_columns(df: pd.DataFrame) -> list:
             if _number_format(s) is None:
                 continue
             found = text
-        elif s.dtype == object:
+        elif is_text(s):
             sample = s.dropna().head(50).astype(str).str.strip()
             if not len(sample) or sample.str.match(_DATE_TEXT).mean() <= 0.9 or parse_dates(sample).notna().mean() <= 0.9:
                 continue
@@ -205,7 +210,7 @@ def is_identifier(s: pd.Series, df: pd.DataFrame | None = None) -> bool:
 
     def decided(c, rows):       # every value of s goes with one value of c
         codes = pd.Series(pd.factorize(df[c].iloc[:rows])[0], dtype=float).where(lambda x: x >= 0)
-        g = codes.groupby(s.iloc[:rows].to_numpy())
+        g = codes.groupby(s.iloc[:rows].to_numpy(), observed=True)
         return bool((g.max().fillna(0) == g.min().fillna(0)).all())
     # What fails on the first rows fails on all of them, so large tables are only read in full for the rest
     others = [c for c in df.columns if c != s.name and (len(df) <= 5000 or decided(c, 5000))]
@@ -222,7 +227,7 @@ def measures(df: pd.DataFrame, columns=None) -> list:
 
 def text_columns(df: pd.DataFrame) -> list:
     """Text columns, the one with the most words per row first."""
-    cols = [c for c in df.columns if df[c].dtype == object or isinstance(df[c].dtype, pd.CategoricalDtype)]
+    cols = [c for c in df.columns if is_text(df[c])]
     words = lambda c: df[c].dropna().head(200).astype(str).str.split().str.len().mean()
     return sorted(cols, key=lambda c: -np.nan_to_num(words(c)))
 
@@ -256,8 +261,8 @@ def line_columns(df: pd.DataFrame, date) -> list:
         n = s.nunique()
         if n < 2 or n > len(d) / 2:
             continue
-        back = pd.DataFrame({"v": s, "t": t}).drop_duplicates().groupby("v").size()     # dates per value
-        if (s.map(back) / dates).mean() >= 0.6:
+        back = pd.DataFrame({"v": s, "t": t}).drop_duplicates().groupby("v", observed=True).size()     # dates per value
+        if (s.astype(object).map(back) / dates).mean() >= 0.6:
             codes[c] = pd.Series(pd.factorize(s)[0], index=d.index)
     unique = lambda cols: not pd.DataFrame({"t": t, **{c: codes[c] for c in cols}}).duplicated().any()
     keep = list(codes)
@@ -319,12 +324,12 @@ def _per_line_year(df, t, value, lines):
 
 def _is_to_date(d: pd.DataFrame) -> bool:
     """Grows from about zero through each year and starts again: the first amount is as small as the date suggests."""
-    g = d.groupby(["k", "y"])
+    g = d.groupby(["k", "y"], observed=True)
     size = g.v.transform("size")
     d = d[size >= 3]
     if d.empty:
         return False
-    g = d.groupby(["k", "y"])
+    g = d.groupby(["k", "y"], observed=True)
     first, last = g.first(), g.last()
     first, last = first[last.v != 0], last[last.v != 0]
     if last.empty:
@@ -339,14 +344,14 @@ def _is_to_date(d: pd.DataFrame) -> bool:
 
 
 def _is_constant(d: pd.DataFrame) -> bool:
-    g = d.groupby(["k", "y"]).v
+    g = d.groupby(["k", "y"], observed=True).v
     n, size = g.nunique(), g.size()
     return bool((size >= 3).any() and d.k.nunique() > 1 and (n[size >= 3] == 1).mean() >= 0.95)
 
 
 def _is_instalment(df, t, value, lines, d) -> bool:
     """True when the running total of the column is another column, e.g. a monthly budget next to the budget to date."""
-    total = d.v.groupby([d.k, d.y]).cumsum()
+    total = d.v.groupby([d.k, d.y], observed=True).cumsum()
     for c in df.columns:
         if c != value and _is_number(df[c]):
             other = df[c].reindex(d.index).astype(float)
@@ -413,8 +418,8 @@ def unreported(df: pd.DataFrame, date) -> dict:
     nums = [c for c in nums if c not in keys]
     if t.nunique() < 4 or len(nums) < 2:
         return {}
-    has = (df[nums].fillna(0) != 0).groupby(t).any()
-    filled = df[nums].notna().groupby(t).any()
+    has = (df[nums].fillna(0) != 0).groupby(t, observed=True).any()
+    filled = df[nums].notna().groupby(t, observed=True).any()
     out = {}
     for c in nums:
         if not has[c].any():
@@ -481,7 +486,7 @@ def budget_columns(df: pd.DataFrame) -> dict | None:
     else:       # budgets are set in round numbers
         rounded = lambda c: (df[c].dropna() % 100 == 0).mean()
         budget, actual = (a, b) if rounded(a) >= rounded(b) else (b, a)
-    cats = [c for c in df.columns if c not in (date, a, b) and 2 <= df[c].nunique() <= 50 and df[c].dtype == object]
+    cats = [c for c in df.columns if c not in (date, a, b) and 2 <= df[c].nunique() <= 50 and is_text(df[c])]
     return {"date": date, "budget": budget, "actual": actual, "units": lines or cats[:1],
             "cumulative": kinds[actual].how == "last", "through": hidden.get(actual),
             "sure": bool(hidden) or named[0] != named[1]}

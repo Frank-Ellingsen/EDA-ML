@@ -235,7 +235,7 @@ def _compare(results: dict):
         return
     rows = {m: r["rows"][r["rows"].trained_to.isin(common)] for m, r in results.items()}
     error = {m: d.abs_error.mean() for m, d in rows.items()}
-    per_test = pd.DataFrame({m: d.groupby("trained_to").abs_error.mean() for m, d in rows.items()})
+    per_test = pd.DataFrame({m: d.groupby("trained_to", observed=True).abs_error.mean() for m, d in rows.items()})
     naive = next(iter(rows.values())).naive_abs_error.mean()
     best = min(error, key=error.get)
     others = [m for m in error if m != best]

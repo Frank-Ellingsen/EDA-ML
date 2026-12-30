@@ -718,7 +718,7 @@ def run_hierarchical_clustering(df, num_cols=None, k=3, most: int = 3000):
                   "Tall branches = groups far apart · numbers in brackets = rows in the branch", xlabel="", ylabel="Distance", grid_axis="y")
     fig_tree.tight_layout()
     return {"df_res": df_res, "labels": labels, "silhouette_score": float(score), "sampled": len(X), "fig_tree": fig_tree,
-            "centroids": X.groupby(labels).mean().rename_axis("Cluster"),
+            "centroids": X.groupby(labels, observed=True).mean().rename_axis("Cluster"),
             "fig": _cluster_scatter(df_res, "Cluster", f"{k} clusters (silhouette {score:.2f})",
                                     f"Hierarchical (Ward) on {len(num_cols)} standardised variables, 2D PCA projection")}
 

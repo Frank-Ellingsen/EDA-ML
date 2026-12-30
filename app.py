@@ -63,7 +63,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, quality_page, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
@@ -141,6 +141,9 @@ else:
         df_clean = df_clean.drop_duplicates()
     file_status.caption(f"✅ Loaded {len(df_clean):,} rows" + (f" ({dup_count:,} are repeats)" if dup_count else ""))
 
+    df_read = df_clean                # as it was read, before the choices under Types & Groups
+    df_clean = prepare_page.prepared(df_read, active_file_path, file_status)
+
     # Identifiers and years come last, so the first choice in each list is something that can be measured
     num_cols = facts.measures(df_clean)
     cat_cols = df_clean.select_dtypes(include=['object', 'category']).columns.tolist()
@@ -164,13 +167,18 @@ else:
     # (Based on MachineLearningPart1QAProfiling.pdf)
     # =========================================================================
     elif page == "Data quality":
-        tab_qa, tab_uni, tab_multi, tab_time = lazy_tabs("part1_tab", {
+        tab_qa, tab_uni, tab_multi, tab_time, tab_types = lazy_tabs("part1_tab", {
             "1️⃣ Preliminary Data QA": ("radio_qa_",),
             "2️⃣ Univariate Profiling": ("radio_uni_", "select_uni_"),
             "3️⃣ Multivariate Profiling": ("select_multi_", "radio_multi_", "select_scatter_", "mselect_pair_",
                                           "select_pair_", "chk_format_binary_"),
-            "4️⃣ Time Profile": ("tp_",)
+            "4️⃣ Time Profile": ("tp_",),
+            "5️⃣ Types & Groups": ("prepare_",)
         }, active_file_path)
+
+        if tab_types.open:
+            with tab_types:
+                prepare_page.render(df_read, df_clean, active_file_path)
 
         if tab_time.open:
             with tab_time:
@@ -202,6 +210,7 @@ else:
                     })
                 st.dataframe(pd.DataFrame(qa_summary), use_container_width=True, column_config=headings(pd.DataFrame(qa_summary)))
 
+                quality_page.render_missing(df_clean)
                 quality_page.render_categories(df_clean, hue_options, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render(df_clean)
 
@@ -472,7 +481,7 @@ else:
                     help=tip("radio_agg_style"))
 
                 if agg_funcs:
-                    grouped_df = df_clean.groupby(group_cols)[target_num_col].agg(agg_funcs).reset_index()
+                    grouped_df = df_clean.groupby(group_cols, observed=True)[target_num_col].agg(agg_funcs).reset_index()
                     
                     if style_mode == "Bar Highlight":
                         st.dataframe(grouped_df.style.bar(subset=agg_funcs, color='#6baed6', vmin=0), use_container_width=True)
@@ -632,7 +641,7 @@ else:
                     if var_label == "(row index)":
                         var_series = res_df['variance']
                     elif res_df[var_label].nunique() < len(res_df):
-                        var_series = res_df.groupby(res_df[var_label].astype(str))['variance'].sum()
+                        var_series = res_df.groupby(res_df[var_label].astype(str), observed=True)['variance'].sum()
                     else:
                         var_series = res_df.set_index(res_df[var_label].astype(str))['variance']
                     n_exc = int(res_df['exception_flag'].sum())

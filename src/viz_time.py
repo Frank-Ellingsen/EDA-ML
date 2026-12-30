@@ -159,7 +159,7 @@ def cycle_plot(series: pd.Series, title, subtitle=None):
     s = series.dropna()
     daily = s.index.to_series().diff().median() < pd.Timedelta(days=5)
     key, names = (s.index.dayofweek, WEEKDAYS) if daily else (s.index.month - 1, MONTHS)
-    groups = [(names[k], g) for k, g in s.groupby(key)]
+    groups = [(names[k], g) for k, g in s.groupby(key, observed=True)]
     fig, axes = plt.subplots(1, len(groups), figsize=(11, 4), sharey=True, squeeze=False)
     for i, (ax, (name, g)) in enumerate(zip(axes[0], groups)):
         ax.plot(range(len(g)), g.to_numpy(), color=NAVY, lw=1.4, marker="o" if len(g) < 3 else None, ms=4)
@@ -177,7 +177,7 @@ def cycle_plot(series: pd.Series, title, subtitle=None):
 def calendar_heatmap(series: pd.Series, title, subtitle=None):
     """Calendar heatmap (39): week by weekday. Red-blue when values have both signs, otherwise one colour."""
     s = series.dropna()
-    s = s.groupby(s.index.normalize()).sum()
+    s = s.groupby(s.index.normalize(), observed=True).sum()
     first = s.index[0] - pd.Timedelta(days=int(s.index[0].dayofweek))
     week = (s.index - first).days // 7
     grid = np.full((7, week.max() + 1), np.nan)
@@ -345,7 +345,7 @@ def backtest_chart(series: pd.Series, rows: pd.DataFrame, title, subtitle=None, 
     shown = series.iloc[max(0, series.index.get_loc(start) - before):]
     ax.plot(shown.index, shown, color=NAVY, lw=1.8, label="Actual")
     filled = series.ffill()
-    for i, (origin, f) in enumerate(rows.groupby("trained_to")):
+    for i, (origin, f) in enumerate(rows.groupby("trained_to", observed=True)):
         x, v = [origin, *f.period], [filled[origin], *f.forecast]
         ax.fill_between(f.period, f.lower_ci, f.upper_ci, color=TEAL, alpha=0.10, lw=0)
         ax.plot(x, v, color=TEAL, lw=1.8, marker="o", ms=2.5, label="Forecast" if i == 0 else None)
@@ -369,7 +369,7 @@ def forecast_parts(parts: pd.DataFrame, start, names: dict, share: bool, title):
         v = parts[c]
         if c == "weekly":
             v = v[v.index > v.index[-1] - pd.Timedelta(days=7)]
-            v = v.groupby(v.index.dayofweek).mean()
+            v = v.groupby(v.index.dayofweek, observed=True).mean()
             ax.bar(range(len(v)), v, color=TEAL, width=0.6)
             ax.set_xticks(range(len(v)), [WEEKDAYS[i] for i in v.index])
         elif c == "daily":

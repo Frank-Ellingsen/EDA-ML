@@ -18,7 +18,8 @@ def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
     con = duckdb.connect(config={"enable_external_access": "false"})
     try:
         for name, table in (df if isinstance(df, dict) else {"df_clean": df}).items():
-            con.register(name, table)
+            # Categories go in as text: comparing with a value that is not a category, or joining texts, must work as usual
+            con.register(name, table.astype({c: object for c in table.columns if isinstance(table[c].dtype, pd.CategoricalDtype)}))
         con.execute("SET lock_configuration = true")
         return con.execute(query).df()
     finally:

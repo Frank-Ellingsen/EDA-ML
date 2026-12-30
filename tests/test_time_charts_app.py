@@ -13,7 +13,7 @@ def trend(monkeypatch, tmp_path, dataset, groups, value):
     return clean(at.radio(key="radio_chart_type").set_value("Line Trend Chart").run())
 
 
-TABS = ["1️⃣ Preliminary Data QA", "2️⃣ Univariate Profiling", "3️⃣ Multivariate Profiling", "4️⃣ Time Profile"]
+TABS = ["1️⃣ Preliminary Data QA", "2️⃣ Univariate Profiling", "3️⃣ Multivariate Profiling", "4️⃣ Time Profile", "5️⃣ Types & Groups"]
 
 
 def go(at, tab):

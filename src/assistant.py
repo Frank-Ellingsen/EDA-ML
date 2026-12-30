@@ -18,7 +18,7 @@ from sklearn.feature_extraction.text import CountVectorizer
 
 from src.data_pipeline import run_sql
 from src.glossary import TERMS, find
-from src.infer import budget_columns, date_columns, measures
+from src.infer import budget_columns, date_columns, is_text, measures
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "knowledge base"
@@ -393,7 +393,7 @@ def examples(df: pd.DataFrame) -> str:
     q = lambda c: '"' + str(c).replace('"', '""') + '"'
     pair = budget_columns(df)
     nums = [c for c in measures(df) if not pair or c not in (pair["budget"], pair["actual"])]
-    groups = [c for c in df if df[c].dtype == object and 2 <= df[c].nunique() <= 50]
+    groups = [c for c in df if is_text(df[c]) and 2 <= df[c].nunique() <= 50]
     dates = date_columns(df)
     out = [("How many rows are there?", "SELECT COUNT(*) AS row_count FROM df_clean")]
     if groups and nums:
@@ -433,6 +433,6 @@ def is_about_data(question: str, df: pd.DataFrame) -> bool:
     if any(len(n) > 2 and (n in words or (" " in n or "_" in n) and n.replace("_", " ") in low.replace("_", " ")) for n in names):
         return True
     for c in df.columns:
-        if df[c].dtype == object and df[c].nunique() <= 100 and any(len(v) > 3 and v.casefold() in low for v in df[c].dropna().astype(str).unique()):
+        if is_text(df[c]) and df[c].nunique() <= 100 and any(len(v) > 3 and v.casefold() in low for v in df[c].dropna().astype(str).unique()):
             return True
     return bool(re.search("\\b(how many rows|number of rows|how much in total|dataset|data set|my data|in the data|the table|hvor mange|hvor mye|antall rader|datasettet|dataene mine|i dataene|tabellen)\\b", low))

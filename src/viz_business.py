@@ -110,7 +110,7 @@ def pareto(t: pd.DataFrame, column: str, most: int = 15):
 
 
 def segments(r: pd.DataFrame):
-    g = r.groupby("Segment").Sum.agg(["size", "sum"]).sort_values("sum", ascending=False)
+    g = r.groupby("Segment", observed=True).Sum.agg(["size", "sum"]).sort_values("sum", ascending=False)
     colors = [WARNING if k == "Slipping away" else TEAL for k in g.index]
     return _bars(g.index, g["sum"].to_numpy(), colors, [f"{compact(v)}   {whole(n)} customers" for v, n in zip(g["sum"].map(float), g["size"])], "Amount per customer segment")
 

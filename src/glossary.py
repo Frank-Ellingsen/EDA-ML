@@ -10,7 +10,10 @@ import re
 
 TERMS = {
     # Data quality and description
-    "Missing values": ("Empty fields. Empty is not the same as 0: empty means we do not know.", "null, nulls, missing, nan, imputation, manglende verdier, manglende"),
+    "Missing values": ("Empty fields. Empty is not the same as 0: empty means we do not know.", "null, nulls, missing, nan, manglende verdier, manglende"),
+    "Imputation": ("Filling in a likely value where one is missing, such as the median. Keeps the row, but the value is a guess.", "impute, imputing, imputere, imputering, fylle inn"),
+    "Data type": ("What the values are: category, text, whole number, decimal number, date or yes/no. Decides what you can calculate.", "dtype, dtypes, data types, datatype, datatyper"),
+    "Rare categories": ("Values that few rows have. They clutter charts and give models little to learn from, so they are often gathered as “Other”.", "rare category, rare label, other group, sjeldne kategorier"),
     "Unique values": ("Number of different values in the column. As many as there are rows suggests an ID.", "unique, cardinality, unike verdier, unike"),
     "Rows": ("Number of rows in the file. Find out what one row stands for before you add things up.", "records, granularity, rader"),
     "Columns": ("Number of fields per row.", "fields, kolonner"),
@@ -208,6 +211,17 @@ TERMS = {
 }
 
 CONTROLS = {
+    "prepare_best": "On: each column gets the type that fits its values. Off: the types are kept as the file was read.",
+    "prepare_column": "Your own choice goes before the suggestion.",
+    "prepare_to": "Text: never calculated with, such as account numbers. Category: repeated text. Date, numbers and yes/no speak for themselves.",
+    "btn_prepare_type": "Changes the type in the whole app. Refused when a value would be lost.",
+    "btn_prepare_reset": "Goes back to the suggested types.",
+    "prepare_group": "Text and category columns with more than two different values.",
+    "prepare_share": "Fills in the list below with the categories under this limit. You can change the list afterwards.",
+    "prepare_values": "Add or remove values as you like. They do not have to be rare: use it to merge any categories.",
+    "prepare_name": "For example Other, Small customers or Rest of the world.",
+    "btn_prepare_group": "Replaces the chosen categories with the name, in the whole app. You can undo it below.",
+    "btn_prepare_remove": "Brings the original categories back.",
     "course_folder": "The folder that holds your courses, for example copied from the address bar in File Explorer.",
     "course_use": "Remembers the folder and looks for courses in it. Nothing in the folder is changed.",
     "course_name": "Everything below is about this course. Copies of the same file are shown once.",
@@ -485,6 +499,7 @@ CONTROLS = {
 }
 
 TABS = {
+    "5️⃣ Types & Groups": "Give each column the right data type, and gather rare categories under one name. Used by the whole app.",
     "📚 Lessons": "Read the slides, notebooks and code of the course, in order.",
     "✏️ Practise": "Try a task yourself. Get hints one step at a time, then comments on your code, and the solution when you want it.",
     "💬 Ask about the course": "Questions are answered from this course only, with the sources shown.",

@@ -76,7 +76,7 @@ def check(df: pd.DataFrame) -> pd.DataFrame:
         empty = 1 - len(v) / n
         if empty:
             add("Should be fixed" if empty > 0.3 else "Consider", c, "Missing values", f"{len(df) - len(v):,} rows ({empty:.1%})",
-                "Find out why they are missing. Empty is not the same as 0.")
+                "Find out why they are missing. See “Delete or Impute?” above for advice.")
         if v.nunique() == 1:
             add("Consider", c, "Same value in every row", str(v.iloc[0])[:40], "Gives no information. Leave it out of models.")
             continue

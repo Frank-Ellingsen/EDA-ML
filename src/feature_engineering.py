@@ -145,7 +145,7 @@ def apply_group_aggregation_features(
     added_cols = []
     
     agg_col_name = f"{num_col}_{agg_func}_by_{group_col}"
-    group_stats = res_df.groupby(group_col)[num_col].transform(agg_func)
+    group_stats = res_df.groupby(group_col, observed=True)[num_col].transform(agg_func)
     res_df[agg_col_name] = group_stats
     added_cols.append(agg_col_name)
 
@@ -171,6 +171,8 @@ def apply_category_mapping(
     """
     res_df = df.copy()
     new_col_name = f"{cat_col}_{method.lower().replace(' ', '_')}"
+    if isinstance(res_df[cat_col].dtype, pd.CategoricalDtype):      # a mapped category is still a category, not a number
+        res_df[cat_col] = res_df[cat_col].astype(object)
 
     if method == 'Frequency Encoding':
         freq = res_df[cat_col].value_counts(normalize=True)
@@ -182,7 +184,7 @@ def apply_category_mapping(
 
     elif method == 'Target / Mean Encoding' and target_col and target_col in res_df.columns:
         # Calculate target mean per category
-        target_means = res_df.groupby(cat_col)[target_col].mean()
+        target_means = res_df.groupby(cat_col, observed=True)[target_col].mean()
         global_mean = res_df[target_col].mean()
         res_df[new_col_name] = res_df[cat_col].map(target_means).fillna(global_mean)
 

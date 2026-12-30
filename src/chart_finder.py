@@ -81,7 +81,7 @@ def missing_roles(chart: Chart, roles: dict) -> list:
 # ---- Data -------------------------------------------------------------------
 def _by_group(df, cat, num, how, n=15) -> pd.Series:
     """One value per category, the n largest."""
-    g = df.groupby(df[cat].astype(str).where(df[cat].notna()))[num]
+    g = df.groupby(df[cat].astype(str).where(df[cat].notna()), observed=True)[num]
     s = (g.sum(min_count=1) if how in ("sum", "last") else g.agg(how)).dropna()
     if s.empty:
         raise ValueError(f"'{num}' has no values per '{cat}'.")
@@ -142,7 +142,7 @@ def _groups(df, cat, num, n=8) -> list:
 # ---- Deviation --------------------------------------------------------------
 def diverging_bar(df, c):
     mean = df[c.num].mean()
-    s = (df.groupby(df[c.cat].astype(str))[c.num].mean() - mean).dropna()
+    s = (df.groupby(df[c.cat].astype(str), observed=True)[c.num].mean() - mean).dropna()
     s = s.reindex(s.abs().sort_values(ascending=False).index[:20]).sort_values()
     fig, ax = _axes(9, ft._bar_height(len(s)))
     ax.barh(s.index, s, color=_above_below(s), height=0.65)
@@ -261,7 +261,7 @@ def bubble(df, c):
 
 def xy_heatmap(df, c):
     d = df[[c.cat, c.cat2, c.num]].dropna()
-    t = d.pivot_table(index=c.cat, columns=c.cat2, values=c.num, aggfunc="sum" if c.how == "last" else c.how)
+    t = d.pivot_table(index=c.cat, columns=c.cat2, values=c.num, aggfunc="sum" if c.how == "last" else c.how, observed=True)
     t = t.loc[d[c.cat].value_counts().index[:15].intersection(t.index), d[c.cat2].value_counts().index[:12].intersection(t.columns)]
     fig, ax = _axes(10, max(3.2, 0.42 * len(t) + 1.6))
     im = ax.pcolormesh(np.ma.masked_invalid(t.to_numpy(float)), cmap=ft.SEQUENTIAL_CMAP, edgecolors="white", linewidth=1.5)
@@ -579,14 +579,14 @@ def column(df, c):
 
 def paired_bar(df, c):
     how = "sum" if c.how == "last" else c.how
-    d = df.groupby(df[c.cat].astype(str))[[c.num, c.num2]].agg(how).nlargest(10, c.num).rename_axis(c.cat).reset_index()
+    d = df.groupby(df[c.cat].astype(str), observed=True)[[c.num, c.num2]].agg(how).nlargest(10, c.num).rename_axis(c.cat).reset_index()
     return ft.grouped_bars(d, c.cat, [c.num, c.num2], f"{c.num} and {c.num2} per {c.cat}",
                            f"{_title('each', c.how)} · the 10 largest", fmt="{:,.0f}" if d[c.num].abs().max() >= 100 else "{:,.2f}")
 
 
 def bullet(df, c):
     how = "sum" if c.how == "last" else c.how
-    d = df.groupby(df[c.cat].astype(str))[[c.num, c.num2]].agg(how).dropna().nlargest(12, c.num2).iloc[::-1]
+    d = df.groupby(df[c.cat].astype(str), observed=True)[[c.num, c.num2]].agg(how).dropna().nlargest(12, c.num2).iloc[::-1]
     if d.empty:
         raise ValueError("No group has both values.")
     fig, ax = _axes(9, ft._bar_height(len(d), 0.45))
@@ -622,7 +622,7 @@ def treemap(df, c):
 
 def waterfall(df, c):
     how = "sum" if c.how == "last" else c.how
-    s = df.groupby(df[c.cat].astype(str))[c.num].agg(how).dropna()
+    s = df.groupby(df[c.cat].astype(str), observed=True)[c.num].agg(how).dropna()
     s = s.reindex(s.abs().sort_values(ascending=False).index)
     if len(s) > 9:
         s = pd.concat([s.iloc[:8], pd.Series({"Other": s.iloc[8:].sum()})])

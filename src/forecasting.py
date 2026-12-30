@@ -36,7 +36,7 @@ def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str,
     if d.period.dt.year.nunique() > 1:
         raise ValueError("The data covers more than one year. Select one budget year.")
 
-    wide = d.groupby(units + ["period"])[["budget", "actual"]].sum(min_count=1).unstack("period")
+    wide = d.groupby(units + ["period"], observed=True)[["budget", "actual"]].sum(min_count=1).unstack("period")
     months = wide["budget"].columns
     if cumulative and len(months) != months[-1].month:
         raise ValueError("Cumulative amounts need every month from January, otherwise months cannot be separated.")
@@ -52,10 +52,10 @@ def monthly_budget_actual(df: pd.DataFrame, date: str, budget: str, actual: str,
 
 def _wide(monthly: pd.DataFrame, units: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     w = monthly.pivot_table(index=units, columns="period", values=["budget", "actual"], aggfunc="sum",
-                            dropna=False, sort=True)
+                            dropna=False, sort=True, observed=True)
     w = w.dropna(how="all")      # pivot_table adds combinations of units that do not exist
     b, a = w["budget"], w["actual"]
-    known = monthly.groupby("period").actual.apply(lambda s: s.notna().any())
+    known = monthly.groupby("period", observed=True).actual.apply(lambda s: s.notna().any())
     return b, a.loc[:, known[known].index]
 
 

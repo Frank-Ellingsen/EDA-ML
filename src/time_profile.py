@@ -130,7 +130,7 @@ def aggregate(df: pd.DataFrame, date, value, freq: str, how: str, groups=(), lin
         d["p"] = d.t.dt.to_period(period).dt.start_time
     n = (d.p.max() - d.p.min()).total_seconds() / 86400 / DAYS[freq]
     keys = ["g", "l"] if how == "last" else ["g"]
-    if n > MAX_PERIODS or n * d.groupby(keys).ngroups > MAX_CELLS:
+    if n > MAX_PERIODS or n * d.groupby(keys, observed=True).ngroups > MAX_CELLS:
         raise ValueError("Too many periods or groups. Choose a coarser frequency or fewer groups.")
     weekdays_only = freq == "Day" and d.p.dt.dayofweek.max() < 5
     axis = pd.date_range(d.p.min(), d.p.max(), freq="B" if weekdays_only else step, name=str(date))
@@ -138,14 +138,14 @@ def aggregate(df: pd.DataFrame, date, value, freq: str, how: str, groups=(), lin
     d = d.dropna(subset=["v"])
     ratio = how == "last" and (measure_kind(df, date, value, list(lines)).average if average is None else average)
     if how == "last":
-        by_date = d.groupby(["g", "l", "p", "t"]).v
+        by_date = d.groupby(["g", "l", "p", "t"], observed=True).v
         per_date = by_date.mean() if ratio else by_date.sum()
-        per_line = per_date.groupby(level=["g", "l", "p"]).last().unstack("p").reindex(columns=axis).T
-        has_data = per_line.notna().T.groupby(level="g").any().T
-        per_line = per_line.groupby(axis.year).ffill().T.groupby(level="g")
+        per_line = per_date.groupby(level=["g", "l", "p"], observed=True).last().unstack("p").reindex(columns=axis).T
+        has_data = per_line.notna().T.groupby(level="g", observed=True).any().T
+        per_line = per_line.groupby(axis.year, observed=True).ffill().T.groupby(level="g", observed=True)
         out = (per_line.mean() if ratio else per_line.sum(min_count=1)).T.where(has_data)
     else:
-        out = d.groupby(["g", "p"]).v.agg(how).unstack("g").reindex(axis)
+        out = d.groupby(["g", "p"], observed=True).v.agg(how).unstack("g").reindex(axis)
     out.columns = out.columns.astype(str)
     return out.rename_axis(columns=None)
 
@@ -210,10 +210,10 @@ def unusual_points(s: pd.Series, per_day: int = 1) -> pd.Series:
     """
     if per_day > 1 and len(s) >= 8 * per_day:
         slot = np.arange(len(s)) % per_day
-        off = s - pd.concat([local_trend(g) for _, g in s.groupby(slot)]).reindex(s.index)
+        off = s - pd.concat([local_trend(g) for _, g in s.groupby(slot, observed=True)]).reindex(s.index)
         off = off - off.median()
         # At least 10 % of the total variation: solar radiation at night hardly varies at all
-        spread = (off.abs().groupby(slot).median() * 1.4826).clip(lower=0.1 * s.std()).to_numpy()[slot]
+        spread = (off.abs().groupby(slot, observed=True).median() * 1.4826).clip(lower=0.1 * s.std()).to_numpy()[slot]
         return (off.abs() > 6 * spread) & (off.abs() > 1e-9 * max(1.0, s.abs().max()))
     limit, off = 3.0, s - local_trend(s)
     if off.notna().sum() < 8:

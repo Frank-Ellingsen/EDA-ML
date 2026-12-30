@@ -98,7 +98,7 @@ def _in_changes(change: pd.Series, season: str) -> bool:
     c = change.dropna()
     level = _levels(c.index, [season])[season]
     total = ((c - c.mean()) ** 2).sum()
-    left = ((c - c.groupby(level).transform("mean")) ** 2).sum()
+    left = ((c - c.groupby(level, observed=True).transform("mean")) ** 2).sum()
     n, k = len(c), len(np.unique(level)) - 1
     return bool(n > k + 3 and total > 0 and (left <= 1e-12 * total or n * np.log(left / total) + k * np.log(n) < 0))
 

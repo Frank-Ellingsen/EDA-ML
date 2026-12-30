@@ -121,7 +121,7 @@ def findings(df, d, roles, name, periods, incomplete, s: b.Status, dims, high_is
                                png(viz.pareto(t, c, 10))))
     if "customer" in d and "order" in d and d.customer.nunique() >= 20:
         r = b.rfm(d)
-        g = r.groupby("Segment").Sum.agg(["size", "sum"])
+        g = r.groupby("Segment", observed=True).Sum.agg(["size", "sum"])
         lost = g.loc["Slipping away"] if "Slipping away" in g.index else None
         out.append(Finding("customers", f"{b.repeat_rate(d):.0%} of the customers have bought more than once",
                            (f"{viz.whole(lost['size'])} customers who used to buy often have not been back for a while. They have bought for {compact(lost['sum'])} in total." if lost is not None else "No large customer groups are slipping away."),

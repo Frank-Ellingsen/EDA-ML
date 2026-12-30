@@ -58,12 +58,12 @@ def suggest_roles(df: pd.DataFrame, choices: dict | None = None) -> Roles:
     orders = []
     if date:        # An order has several rows, all on one day, and there are more orders than days
         day = pd.Series(pd.factorize(infer.parse_dates(df[date]).dt.normalize())[0], index=df.index)
-        one_day = lambda c: (lambda g: (g.max() == g.min()).mean())(day.groupby(pd.factorize(df[c])[0]))
+        one_day = lambda c: (lambda g: (g.max() == g.min()).mean())(day.groupby(pd.factorize(df[c])[0], observed=True))
         orders = [c for c, n in counts.items() if day.nunique() < n < 0.98 * len(df) and one_day(c) >= 0.99]
     # Shop size or number of children describe a shop or a person: the same on every row for it, so adding them up is wrong
     some = df.sample(min(len(df), 20_000), random_state=0)
     owners = {c: pd.factorize(some[c])[0] for c in o["name"] if 3 <= some[c].nunique() <= 0.7 * len(some)}
-    describes = lambda c: any((lambda g: (g.max() == g.min()).all())(some[c].groupby(k)) for name, k in owners.items() if name != c)
+    describes = lambda c: any((lambda g: (g.max() == g.min()).all())(some[c].groupby(k, observed=True)) for name, k in owners.items() if name != c)
     # An amount per unit cannot be added up, so a price is the last choice. It counts as the amount when each row is one unit.
     price = lambda c: bool(re.search(r"price|pris|rate|sats|percent|prosent|pct|%", infer._name(c)))
     code = lambda c: bool(re.search(r"(^|[\W_])(id|key|nr|no)$|(?<=[a-z])(ID|Id|Key)$", str(c)))
@@ -123,7 +123,7 @@ def to_flow(df: pd.DataFrame, date, amount) -> tuple[pd.Series, str]:
     keys = [df[c] for c in infer.line_columns(df, date) if c != amount] + [t.dt.year]
     x = v[t.notna() & v.notna()]
     x = x.loc[t[x.index].sort_values(kind="stable").index]
-    g = x.groupby([k.loc[x.index].rename(i) for i, k in enumerate(keys)], dropna=False)
+    g = x.groupby([k.loc[x.index].rename(i) for i, k in enumerate(keys)], dropna=False, observed=True)
     return g.diff().fillna(x).reindex(df.index), f"{amount} is year to date. The numbers here are what was added in each period."
 
 
@@ -139,7 +139,7 @@ def prepare(df: pd.DataFrame, roles: Roles) -> pd.DataFrame:
     if roles.order:
         d["order"] = df[roles.order]
     elif roles.customer and roles.date:
-        d["order"] = d.groupby(["customer", d.t.dt.normalize()], sort=False).ngroup().astype(float).where(lambda x: x >= 0)
+        d["order"] = d.groupby(["customer", d.t.dt.normalize()], sort=False, observed=True).ngroup().astype(float).where(lambda x: x >= 0)
     ok = d.amount.notna() & (d.t.notna() if roles.date else True)
     return d[ok]
 
@@ -149,7 +149,7 @@ def prepare(df: pd.DataFrame, roles: Roles) -> pd.DataFrame:
 def by_period(d: pd.DataFrame, freq: str) -> tuple[pd.DataFrame, list]:
     """Key figures per period, and the periods that are not complete (the data starts or stops inside them)."""
     p = d.t.dt.to_period(tp.FREQUENCIES[freq][0])
-    g = d.groupby(p)
+    g = d.groupby(p, observed=True)
     out = pd.DataFrame({"Sum": g.amount.sum(), "Rows": g.size()})
     if "quantity" in d:
         out["Count"] = g["quantity"].sum()
@@ -203,7 +203,7 @@ def slice_period(d: pd.DataFrame, period: pd.Period) -> pd.Series:
 def contributions(d: pd.DataFrame, groups: pd.Series, a: pd.Period, b: pd.Period) -> pd.DataFrame:
     """What each group added to the change from a to b. The rows add up to the whole change."""
     g = groups.reindex(d.index).astype("string").fillna("(missing)")
-    sums = lambda p: (lambda m: d.amount[m].groupby(g[m]).sum())(slice_period(d, p))
+    sums = lambda p: (lambda m: d.amount[m].groupby(g[m], observed=True).sum())(slice_period(d, p))
     out = pd.concat([sums(a), sums(b)], axis=1, keys=["Before", "Now"]).fillna(0.0)
     out["Change"] = out["Now"] - out["Before"]
     total = out["Before"].sum()
@@ -255,7 +255,7 @@ def price_volume_mix(d: pd.DataFrame, a, b) -> pd.Series | None:
     """The change split in price, volume and mix for products sold in both periods, plus new and gone products. Adds up exactly."""
     if "quantity" not in d or "product" not in d:
         return None
-    sums = lambda p: d[slice_period(d, p)].groupby("product")[["amount", "quantity"]].sum()
+    sums = lambda p: d[slice_period(d, p)].groupby("product", observed=True)[["amount", "quantity"]].sum()
     t = sums(a).join(sums(b), how="outer", lsuffix="0", rsuffix="1").fillna(0.0)
     both = t[(t.quantity0 > 0) & (t.quantity1 > 0)]
     if both.empty:
@@ -269,7 +269,7 @@ def price_volume_mix(d: pd.DataFrame, a, b) -> pd.Series | None:
 
 def abc(d: pd.DataFrame, groups: pd.Series) -> pd.DataFrame:
     """Groups by size with running share. A makes up the first 80 %, B the next 15 %, C the rest."""
-    s = d.amount.groupby(groups.reindex(d.index).astype("string").fillna("(missing)")).sum().sort_values(ascending=False)
+    s = d.amount.groupby(groups.reindex(d.index).astype("string").fillna("(missing)"), observed=True).sum().sort_values(ascending=False)
     s = s[s > 0]
     out = pd.DataFrame({"Sum": s, "Share": s / s.sum()})
     out["Running share"] = out.Share.cumsum()
@@ -283,7 +283,7 @@ def abc(d: pd.DataFrame, groups: pd.Series) -> pd.DataFrame:
 def rfm(d: pd.DataFrame) -> pd.DataFrame:
     """Per customer: days since last purchase, purchases, amount, scores 1-5 and a segment."""
     x = d.dropna(subset=["customer"])
-    g = x.groupby("customer")
+    g = x.groupby("customer", observed=True)
     out = pd.DataFrame({"Days since last": (x.t.max().normalize() - g.t.max().dt.normalize()).dt.days, "Purchases": g.order.nunique(), "Sum": g.amount.sum(), "First purchase": g.t.min()})
     score = lambda s, up=True: np.ceil(s.rank(pct=True, ascending=up) * 5).clip(1, 5).astype(int)
     out["R"], out["F"], out["M"] = score(out["Days since last"], False), score(out["Purchases"]), score(out.Sum)
@@ -298,9 +298,9 @@ def cohorts(d: pd.DataFrame, freq: str = "Month") -> tuple[pd.DataFrame, pd.Seri
     x = d.dropna(subset=["customer"])
     p = x.t.dt.to_period(tp.FREQUENCIES[freq][0])
     n = pd.Series(p.array.asi8, index=x.index)          # periods as whole numbers
-    start = n.groupby(x.customer).transform("min")
+    start = n.groupby(x.customer, observed=True).transform("min")
     seen = pd.DataFrame({"start": start, "age": n - start, "customer": x.customer}).drop_duplicates()
-    counts = seen.groupby(["start", "age"]).size().unstack(fill_value=0)
+    counts = seen.groupby(["start", "age"], observed=True).size().unstack(fill_value=0)
     counts = counts.reindex(columns=range(int(n.max() - n.min()) + 1), fill_value=0)
     last = n.max() - (1 if tp.incomplete_ends(x.t, freq)[1] else 0)
     size = counts[0]
@@ -311,7 +311,7 @@ def cohorts(d: pd.DataFrame, freq: str = "Month") -> tuple[pd.DataFrame, pd.Seri
 
 
 def repeat_rate(d: pd.DataFrame) -> float:
-    return float((d.dropna(subset=["customer"]).groupby("customer").order.nunique() > 1).mean())
+    return float((d.dropna(subset=["customer"]).groupby("customer", observed=True).order.nunique() > 1).mean())
 
 
 # ---------------------------------------------------------------- what goes together
@@ -351,7 +351,7 @@ def funnel(case: pd.Series, step: pd.Series, steps: list) -> pd.DataFrame:
 def suggest_steps(case: pd.Series, step: pd.Series, most: int = 6) -> list:
     """Steps in the usual order: by where in a case they first appear, then by how many reach them."""
     x = pd.DataFrame({"case": case, "step": step}).dropna()
-    x["at"] = x.groupby("case").cumcount()
+    x["at"] = x.groupby("case", observed=True).cumcount()
     first = x.drop_duplicates(["case", "step"])
-    g = first.groupby("step")["at"].agg(["mean", "size"])
+    g = first.groupby("step", observed=True)["at"].agg(["mean", "size"])
     return list(g.nlargest(most, "size").sort_values("mean").index)

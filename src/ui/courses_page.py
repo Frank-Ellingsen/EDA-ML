@@ -117,7 +117,7 @@ def render() -> None:
         return
     if problem := st.session_state.pop("course_problem", None):
         st.warning(problem)
-    names = list(files.groupby(["subject", "course"], sort=False).groups)
+    names = list(files.groupby(["subject", "course"], sort=False, observed=True).groups)
     chosen = st.selectbox("Course", names, key="course_name", format_func=lambda n: " › ".join(x for x in n if x), help=tip("course_name"))
     mine = files[(files.subject == chosen[0]) & (files.course == chosen[1])].reset_index(drop=True)
     exercises = _pairs(mine)

@@ -2,7 +2,7 @@
 import pandas as pd
 import streamlit as st
 
-from src import quality
+from src import missing, quality
 from src.glossary import tip
 
 
@@ -49,6 +49,33 @@ def render_categories(df, columns, name):
         st.caption(f"Shows the first {MOST_SHOWN:,} of {len(values):,} values. The download has all of them.")
     st.download_button("Download the values (.csv)", values.to_csv(index=False).encode("utf-8-sig"), file_name=f"{name}_categories.csv", mime="text/csv", key="btn_dl_categories",
                        help="The values shown above, with rows and share, for Excel.")
+
+
+@st.cache_data(show_spinner="Working out what to do with the missing values...", max_entries=5)
+def advice(df):
+    """(advice per column, rows deleted if it is followed, rows that are mostly empty)."""
+    found = missing.advise(df)
+    return found, missing.rows_deleted(df, found), int(missing.mostly_empty(df).sum())
+
+
+def render_missing(df):
+    """Delete or impute, column by column, with the reason. Nothing is shown when no values are missing."""
+    if not df.isna().any().any():
+        return
+    st.markdown("### 🩹 Missing Values: Delete or Impute?", help=tip("Imputation"))
+    found, gone, blank = advice(df)
+    if blank:
+        st.warning(f"{blank:,} rows are mostly empty. Delete them first. The advice below is for the other rows.")
+    if not found.empty:
+        # "How" is only filled in for imputation. Without it there is room for the whole reason.
+        shown = found if found.Recommendation.eq(missing.IMPUTE).any() else found.drop(columns="How")
+        st.dataframe(shown.assign(Share=100 * shown.Share), hide_index=True, width="stretch", column_config={
+            "Missing": st.column_config.NumberColumn(help=tip("Missing values")),
+            "Share": st.column_config.NumberColumn(format="%.1f%%", help="Share of the rows where this column is empty."),
+            "Recommendation": st.column_config.TextColumn(help="Delete the rows: few, and without a pattern. Impute: fill in a likely value and keep the row. Leave empty: the gap itself says something."),
+            "How": st.column_config.TextColumn(width="medium", help="What to fill in when the advice is to impute."),
+            "Why": st.column_config.TextColumn(width="large", help="Worked out from how much is missing, where, and what kind of values the column has.")})
+    st.caption((f"Following this deletes {gone:,} of {len(df):,} rows ({gone / len(df):.1%}). " if gone else "") + missing.CAUTION + " The app only gives advice here and does not change the data.")
 
 
 def render(df):

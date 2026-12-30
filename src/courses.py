@@ -127,7 +127,7 @@ def scan(root: Path) -> pd.DataFrame:
             if count > MOST_FILES:
                 raise TooBig(f"The folder has more than {MOST_FILES:,} files. Choose the folder that holds the courses.")
     d = pd.DataFrame(rows, columns=["subject", "course", "file", "path", "kind", "size", "changed", "top"])
-    d = d[(~d.file.str.lower().str.endswith(".py")).groupby([d.top, d.course]).transform("any")].reset_index(drop=True) if len(d) else d     # only programs: not a course
+    d = d[(~d.file.str.lower().str.endswith(".py")).groupby([d.top, d.course], observed=True).transform("any")].reset_index(drop=True) if len(d) else d     # only programs: not a course
     if d.empty:
         return d.drop(columns="top")
     d["mark"] = [(_base(Path(f).name), s) for f, s in zip(d.file, d["size"])]
@@ -139,10 +139,10 @@ def scan(root: Path) -> pd.DataFrame:
 def _second_sorting(d: pd.DataFrame) -> str | None:
     """The top folder that mostly repeats files from other folders. The one that repeats the most folders goes first, then the one sorted by file type."""
     found = []
-    for top, mine in d.groupby("top"):
+    for top, mine in d.groupby("top", observed=True):
         others = d[(d.top != top) & d.mark.isin(set(mine.mark))]
         if mine.mark.isin(set(others.mark)).mean() > 0.5:
-            found.append((others.top.nunique(), -mine.groupby("course").kind.nunique().mean(), top))
+            found.append((others.top.nunique(), -mine.groupby("course", observed=True).kind.nunique().mean(), top))
     return max(found)[2] if found else None
 
 
