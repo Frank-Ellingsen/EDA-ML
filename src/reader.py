@@ -274,6 +274,22 @@ def _read_excel(book, plan: Layout) -> pd.DataFrame:
     return df.dropna(axis=1, how="all").infer_objects() if df.columns.str.fullmatch(r"Column \d+").any() and plan.header else df
 
 
+# ---- Parquet ----------------------------------------------------------------
+def _refuse_brotli(path) -> None:
+    """
+    pyarrow before 26.0.1 can write outside its memory when it unpacks Brotli, so a prepared file could do harm.
+    Only the description of the file is read here. It is not compressed.
+    """
+    import pyarrow
+    import pyarrow.parquet as pq
+    if tuple(int(n) for n in re.findall(r"\d+", pyarrow.__version__)[:3]) >= (26, 0, 1):
+        return
+    with pq.ParquetFile(path) as f:
+        about = f.metadata
+        if any(about.row_group(g).column(c).compression.upper() == "BROTLI" for g in range(about.num_row_groups) for c in range(about.num_columns)):
+            raise ValueError("The file is compressed with Brotli, which is not safe to open with this version of pyarrow. Save it with Snappy or Zstandard, or as CSV.")
+
+
 # ---- All kinds --------------------------------------------------------------
 def layout(path, sheet: str | None = None, header: int | None = None) -> Layout:
     """How the file is built. `sheet` and `header` (row number, 0 for none) replace what is worked out."""
@@ -304,6 +320,7 @@ def read(path, plan: Layout | None = None) -> pd.DataFrame:
         with pd.ExcelFile(path) as book:
             df = _read_excel(book, plan)
     else:
+        _refuse_brotli(path)
         df = pd.read_parquet(path)
         if any(n is not None for n in df.index.names):       # a column that was saved as the index
             df = df.reset_index(allow_duplicates=True)

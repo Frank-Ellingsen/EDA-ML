@@ -122,3 +122,17 @@ def test_the_menu_shows_and_corrects_how_a_file_is_read(tmp_path):
     assert at.session_state["seen"][0] == ["Column 1", "Column 2"]
     at.button[0].click().run()
     assert not at.exception and at.session_state["seen"] == (["by", "n"], f)
+
+
+def test_brotli_is_refused_until_pyarrow_is_safe(tmp_path, monkeypatch):
+    import pyarrow
+    d = pd.DataFrame({"a": range(50), "b": list("xy") * 25})
+    for kind in ("snappy", "zstd", "gzip", None):
+        d.to_parquet(tmp_path / "ok.parquet", compression=kind)
+        assert read_and_clean(tmp_path / "ok.parquet").equals(d)
+    d.to_parquet(tmp_path / "bad.parquet", compression={"a": "snappy", "b": "brotli"})       # one column is enough
+    monkeypatch.setattr(pyarrow, "__version__", "23.0.1")
+    with pytest.raises(ValueError, match="Brotli"):
+        read_and_clean(tmp_path / "bad.parquet")
+    monkeypatch.setattr(pyarrow, "__version__", "26.0.1")
+    assert len(read_and_clean(tmp_path / "bad.parquet")) == 50
