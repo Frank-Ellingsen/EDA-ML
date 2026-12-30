@@ -1,4 +1,3 @@
-import csv
 import glob
 import hashlib
 import json
@@ -8,9 +7,9 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from src import infer
+from src import infer, reader
 
-CLEAN_VERSION = 4   # raise when the cleaning rules change, so old cache files are ignored
+CLEAN_VERSION = 5   # raise when the cleaning rules change, so old cache files are ignored
 
 
 def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
@@ -26,35 +25,12 @@ def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
         con.close()
 
 
-def _separator(header: str) -> str:
-    """The separator in the header line. A file with one column has none, and must not be split on a letter."""
-    try:
-        return csv.Sniffer().sniff(header, delimiters=",;\t|").delimiter
-    except csv.Error:
-        return max(",;\t|", key=header.count)
-
-
-def read_and_clean(file_path) -> pd.DataFrame:
+def read_and_clean(file_path, plan: reader.Layout | None = None) -> pd.DataFrame:
     """Reads CSV, Excel or Parquet and turns text that holds numbers or dates into numbers and dates. Keeps every row."""
     file_path = str(file_path)
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
-    file_ext = os.path.splitext(file_path)[1].lower()
-
-    if file_ext == '.csv':
-        try:
-            with open(file_path, encoding='utf-8-sig', newline='') as f:
-                sep = _separator(next((line for line in f if line.strip()), ''))
-            df = pd.read_csv(file_path, sep=sep, skipinitialspace=True, encoding='utf-8-sig', low_memory=False, float_precision='round_trip')
-        except Exception:
-            df = pd.read_csv(file_path, encoding='latin1')
-    elif file_ext in ['.xlsx', '.xls']:
-        df = pd.read_excel(file_path)
-    elif file_ext == '.parquet':
-        df = pd.read_parquet(file_path)
-    else:
-        raise ValueError(f"Unsupported file format: {file_ext}")
-    return clean_frame(df)
+    return clean_frame(reader.read(file_path, plan))
 
 
 def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -69,11 +45,12 @@ def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     return infer.convert_dates(df)
 
 
-def run_cleaning_pipeline(file_path: str):
+def run_cleaning_pipeline(file_path: str, plan: reader.Layout | None = None):
     """
     Cleans a dataset. Returns (all rows, rows that repeat an earlier row, their count). Nothing is removed: two equal
     rows can be two sales or two people, so removing them is the user's choice.
-    The Parquet cache is keyed on file content, so a new file with an old name is read again.
+    The Parquet cache is keyed on file content, so a new file with an old name is read again. `plan` is how to read the
+    file (see reader.layout); a sheet or header row that someone chose gets a cache of its own.
     """
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -83,7 +60,8 @@ def run_cleaning_pipeline(file_path: str):
     cache_dir = os.path.join(os.path.dirname(file_path), "cache")
     os.makedirs(cache_dir, exist_ok=True)
     stem = os.path.join(cache_dir, f"{os.path.basename(file_path)}.")
-    base = f"{stem}{digest}.v{CLEAN_VERSION}"
+    chosen = f".{hashlib.sha256(repr((plan.sheet, plan.header)).encode()).hexdigest()[:8]}" if plan and plan.chosen else ""
+    base = f"{stem}{digest}{chosen}.v{CLEAN_VERSION}"
     files = [f"{base}.clean.parquet", f"{base}.duplicates.parquet"]
     if all(os.path.exists(p) for p in files):
         try:
@@ -92,7 +70,7 @@ def run_cleaning_pipeline(file_path: str):
         except Exception:
             pass    # unreadable cache: read the source again
 
-    df = read_and_clean(file_path)
+    df = read_and_clean(file_path, plan)
     dup_mask = df.duplicated()
     clean_df, exceptions_df = df, df[dup_mask].copy()
 

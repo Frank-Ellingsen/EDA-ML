@@ -61,9 +61,9 @@ from src.time_series import (
     FREQUENCY_LABELS
 )
 from src.model_pipeline import suggest_features
-from src import infer
+from src import infer, reader
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
@@ -133,7 +133,16 @@ elif not active_file_path:
 # -----------------------------------------------------------------------------
 else:
     # Load and process data
-    df_clean, df_exceptions, dup_count = run_cleaning_pipeline(active_file_path)
+    try:
+        read_plan, data_key = reading.choose(active_file_path, file_status)
+        df_clean, df_exceptions, dup_count = run_cleaning_pipeline(active_file_path, read_plan)
+    except Exception as e:
+        st.error(f"{os.path.basename(active_file_path)} could not be read. {e}")
+        st.stop()
+    if reader.total_row(df_clean) and file_status.checkbox(
+            "Leave out the last row", value=False, key="chk_drop_total",
+            help="The last row is the sum of the rows above, so totals are counted twice. It is kept unless you leave it out."):
+        df_clean = df_clean.iloc[:-1]
     if dup_count and file_status.checkbox(
             f"Remove {dup_count:,} repeated rows", value=False, key="chk_drop_duplicates",
             help="These rows are equal to an earlier row in every column. That can be an error in the file, but also "
@@ -142,7 +151,7 @@ else:
     file_status.caption(f"✅ Loaded {len(df_clean):,} rows" + (f" ({dup_count:,} are repeats)" if dup_count else ""))
 
     df_read = df_clean                # as it was read, before the choices under Types & Groups
-    df_clean = prepare_page.prepared(df_read, active_file_path, file_status)
+    df_clean = prepare_page.prepared(df_read, data_key, file_status)
 
     # Identifiers and years come last, so the first choice in each list is something that can be measured
     num_cols = facts.measures(df_clean)
@@ -174,11 +183,11 @@ else:
                                           "select_pair_", "chk_format_binary_"),
             "4️⃣ Time Profile": ("tp_",),
             "5️⃣ Types & Groups": ("prepare_",)
-        }, active_file_path)
+        }, data_key)
 
         if tab_types.open:
             with tab_types:
-                prepare_page.render(df_read, df_clean, active_file_path)
+                prepare_page.render(df_read, df_clean, data_key)
 
         if tab_time.open:
             with tab_time:
@@ -214,7 +223,7 @@ else:
 
                 quality_page.render_columns(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render_details(df_clean, os.path.splitext(os.path.basename(active_file_path))[0])
-                quality_page.render_missing(prepare_page.typed(df_read, active_file_path), active_file_path)
+                quality_page.render_missing(prepare_page.typed(df_read, data_key), data_key)
                 quality_page.render_categories(df_clean, hue_options, os.path.splitext(os.path.basename(active_file_path))[0])
                 quality_page.render(df_clean)
 
@@ -455,7 +464,7 @@ else:
             "🛠️ Modeling Preparation & Feature Engineering": (),
             "🦆 DuckDB SQL Workspace": (),
             "📐 Chart Finder": ("cf_",)
-        }, active_file_path)
+        }, data_key)
 
         if tab_finder.open:
             with tab_finder:
@@ -2224,13 +2233,13 @@ else:
         assistant_page.render(df_clean, os.path.basename(active_file_path))
 
     elif page == "Statistics":
-        stats_page.render(df_clean, active_file_path)
+        stats_page.render(df_clean, data_key)
 
     # =========================================================================
     # DATA MODEL · BUSINESS ANALYSIS · REPORT
     # =========================================================================
     elif page == "Business analysis":
-        business_page.render(df_clean, active_file_path)
+        business_page.render(df_clean, data_key)
 
     elif page == "Report":
-        report_page.render(df_clean, active_file_path)
+        report_page.render(df_clean, data_key)

@@ -100,7 +100,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 |---|---|
 | `app.py`, `src/ui/` | The pages. `navigation.py` holds the menu and its hover texts, `home_page.py` the start page |
 | `src/glossary.py` | All explanations: terms, settings, buttons, tabs and column headings |
-| `src/data_pipeline.py`, `src/infer.py` | Reads CSV, Excel and Parquet, and works out what the columns are |
+| `src/reader.py`, `src/data_pipeline.py`, `src/infer.py` | Reads CSV, Excel and Parquet, and works out the encoding, separator, sheet, header row and what the columns are |
 | `src/quality.py`, `src/missing.py`, `src/prepare.py`, `src/analytics.py`, `src/automated_eda.py` | Quality checks, variance, anomalies, Benford's law and automatic reports |
 | `src/data_model.py`, `src/business.py`, `src/report.py` | Connect files, Business analysis and Report |
 | `src/stats_tests.py`, `src/model_checks.py` | Statistics and checks of model assumptions |
