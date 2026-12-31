@@ -14,6 +14,7 @@ MENU = {
         "Data quality": ("fact_check", "Finds missing values, outliers and odd spellings, and describes each column. Do this first with a new file."),
     },
     "Explore": {
+        "Dashboard": ("dashboard", "Key figures and charts that build themselves from the open file. Click a bar to filter the rest. Needs a numeric column."),
         "Explore data": ("bar_chart", "Group and sum the rows, draw charts, ask with SQL, and prepare columns for models."),
         "Business analysis": ("insights", "What changed, what moved it and who buys. Needs a date and an amount."),
         "Statistics": ("functions", "Tells real differences from chance: averages, intervals, tests and sample size."),

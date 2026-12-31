@@ -57,7 +57,7 @@ def test_grid_search_and_text_classes(data):
     d = data.head(800)
     y = d.salstat.map({0: "low", 1: "high"})
     res = train_and_eval_classifier(d.drop(columns="salstat"), y, model_name="Decision Tree", grid_search=True, cv_folds=3)
-    assert set(res["best_params"]) == {"max_depth"}
+    assert "max_depth" in res["best_params"] and res["search"]["tried"] > 4
     assert set(predict(res, d.head(50))[0].Predicted_salstat) <= {"low", "high"}
 
 

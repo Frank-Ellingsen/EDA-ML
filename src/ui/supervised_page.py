@@ -6,6 +6,7 @@ import streamlit as st
 from src import model_advice as advice
 from src import readiness
 from src import reduce as rd
+from src import tuning
 from src.analytics import generate_ft_model_audit_pdf_bytes
 from src.glossary import tip
 from src.machine_learning import class_to_find, train_and_eval_classifier, train_and_eval_regressor
@@ -16,11 +17,12 @@ from src.ui.interpret_box import explain
 from src.ui.keep import keep, restore
 from src.ui.lazy_tabs import intro_tabs
 from src.ui.tables import headings
+from src.viz_interactive import tuning_curve
 
-OWN = {"cls": ("ml_cls_target", "ml_cls_positive", "cls_positive_for", "ml_cls_algo", "ml_cls_features", "cls_features_for", "ml_cls_group", "radio_cls_mode", "slider_cls_threshold", "chk_grid_search", "chk_balance", "mselect_ensemble_base_models", "slider_cv",
+OWN = {"cls": ("ml_cls_target", "ml_cls_positive", "cls_positive_for", "ml_cls_algo", "ml_cls_features", "cls_features_for", "ml_cls_group", "radio_cls_mode", "slider_cls_threshold", "chk_grid_search", "search_size_cls", "search_score_cls", "chk_balance", "mselect_ensemble_base_models", "slider_cv",
                "hp_C", "hp_max_depth", "hp_n_est", "hp_knn_k", "cls_way", "cls_count", "cls_share", "cls_anyway"),
-       "reg": ("ml_reg_target", "ml_reg_algo", "ml_reg_features", "reg_features_for", "ml_reg_group", "reg_alpha", "reg_l1_ratio", "reg_way", "reg_count", "reg_share", "reg_anyway")}
-START = {"slider_cls_threshold": 0.5, "slider_cv": 5, "hp_C": 1.0, "hp_max_depth": 5, "hp_n_est": 100, "hp_knn_k": 5, "reg_alpha": 1.0, "reg_l1_ratio": 0.5,
+       "reg": ("ml_reg_target", "ml_reg_algo", "ml_reg_features", "reg_features_for", "ml_reg_group", "reg_alpha", "reg_l1_ratio", "chk_grid_search_reg", "search_size_reg", "search_score_reg", "slider_cv_reg", "reg_way", "reg_count", "reg_share", "reg_anyway")}
+START = {"slider_cls_threshold": 0.5, "slider_cv": 5, "slider_cv_reg": 5, "hp_C": 1.0, "hp_max_depth": 5, "hp_n_est": 100, "hp_knn_k": 5, "reg_alpha": 1.0, "reg_l1_ratio": 0.5,
          "mselect_ensemble_base_models": ["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"]}
 # setting -> the control that decides it, so that a tested improvement can be put to use
 CONTROL = {"balanced": "chk_balance", "max_depth": "hp_max_depth", "C": "hp_C", "n_neighbors": "hp_knn_k"}
@@ -121,8 +123,9 @@ def _ready(df, target, features: list, key: str, classification: bool, group, so
 def _keep(key: str, table, df, target, features, group, settings: dict, res, algorithm: str, path, rows: int, threshold=None) -> None:
     """The result stays on the page until another model is trained or another table is opened."""
     classification = key == "cls"
-    tuned = {k: v for k, v in (res.get("best_params") or {}).items() if k in ("C", "max_depth", "n_neighbors")}
-    extra = {k: v for k, v in (res.get("best_params") or {}).items() if k in ("learning_rate", "max_leaf_nodes", "weights")}
+    found = res["search"]["best"] if res.get("search") else {}
+    direct = ("C", "max_depth", "n_neighbors") if classification else ("alpha", "l1_ratio")
+    tuned, extra = {k: v for k, v in found.items() if k in direct}, {k: v for k, v in found.items() if k not in direct}
     for k in [k for k in res if k.startswith("fig_") and res[k] is not None]:
         plt.close(res[k])
     try:
@@ -133,7 +136,7 @@ def _keep(key: str, table, df, target, features, group, settings: dict, res, alg
         pdf = str(e)
     st.session_state[f"{key}_run"] = {"table": table, "target": target, "features": features, "group": group, "settings": settings, "effective": {**settings, **tuned, "extra": extra, "own": st.session_state[f"{key}_ready"]["own"]},
                                       "res": res, "pdf": pdf, "rows": len(df)}
-    best = {**res["best_params"]} if classification else {"alpha": settings["alpha"], "l1_ratio": settings["l1_ratio"], **({"Fewer columns": res["fewer"]} if res["fewer"] else {})}
+    best = {**res["best_params"]} if classification else {**(found or {"alpha": settings["alpha"], "l1_ratio": settings["l1_ratio"]}), **({"Fewer columns": res["fewer"]} if res["fewer"] else {})}
     st.session_state[f"trained_{key}"] = {"result": {**{k: res[k] for k in ("model", "schema", "profile", "prediction_profile", "metrics")}, "positive": res.get("positive"), "best_params": best},
                                           "algorithm": algorithm, "target": target, "is_classification": classification, "data_path": path, "rows": rows,
                                           **({"threshold": threshold} if threshold is not None else {})}
@@ -172,8 +175,8 @@ def _apply(key: str, change: dict) -> None:
                 st.session_state[f"{key}_share"] = round(100 * value["share"])
         else:
             st.session_state[CONTROL[name]] = value
-    if key == "cls":
-        st.session_state["chk_grid_search"] = False       # the search would overrule the tested setting
+    if set(change) - {"balanced", "reduce"}:
+        st.session_state["chk_grid_search" if key == "cls" else "chk_grid_search_reg"] = False       # the search would overrule the tested setting
 
 
 def _weak(df, run, classification: bool) -> pd.DataFrame:
@@ -225,7 +228,37 @@ def _evaluate(df, run, key: str) -> None:
                        + ". Measured on the training rows. Train again to see the effect on the test rows.")
             st.button(f"Use “{label}”", key=f"btn_apply_{key}", on_click=_apply, args=(key, change), help=tip("btn_apply"))
 
-    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak, run["res"]["schema"], run["res"].get("positive")), all(f.status == advice.OK for f in found))
+    searched = f"\nGrid search: {tuning.in_words(run['res']['search'])}" if run["res"].get("search") else ""
+    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak, run["res"]["schema"], run["res"].get("positive")) + searched, all(f.status == advice.OK for f in found))
+
+
+def _search(key: str, algo: str, classification: bool, rows: int) -> dict:
+    """The choices for the grid search. {} when it is off or the model has nothing to search."""
+    end = "" if key == "cls" else "_reg"
+    if not tuning.can_tune(algo):
+        st.caption("This model has no settings to search." + (" Ridge, Lasso and ElasticNet are linear models that have." if not classification else " It combines the models chosen above."))
+        return {}
+    if not st.checkbox("Search for the best settings automatically (GridSearchCV)", value=False, key=f"chk_grid_search{end}", help=tip("chk_grid_search")):
+        return {}
+    a, b = st.columns(2)
+    size = a.selectbox("How many settings", tuning.SIZES, key=f"search_size_{key}", help=tip("search_size"))
+    score = b.selectbox("Compare by", list(tuning.scores(classification)), key=f"search_score_{key}", help=tip("search_score"))
+    folds = st.slider("Cross-Validation Folds (k-fold)", 3, 10, key=f"slider_cv{end}", help=tip("Cross-validation"))
+    n = tuning.combinations(algo, classification, size, min(int(0.8 * rows * (1 - 1 / folds)), tuning.ROWS))
+    st.caption(f"Up to {n} settings × {folds} folds = {n * folds} trainings." + (" This can take several minutes for this model." if n * folds > 100 and ("Forest" in algo or "Boosting" in algo) else ""))
+    return {"grid_search": True, "cv_folds": folds, "search_size": size, "search_score": score}
+
+
+def searched(found: dict, key: str) -> None:
+    """The best settings, all that were tried, and what the most important setting does."""
+    (st.success if found["better"] else st.info)(f"🎯 {tuning.in_words(found)}")
+    with st.expander(f"All {found['tried']} settings that were tried", icon=":material/tune:"):
+        number = st.column_config.NumberColumn
+        st.dataframe(found["table"], hide_index=True, width="stretch", key=f"tbl_search_{key}",
+                     column_config={found["measure"]: number(format="%.4g", help=tip("Cross-validation")), "Spread": number(format="%.3g", help=tip("Cross-validation")), "On the training rows": number(format="%.4g", help=tip("Overfitting")),
+                                    "Standard": st.column_config.CheckboxColumn(help=tip("search_standard"))})
+        if found["curve"]:
+            st.plotly_chart(tuning_curve(found), theme=None, key=f"plot_search_{key}")
 
 
 def render_classification(df, targets: list, path, source, table) -> None:
@@ -287,8 +320,7 @@ def _classification(df, targets: list, path, source, table) -> None:
 
     with col_hp1:
         st.markdown("#### ⚡ Hyperparameter Search & Tuning", help=tip("Hyperparameter"))
-        use_grid_search = st.checkbox("Search for the best settings automatically (GridSearchCV)", value=False, key="chk_grid_search",
-            help=tip("chk_grid_search"))
+        grid_search = _search("cls", cls_algo, True, len(df))
 
         balance = cls_algo in ("Logistic Regression", "Decision Tree", "Random Forest", "Gradient Boosting") and st.checkbox(
             "Give rare classes more weight", value=False, key="chk_balance", help=tip("chk_balance"))
@@ -298,15 +330,12 @@ def _classification(df, targets: list, path, source, table) -> None:
                        f"{shares.iloc[-1]:.1%}. Look at recall and F1, not just accuracy.")
 
     with col_hp2:
-        cv_folds_val = 5
         C_val = 1.0
         max_depth_val = 5
         n_est_val = 100
         n_neighbors_val = 5
 
-        if use_grid_search and "Voting" not in cls_algo:
-            cv_folds_val = st.slider("Cross-Validation Folds (k-fold)", 3, 10, key="slider_cv", help=tip("Cross-validation"))
-        else:
+        if not grid_search:
             tuned = ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)"]
             more = st.expander("More options") if cls_algo in tuned else None
             if cls_algo in ["Logistic Regression"]:
@@ -319,7 +348,7 @@ def _classification(df, targets: list, path, source, table) -> None:
                 n_neighbors_val = more.slider("Number of neighbours (k)", 1, 15, key="hp_knn_k", help=tip("hp_knn_k"))
 
     ready = _ready(df, cls_target, features, "cls", True, cls_group, source)
-    settings = {"model_name": cls_algo, "grid_search": use_grid_search, "cv_folds": cv_folds_val, "threshold": threshold_val,
+    settings = {"model_name": cls_algo, **grid_search, "threshold": threshold_val,
                 "classification_mode": "Soft Classification" if "Soft" in cls_mode else "Hard Classification", "ensemble_models": selected_ensemble_models,
                 "C": C_val, "max_depth": max_depth_val, "n_estimators": n_est_val, "n_neighbors": n_neighbors_val, "balanced": balance, "reduce": reduce, "positive": positive}
     if st.button("🚀 Train & Evaluate Model", key="btn_run_cls", disabled=not ready, help=tip("btn_run_cls")):
@@ -366,8 +395,8 @@ def _classes(run) -> None:
     res = run["res"]
     if res.get("best_params"):
         shown = {k: v for k, v in res["best_params"].items() if k != "Fewer columns"}
-        if res.get("best_cv_score") is not None:
-            st.info(f"🎯 **Best hyperparameters (GridSearch CV):** `{shown}` | **CV F1-Score:** `{res['best_cv_score']:.4f}`")
+        if res.get("search"):
+            searched(res["search"], "cls")
         elif shown:
             st.info(f"🎯 **Chosen hyperparameters:** `{shown}`")
     # Metrics Cards
@@ -483,7 +512,9 @@ def _regression(df, targets: list, path, source, table) -> None:
 
     alpha_val = 1.0
     l1_ratio_val = 0.5
-    if reg_algo in ["Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression"]:
+    st.markdown("#### ⚡ Hyperparameter Search & Tuning", help=tip("Hyperparameter"))
+    grid_search = _search("reg", reg_algo, False, len(df))
+    if not grid_search and reg_algo in ["Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression"]:
         col_rhp1, col_rhp2 = st.expander("More options").columns(2)
         alpha_val = col_rhp1.slider("Regularization factor (alpha)", 0.01, 20.0, step=0.1, key="reg_alpha",
             help=tip("Regularization"))
@@ -492,7 +523,7 @@ def _regression(df, targets: list, path, source, table) -> None:
                 help=tip("reg_l1_ratio"))
 
     ready = _ready(df, reg_target, features, "reg", False, reg_group, source)
-    settings = {"model_name": reg_algo, "alpha": alpha_val, "l1_ratio": l1_ratio_val, "reduce": reduce}
+    settings = {"model_name": reg_algo, "alpha": alpha_val, "l1_ratio": l1_ratio_val, "reduce": reduce, **grid_search}
     if st.button("🚀 Train Regression Model", key="btn_run_reg", disabled=not ready, help=tip("btn_run_reg")):
         if not features:
             st.error("Choose at least 1 feature column.")
@@ -516,6 +547,8 @@ def _regression(df, targets: list, path, source, table) -> None:
 
 def _numbers(run) -> None:
     res = run["res"]
+    if res["search"]:
+        searched(res["search"], "reg")
     # Metrics
     rm = res['metrics']
     col_rm1, col_rm2, col_rm3, col_rm4, col_rm5 = st.columns(5)

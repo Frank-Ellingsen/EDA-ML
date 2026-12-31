@@ -172,3 +172,17 @@ def panels_figure(wide: pd.DataFrame, smooth: pd.DataFrame | None, title: str, s
     fig.update_yaxes(range=[low - pad, high + pad])
     fig.update_layout(showlegend=False, margin_t=104)
     return fig
+
+
+def tuning_curve(s: dict) -> go.Figure:
+    """The setting that matters most in a grid search: result on new rows and on the training rows."""
+    t, name, low = s["curve"]["table"], s["curve"]["setting"], s["lower_is_better"]
+    fig = go.Figure()
+    for column, label, (color, dash) in (("Tested", "New rows (cross-validation)", TOP[0]), ("Trained", "Rows it was trained on", TOP[1])):
+        fig.add_scatter(x=t.Value, y=t[column], name=label, mode="lines+markers", line=dict(color=color, dash=dash, width=2), marker=dict(size=8), hovertemplate=f"{_short(name)} = %{{x}}: %{{y:,.4~g}}<extra>{label}</extra>")
+    best = t.Value[t.Tested.idxmin() if low else t.Tested.idxmax()]
+    _layout(fig, f"{name} matters most: best at {best}", f"{s['measure']}, {'lower' if low else 'higher'} is better · a wide gap between the lines means overfitting", "", 380, hover="closest")
+    fig.update_layout(legend=dict(orientation="h", y=-0.2, x=0))
+    fig.update_xaxes(type="category", title=dict(text=_short(name), font=dict(size=12, color=MUTED)))
+    fig.update_yaxes(tickformat="~s" if t.Tested.abs().max() >= 1000 else ",~g")
+    return fig

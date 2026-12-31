@@ -5,7 +5,7 @@ from streamlit.testing.v1 import AppTest
 from src.registry import Registry
 
 PARTS = ["Data quality", "Explore data", "Machine learning", "Text analysis", "Forecasting", "Monitoring", "Kaggle", "AI assistant", "Statistics",
-         "Connect files", "Business analysis", "Report", "Courses", "A/B testing", "Recommenders"]
+         "Connect files", "Business analysis", "Report", "Courses", "A/B testing", "Recommenders", "Dashboard"]
 
 
 def open_app(monkeypatch, home, dataset, part):

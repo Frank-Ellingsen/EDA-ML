@@ -72,7 +72,7 @@ def _facts(df, table, path, aim: dict | None) -> dict:
         if run and run["table"] == table and run["target"] == aim["target"] and run["rows"] == len(df):
             found = advice.review(run["res"], aim["classification"], run["effective"])
             first = next(f for f in found if f.check == "Better than guessing")
-            out |= {"result": run["res"]["metrics"], "algorithm": run["settings"]["model_name"], "tried": run.get("tried") is not None, "verdict": advice.verdict(found), "baseline": first.measured.rstrip(".")}
+            out |= {"result": run["res"]["metrics"], "algorithm": run["settings"]["model_name"], "tried": run.get("tried") is not None or bool(run["res"].get("search")), "verdict": advice.verdict(found), "baseline": first.measured.rstrip(".")}
         try:
             reg = Registry()
             mine = reg.query("SELECT model_id, status FROM model WHERE target = ? AND data_name = ? AND status != 'retired'", (str(aim["target"]), os.path.basename(str(path).split("|")[0])))

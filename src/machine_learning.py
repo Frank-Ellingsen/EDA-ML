@@ -7,7 +7,7 @@ from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
 
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.base import clone
-from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, StratifiedKFold, cross_validate
+from sklearn.model_selection import GroupKFold, KFold, StratifiedKFold, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression, Ridge, Lasso, ElasticNet
 from sklearn.tree import DecisionTreeClassifier
@@ -26,6 +26,7 @@ from sklearn.metrics import (
 )
 
 from src import reduce as rd
+from src import tuning
 from src import viz_style as ft
 from src.model_checks import calibration_plot, regression_checks
 from src.model_pipeline import build_preprocessor, build_schema, coerce_frame, split_data, validate_input
@@ -158,7 +159,8 @@ def train_and_eval_classifier(*args, **kwargs):
         X_test = fewer.transform(X_test)
 
     model_name = kwargs.get('model_name', kwargs.get('model_type', 'Logistic Regression'))
-    use_grid_search = kwargs.get('grid_search', False)
+    use_grid_search = kwargs.get('grid_search', False) and tuning.can_tune(model_name)
+    searched = None
     cv_folds = kwargs.get('cv_folds', 5)
     threshold = kwargs.get('threshold', 0.50)
     classification_mode = kwargs.get('classification_mode', 'Hard Classification')
@@ -201,33 +203,11 @@ def train_and_eval_classifier(*args, **kwargs):
         best_params = {"Ensemble Models": [e[0] for e in estimators], "Voting": voting_type}
     
     elif use_grid_search:
-        if model_name == "Logistic Regression":
-            base_m = LogisticRegression(max_iter=1000, class_weight=weights, random_state=42)
-            param_grid = {'C': [0.01, 0.1, 1.0, 10.0]}
-        elif model_name in ["Decision Tree", "Random Forest"]:
-            base_m = (DecisionTreeClassifier if model_name == "Decision Tree" else RandomForestClassifier)(class_weight=weights, random_state=42)
-            param_grid = {'max_depth': [3, 5, 10, None]}
-        elif model_name == "K-Nearest Neighbors (KNN)":
-            base_m = KNeighborsClassifier()
-            param_grid = {'n_neighbors': [1, 3, 5, 7, 9, 11, 13, 15], 'weights': ['uniform', 'distance']}
-        elif model_name == GRADIENT_BOOSTING:
-            base_m = HistGradientBoostingClassifier(class_weight=weights, random_state=42)
-            param_grid = {'learning_rate': [0.03, 0.1, 0.3], 'max_leaf_nodes': [7, 31]}
-        else:
-            base_m = LogisticRegression(max_iter=1000, random_state=42)
-            param_grid = {'C': [0.1, 1.0, 10.0]}
-
-        folds = min(cv_folds, max(2, len(X_train) // 3))
-        groups = kwargs.get('groups')
-        train_groups = groups.loc[X_raw_train.index].astype(str) if groups is not None else None
-        cv = GroupKFold(min(folds, train_groups.nunique())) if train_groups is not None else folds
-        grid = GridSearchCV(Pipeline([("prep", clone(prep)), *([("reduce", clone(fewer))] if fewer is not None else []), ("model", base_m)]),
-                            {f"model__{k}": v for k, v in param_grid.items()},
-                            cv=cv, scoring='f1_weighted', n_jobs=2)
-        grid.fit(X_raw_train, y_train, groups=train_groups)
-        model = grid.best_estimator_["model"]
-        best_params = {k.removeprefix("model__"): v for k, v in grid.best_params_.items()}
-        best_cv_score = grid.best_score_
+        base_m = _create_base_model(model_name)
+        searched = tuning.search([("prep", prep), *([("reduce", fewer)] if fewer is not None else [])], base_m, model_name, X_raw_train, y_train, classification=True, groups=kwargs.get('groups'), folds=cv_folds,
+                                 size=kwargs.get('search_size', tuning.QUICK), score=kwargs.get('search_score'))
+        model = base_m.set_params(**searched["best"])
+        best_params, best_cv_score = dict(searched["best"]), searched["score"]
     else:
         model = _create_base_model(model_name)
         if model_name == "Logistic Regression":
@@ -239,9 +219,7 @@ def train_and_eval_classifier(*args, **kwargs):
         elif model_name == "K-Nearest Neighbors (KNN)":
             best_params = {"n_neighbors": n_neighbors_val}
 
-    # Fit model if not grid search
-    if not use_grid_search or "Voting" in model_name or "Ensemble" in model_name:
-        model.fit(X_train, y_train)
+    model.fit(X_train, y_train)
 
     if fewer is not None:
         best_params = {**best_params, "Fewer columns": rd.in_words(fewer, prepared)}
@@ -498,6 +476,7 @@ def train_and_eval_classifier(*args, **kwargs):
         'y_proba': y_proba,
         'best_params': best_params,
         'best_cv_score': best_cv_score,
+        'search': searched,
         'feature_cols': list(schema),
         'feature_importance': feat_df
     }
@@ -554,7 +533,11 @@ def train_and_eval_regressor(*args, **kwargs):
         X_train = fewer.fit_transform(X_train, y_train)
         X_test = fewer.transform(X_test)
 
-    model = estimator(model_type, False, alpha=alpha, l1_ratio=l1_ratio)
+    model, searched = estimator(model_type, False, alpha=alpha, l1_ratio=l1_ratio), None
+    if kwargs.get('grid_search') and tuning.can_tune(model_type):
+        searched = tuning.search([("prep", prep), *([("reduce", fewer)] if fewer is not None else [])], model, model_type, X_raw_train, y_train, classification=False, groups=kwargs.get('groups'), folds=kwargs.get('cv_folds', 5),
+                                 size=kwargs.get('search_size', tuning.QUICK), score=kwargs.get('search_score'))
+        model.set_params(**searched["best"])
     model.fit(X_train, y_train)
     y_pred = model.predict(X_test)
 
@@ -607,6 +590,8 @@ def train_and_eval_regressor(*args, **kwargs):
         'profile': build_profile(X_raw_train, schema),
         'prediction_profile': prediction_profile(y_pred),
         'metrics': metrics,
+        'search': searched,
+        'best_params': dict(searched["best"]) if searched else {},
         'train_r2': float(r2_score(y_train, model.predict(X_train))),
         'fig_pred': fig_pred,
         'fig_res': fig_res,
@@ -919,10 +904,11 @@ def predict_on_unseen_data(model, schema, unseen_df, target_col=None, is_classif
 # 5. MODEL COMPARISON (AutoML, scikit-learn)
 # =============================================================================
 def run_automl_experiment(df, target_col, task_type="Classification", selected_features=None,
-                          session_id=42, fold=5, group_col=None):
+                          session_id=42, fold=5, group_col=None, tune=False, size=tuning.QUICK):
     """
     Ranks candidate models by cross-validation on the training rows. The hold-out
     set is used once, to evaluate the winner, so its score is not flattered by selection.
+    With `tune` the settings of the winner are found by grid search on the same training rows.
     """
     feats = [c for c in (selected_features or df.columns) if c in df.columns and c not in (target_col, group_col)]
     if not feats:
@@ -985,12 +971,13 @@ def run_automl_experiment(df, target_col, task_type="Classification", selected_f
     best = leaderboard.iloc[0]["Model"]
     scores = leaderboard.set_index("Model")[sort_col]
     evaluate = train_and_eval_classifier if is_class else train_and_eval_regressor
-    ev = evaluate(X_tr, X_te, y_tr, y_te, model_name=best)
+    ev = evaluate(X_tr, X_te, y_tr, y_te, model_name=best, grid_search=tune, cv_folds=fold, search_size=size, groups=groups, search_score="F1, weighted by class size" if is_class else "R²")
 
     result = {k: ev.get(k) for k in ("model", "schema", "profile", "prediction_profile", "metrics", "positive", "feature_cols",
                                      "fig_cm", "fig_roc", "fig_pr", "fig_pred", "fig_res")}
     result.update({
         "engine": "scikit-learn",
+        "search": ev["search"],
         "leaderboard": leaderboard,
         "best_model": ev["model"],
         "best_model_name": best,

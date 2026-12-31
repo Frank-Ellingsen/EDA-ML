@@ -50,7 +50,7 @@ from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
-    ab_page, recommend_page,
+    ab_page, dashboard_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
@@ -1249,6 +1249,8 @@ else:
                 py_seed = col_pys2.number_input("Session Random Seed", min_value=0, max_value=9999, value=42, key="num_pycaret_seed",
                     help=tip("Random seed"))
 
+                py_tune = st.checkbox("Tune the winner with grid search", key="chk_automl_tune", help=tip("chk_automl_tune"))
+
                 if st.button("🚀 Run AutoML Experiment", key="btn_run_pycaret", help=tip("btn_run_pycaret")):
                     if not py_target:
                         st.error("Please select a target variable (y).")
@@ -1261,7 +1263,8 @@ else:
                                     task_type=py_task_type,
                                     selected_features=py_features,
                                     session_id=int(py_seed),
-                                    fold=int(py_folds)
+                                    fold=int(py_folds),
+                                    tune=py_tune
                                 )
 
                                 st.success("✅ Model comparison completed.")
@@ -1276,6 +1279,10 @@ else:
                                     
                                     st.divider()
                                     st.write(f"### 🎉 Winning Model: **{m_name}**")
+                                    if res_auto["search"]:
+                                        supervised_page.searched(res_auto["search"], "auto")
+                                    elif py_tune:
+                                        st.caption("The winner has no settings to search.")
                                     st.session_state['trained_auto'] = {
                                         'result': {k: res_auto[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'positive', 'best_params')},
                                         'algorithm': m_name, 'target': py_target,
@@ -1783,6 +1790,9 @@ else:
 
     elif page == "AI assistant":
         assistant_page.render(df_clean, os.path.basename(active_file_path))
+
+    elif page == "Dashboard":
+        dashboard_page.render(df_clean, table_key, os.path.basename(active_file_path))
 
     elif page == "A/B testing":
         ab_page.render(df_clean, table_key)

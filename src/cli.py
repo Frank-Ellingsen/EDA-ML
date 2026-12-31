@@ -21,6 +21,7 @@ from src import forecasting as fc  # noqa: E402
 from src import infer  # noqa: E402
 from src import monitoring as mon  # noqa: E402
 from src import service  # noqa: E402
+from src import tuning  # noqa: E402
 from src.data_pipeline import read_and_clean  # noqa: E402
 from src.model_pipeline import suggest_features  # noqa: E402
 from src.registry import Registry, sha256_file  # noqa: E402
@@ -66,7 +67,8 @@ def train(reg, a):
     algorithm, is_class = ALGORITHMS[a.algorithm]
     evaluate = train_and_eval_classifier if is_class else train_and_eval_regressor
     res = evaluate(df[feats], df[a.target], model_name=algorithm, groups=df[a.group] if a.group else None,
-                   threshold=a.threshold, classification_mode="Soft Classification", positive=a.positive)
+                   threshold=a.threshold, classification_mode="Soft Classification", positive=a.positive,
+                   grid_search=a.tune is not None, search_size=a.tune)
     model_id = service.register_result(reg, a.name, res, algorithm=algorithm, target=a.target,
                                        is_classification=is_class, threshold=a.threshold, data_path=a.file, rows=len(df))
     m = reg.get(model_id)
@@ -75,6 +77,10 @@ def train(reg, a):
         print(f"Precision, recall and the threshold are about: {m['classes'][1]}")
     for k, v in m["metrics"].items():
         print(f"  {k}: {v:.4f}")
+    if res["search"]:
+        print(f"Grid search: {tuning.in_words(res['search'])}")
+    elif a.tune:
+        print("Grid search: this model has no settings to search.")
     return 0
 
 
@@ -192,6 +198,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("--group", {"help": "Column whose rows must stay together in the split, e.g. customer id"}),
         ("--threshold", {"type": float, "default": 0.5}),
         ("--positive", {"help": "The class to find, which precision, recall and the threshold are about. Default: 1, or the rarer class"}),
+        ("--tune", {"nargs": "?", "const": tuning.QUICK, "choices": tuning.SIZES, "help": "Find the best settings with grid search. Quick when no size is given"}),
         ("--drop-duplicates", {"action": "store_true", "help": "Use rows that are equal in every column only once"}))
     for func, name in ((approve, "approve"), (retire, "retire")):
         cmd(func, name, f"{name.capitalize()} a model", ("model_id", {}), ("--by", req), ("--comment", req))
