@@ -251,3 +251,24 @@ def test_groups_predicted_from_their_own_columns_are_not_praised():
     assert line in advice.question(found, None, s, "Group", True)
     assert not any(f.check == advice.ITSELF for f in advice.review(res, True, {**s, "own": []}))
     assert "proves nothing" not in advice.verdict([advice.Finding("Better than guessing", advice.BAD, "", ""), *found])
+
+
+def test_coefficients_make_sense_when_a_category_is_among_the_columns():
+    r = np.random.default_rng(3)
+    X = pd.DataFrame({"q": r.normal(50, 10, 600), "w": r.choice(["on", "off"], 600), "e": r.choice(list("abcd"), 600)})
+    X["q again"] = X.q
+    y = 3 * X.q + 200 * (X.w == "on") + r.normal(0, 2, 600)
+    s = {"model_name": "Linear Regression (OLS)"}
+    res = train_and_eval_regressor(X, y, **s)
+    c = res["feature_importance"].set_index("Feature").Coefficient
+    assert c.abs().max() < 1000 and abs(c["w_on"] - c["w_off"] - 200) < 2 and c["w_on"] > 0 > c["w_off"]
+    assert res["metrics"]["R-squared (R2)"] > 0.99
+
+
+def test_errors_that_are_not_normal_do_not_make_the_predictions_useless():
+    r = np.random.default_rng(4)
+    X = pd.DataFrame({"q": r.normal(size=900)})
+    y = 5 * X.q + r.exponential(1.5, 900) ** 1.5
+    s = {"model_name": "Linear Regression (OLS)"}
+    found = advice.review(train_and_eval_regressor(X, y, **s), False, s)
+    assert find(found, "Normally distributed errors").status == advice.WATCH and "with care" in advice.verdict(found)

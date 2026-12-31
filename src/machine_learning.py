@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.base import clone
 from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, StratifiedKFold, cross_validate
 from sklearn.pipeline import Pipeline
-from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge, Lasso, ElasticNet
+from sklearn.linear_model import LogisticRegression, Ridge, Lasso, ElasticNet
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import (HistGradientBoostingClassifier, HistGradientBoostingRegressor, IsolationForest, RandomForestClassifier,
                               RandomForestRegressor, VotingClassifier)
@@ -44,6 +44,12 @@ GRADIENT_BOOSTING = "Gradient Boosting"
 WEIGHTED = ("Logistic Regression", "Decision Tree", "Random Forest", GRADIENT_BOOSTING)      # classifiers that can weight rare classes
 
 
+def least_squares():
+    """Ordinary least squares that also holds when columns add up to each other, as the columns of a category always do.
+    LinearRegression then gives coefficients around 1e16. The penalty only chooses between equally good answers: predictions are the same."""
+    return Ridge(alpha=1e-6, solver="svd")
+
+
 def estimator(name: str, classification: bool, C=1.0, max_depth=5, n_estimators=100, n_neighbors=5, balanced=False, alpha=1.0, l1_ratio=0.5, **_):
     """The untrained model with this name and these settings. Settings it does not use are ignored."""
     if classification:
@@ -69,7 +75,7 @@ def estimator(name: str, classification: bool, C=1.0, max_depth=5, n_estimators=
         return ElasticNet(alpha=alpha, l1_ratio=l1_ratio, random_state=42)
     if "Forest" in name:
         return RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=42, n_jobs=2)
-    return HistGradientBoostingRegressor(random_state=42) if name == GRADIENT_BOOSTING else LinearRegression()
+    return HistGradientBoostingRegressor(random_state=42) if name == GRADIENT_BOOSTING else least_squares()
 
 
 def shuffled_importance(model, X, y) -> pd.Series:
@@ -551,7 +557,7 @@ def train_and_eval_regressor(*args, **kwargs):
         fig_coef = ft.diverging_barh(
             coefs,
             title=f"{top_coef} has the largest coefficient" if top_coef else "Regression coefficients",
-            subtitle="Change in target per standard deviation (numbers) or category (0/1) · green = positive, red = negative",
+            subtitle="Change in target per standard deviation (numbers) or category against the average category · green = positive, red = negative",
             xlabel="Coefficient", fmt="{:+,.3g}"
         )
     else:
@@ -910,7 +916,7 @@ def run_automl_experiment(df, target_col, task_type="Classification", selected_f
                              "rows each. Pick another target, or use Regression for numbers.")
     else:
         candidates = [
-            ("Linear Regression (OLS)", LinearRegression()),
+            ("Linear Regression (OLS)", least_squares()),
             ("Ridge Regression (L2)", Ridge(random_state=42)),
             ("Lasso Regression (L1)", Lasso(random_state=42)),
             ("ElasticNet Regression", ElasticNet(random_state=42)),

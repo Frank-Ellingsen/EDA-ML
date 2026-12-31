@@ -80,7 +80,7 @@ def _regressor(res: dict, settings: dict) -> list:
         out.append(Finding("No few rows decide", WATCH if share > 0.5 else OK, f"The 5% largest errors make up {share:.0%} of the squared error",
                            "Look at those rows first: they can be errors in the data, or cases that need a model of their own." if share > 0.5 else "The error is spread over many rows."))
     lean = miss.mean() / max(rmse, 1e-300)
-    out.append(Finding("Neither too high nor too low", WATCH if abs(lean) > 0.25 else OK, f"Actual minus predicted is {miss.mean():+,.4g} on average",
+    out.append(Finding("Neither too high nor too low", WATCH if abs(lean) > 0.25 else OK, f"The answers lean {abs(miss.mean()):,.4g} too {'high' if miss.mean() < 0 else 'low'}. This is not the size of the error",
                        "The model is off in one direction. Check whether the test rows differ from the training rows." if abs(lean) > 0.25 else "The errors even out."))
     if len(y) < 100:
         out.append(Finding("Certain result", WATCH, f"{len(y):,} test rows", "Few test rows. The numbers would change with another split."))
@@ -88,7 +88,8 @@ def _regressor(res: dict, settings: dict) -> list:
         out.append(Finding("Too good to be true", WATCH, f"R² {r2:.3f}", "Check whether a column is calculated from the target."))
     if res.get("checks"):
         done = {f.check for f in out}
-        out += [Finding(r.Assumption, BAD if r.Status == mc.BAD else WATCH, r.Measured, r.Meaning) for r in res["checks"]["table"].itertuples() if r.Status != mc.OK and r.Assumption not in done]
+        # broken assumptions make the coefficients and the uncertainty doubtful, not the predictions measured above
+        out += [Finding(r.Assumption, WATCH, r.Measured, r.Meaning) for r in res["checks"]["table"].itertuples() if r.Status != mc.OK and r.Assumption not in done]
     return out
 
 

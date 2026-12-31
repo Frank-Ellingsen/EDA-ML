@@ -156,7 +156,7 @@ def rank(X: pd.DataFrame, y: pd.Series, classification: bool) -> pd.DataFrame:
             elif score[c] <= limit[c]:
                 keep, why = False, "Predictions are no worse without it than by chance."
             else:
-                keep, why = True, "New rows are predicted clearly worse without it."
+                keep, why = True, f"New rows are predicted {'clearly' if score[c] >= 0.05 * score.max() else 'slightly'} worse without it."
             rows.append({"Column": c, "Strength": round(100 * score[c] / score.max()) if score[c] > limit[c] else 0, "Keep": keep, "Why": why})
     rows += [{"Column": c, "Strength": 0, "Keep": False, "Why": why} for c, why in left_out.items()]
     return pd.DataFrame(rows, columns=["Column", "Strength", "Keep", "Why"])
