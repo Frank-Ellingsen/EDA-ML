@@ -22,10 +22,12 @@ The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The 
 | Explore | Explore data | Grouping and totals, PyGWalker, YData Profiling and Sweetviz, budget variance, Isolation Forest, Benford's law, preparation for models, SQL with DuckDB, and a chart finder |
 | | Business analysis | Key figures against the previous period, last year and budget. What moved the figure: by group, by driver (customers × purchases × amount) and as price, volume and mix. The parts add up exactly to the change. ABC, customer segments (RFM), repeat purchases by cohort, basket and funnel |
 | | Statistics | Describe a column, probability, samples, confidence intervals and tests, sample size, and regression. You pick the question; the app picks the test, checks the assumptions and explains the answer |
+| | A/B testing | Plan the size of a test, check that it can be trusted, and read the result with intervals, risk and a verdict. Handles several variants and measures, several rows per person, ratios and an earlier measurement (CUPED). Shows the change day by day with an interval that allows daily looks, and per segment. Also works from typed numbers |
 | Model | ML workflow | Eight steps from a question to a model in use. You set the goal and what is good enough; the app follows what you do, points to the next step and fills in the choices |
 | | Machine learning | Classification, regression and clustering. A check before training stops leaks, IDs and too few rows. Feature selection and PCA are learned inside the model. After training the app says how good the model is, tests improvements with cross-validation, and the local AI assistant interprets the result. It also shows where the model is wrong. K-Means, hierarchical clustering and DBSCAN are compared on your data; unusual rows are found with Isolation Forest, Local Outlier Factor or DBSCAN and judged by you; groups can be seen in 3D and used as labels for a classifier. Each cluster gets a name from its own averages; the local AI assistant can suggest better ones, and you can change them |
 | | Forecasting | Year-end forecast from budget and actual. SARIMAX, Prophet and regression with trend and season are compared on the same test period and in backtesting |
 | | Text analysis | Common words, mood, topics, text classification and similar texts |
+| | Recommenders | Suggests items for each person from ratings or purchases, with similar items or matrix factorisation, and says whether that beats plain averages. Finds items that are alike from their text, lists and numbers |
 | | Kaggle | From `train.csv` and `test.csv` to a checked submission file. Does not log in to Kaggle |
 | Deliver | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
 | | Monitoring | Approve models, score new files, measure drift, and read the audit trail |
@@ -105,6 +107,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/quality.py`, `src/missing.py`, `src/prepare.py`, `src/analytics.py`, `src/automated_eda.py` | Quality checks, variance, anomalies, Benford's law and automatic reports |
 | `src/data_model.py`, `src/business.py`, `src/report.py` | Connect files, Business analysis and Report |
 | `src/stats_tests.py`, `src/model_checks.py` | Statistics and checks of model assumptions |
+| `src/ab_test.py`, `src/recommend.py` | A/B tests and recommenders |
 | `src/forecasting.py`, `src/prophet_model.py`, `src/trend_season.py` | Forecasts |
 | `src/model_pipeline.py`, `src/registry.py`, `src/monitoring.py`, `src/service.py`, `src/cli.py` | Training, model register (SQLite), monitoring and the command line |
 | `src/courses.py` | Courses: finds courses, exercises and solutions, and makes the hints |

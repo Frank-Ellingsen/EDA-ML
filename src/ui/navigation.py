@@ -15,12 +15,14 @@ MENU = {
         "Explore data": ("bar_chart", "Group and sum the rows, draw charts, ask with SQL, and prepare columns for models."),
         "Business analysis": ("insights", "What changed, what moved it and who buys. Needs a date and an amount."),
         "Statistics": ("functions", "Tells real differences from chance: averages, intervals, tests and sample size."),
+        "A/B testing": ("science", "Did the new version work? Plan a test, check that it can be trusted, and read the result. Needs a column that says who got what."),
     },
     "Model": {
         "ML workflow": ("route", "Guides you from a question to a model in use, one step at a time. Start here if you are new to machine learning."),
         "Machine learning": ("model_training", "Predicts a category or a number, or finds groups in the rows. Needs a column to predict, or several numeric columns."),
         "Forecasting": ("trending_up", "Budget against actual, year-end forecast and future values. Needs a date and an amount."),
         "Text analysis": ("article", "Finds common words, mood, topics and similar texts. Needs a column with sentences."),
+        "Recommenders": ("recommend", "Suggests what each person may like, and finds items that are alike. Needs ratings, purchases or a list of items."),
         "Kaggle": ("emoji_events", "From a competition's train and test files to a file ready to submit. You can also practise on your own file."),
     },
     "Deliver": {

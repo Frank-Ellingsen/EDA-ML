@@ -50,6 +50,7 @@ from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
+    ab_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
@@ -1778,6 +1779,12 @@ else:
 
     elif page == "AI assistant":
         assistant_page.render(df_clean, os.path.basename(active_file_path))
+
+    elif page == "A/B testing":
+        ab_page.render(df_clean, table_key)
+
+    elif page == "Recommenders":
+        recommend_page.render(df_clean, table_key)
 
     elif page == "Statistics":
         stats_page.render(df_clean, table_key)

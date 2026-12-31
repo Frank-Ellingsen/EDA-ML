@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src import cluster_choice as cc
+from src import recommend
 from src import infer, readiness
 from src.interpret import num as _n
 from src.model_pipeline import suggest_features
@@ -116,6 +117,9 @@ def scan(df: pd.DataFrame, numbers: list, targets: list, dates: list, budget: di
     if texts:
         path.append(Step("Read what people write", f"{texts[0]} contains sentences.", "Which topics and what mood come up most?", "Text analysis"))
 
+    if taste := recommend.suggest(few if len(df) <= len(few) else df):
+        path.append(Step(f"Recommend {taste['item']}", f"{df[taste['person']].nunique():,} values of {taste['person']} meet {df[taste['item']].nunique():,} of {taste['item']}, " + (f"with {taste['rating']} as the rating." if taste["rating"] is not None else "without a rating."),
+                         "Who may like what they have not tried yet?", "Recommenders"))
     if len(df) >= 50:
         target = _worth_predicting(few, targets, numbers, strong)
         if target is not None:

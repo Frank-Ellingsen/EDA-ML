@@ -105,13 +105,13 @@ def test_chart(t: Test):
     return fig
 
 
-def interval_chart(rows: pd.DataFrame, title: str, level: float, xlabel: str = "", null: float | None = None, share: bool = False):
+def interval_chart(rows: pd.DataFrame, title: str, level: float, xlabel: str = "", null: float | None = None, share: bool = False, null_name: str = "The null hypothesis"):
     """One point with its confidence interval per row (columns Gruppe, Snitt, Fra, Til)."""
     fig, ax = plt.subplots(figsize=(8, max(1.9, 1.3 + 0.38 * len(rows))))
     y = np.arange(len(rows))[::-1]
     if null is not None:
         ax.axvline(null, color=ft.REFERENCE, ls="--", lw=1.2)
-        ax.annotate("The null hypothesis", (null, 1), xycoords=("data", "axes fraction"), xytext=(3, 0), textcoords="offset points", fontsize=8.5, color=ft.REFERENCE, va="top")
+        ax.annotate(null_name, (null, 1), xycoords=("data", "axes fraction"), xytext=(3, 0), textcoords="offset points", fontsize=8.5, color=ft.REFERENCE, va="top")
     ends = rows[["From", "To", "Mean"]].replace([np.inf, -np.inf], np.nan)
     room = (np.nanmax(ends.to_numpy()) - np.nanmin(ends.to_numpy())) * 0.6 or 1
     low, high = rows.From.fillna(rows.Mean).clip(lower=rows.Mean.min() - room), rows.To.fillna(rows.Mean).clip(upper=rows.Mean.max() + room)
