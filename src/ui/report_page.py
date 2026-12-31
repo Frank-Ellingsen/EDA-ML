@@ -8,9 +8,10 @@ import streamlit as st
 from src import report as rp
 from src.glossary import tip
 from src.ui import business_page
+from src.ui.cache import cache_data
 
 
-@st.cache_data(show_spinner="Making the findings …", max_entries=6)
+@cache_data(show_spinner="Making the findings …", max_entries=6)
 def _findings(df, d, roles, name, periods, incomplete, _status, at, dims, high):
     return rp.findings(df, d, roles, name, periods, incomplete, _status, dims, high)
 

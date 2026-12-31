@@ -7,10 +7,11 @@ from src import missing, quality
 from src.glossary import tip
 from src.prepare import kind
 from src.ui import missing_page
+from src.ui.cache import cache_data
 from src.viz_style import INK, TEAL
 
 
-@st.cache_data(show_spinner="Checking the data quality...", max_entries=5)
+@cache_data(show_spinner="Checking the data quality...", max_entries=5)
 def _check(df):
     return quality.check(df), quality.row_key(df)
 
@@ -19,7 +20,7 @@ CARDS = 12               # column summaries shown before "Show all"
 PER_ROW = 3
 
 
-@st.cache_data(show_spinner="Summarising the columns...", max_entries=5)
+@cache_data(show_spinner="Summarising the columns...", max_entries=5)
 def _summaries(df, count):
     """By position, so that two columns with the same name both work."""
     return [(str(df.columns[i]), kind(df.iloc[:, i]), quality.column_summary(df.iloc[:, i])) for i in range(count)]
@@ -75,7 +76,7 @@ def render_columns(df, name):
 PREVIEW = 1_000          # rows in the data preview
 
 
-@st.cache_data(show_spinner="Counting missing and repeated rows...", max_entries=5)
+@cache_data(show_spinner="Counting missing and repeated rows...", max_entries=5)
 def _totals(df):
     return quality.totals(df)
 
@@ -92,7 +93,7 @@ def render_totals(df):
         box.metric(label, f"{n:,} ({quality.share_text(n, of)})", help=text)
 
 
-@st.cache_data(show_spinner="Working out the statistics...", max_entries=20)
+@cache_data(show_spinner="Working out the statistics...", max_entries=20)
 def _details(s):
     return quality.column_details(s)
 
@@ -119,7 +120,7 @@ MOST_SHOWN = 10_000      # rows in the table on screen. The download has them al
 ALL = "All columns"
 
 
-@st.cache_data(show_spinner="Counting the categories...", max_entries=5)
+@cache_data(show_spinner="Counting the categories...", max_entries=5)
 def _categories(df, columns):
     return quality.categories(df, columns)
 
@@ -155,7 +156,7 @@ def render_categories(df, columns, name):
                        help="The values shown above, with rows and share, for Excel.")
 
 
-@st.cache_data(show_spinner="Working out what to do with the missing values...", max_entries=5)
+@cache_data(show_spinner="Working out what to do with the missing values...", max_entries=5)
 def advice(df):
     """(advice per column, rows deleted if it is followed, rows that are mostly empty)."""
     found = missing.advise(df)

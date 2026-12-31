@@ -4,10 +4,11 @@ import streamlit as st
 from src import infer
 from src.glossary import tip
 from src.ui import facts
+from src.ui.cache import cache_data
 from src.ui.navigation import HOME, MENU, link
 
 
-@st.cache_data(show_spinner="Looking at the file …", max_entries=8)
+@cache_data(show_spinner="Looking at the file …", max_entries=8)
 def suggestions(df) -> list:
     """(page, why) for the pages the data has a basis for, the most useful first. Judged from the values, not the names."""
     if df.empty:

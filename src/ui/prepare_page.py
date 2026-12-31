@@ -8,6 +8,7 @@ import streamlit as st
 from src import missing
 from src import prepare as pr
 from src.glossary import tip
+from src.ui.cache import cache_data
 
 MOST_CHOICES = 2_000
 
@@ -16,22 +17,22 @@ def _choices(path: str) -> dict:
     return st.session_state.setdefault("prepared", {}).setdefault(path, {"best": True, "types": {}, "groups": [], "missing": [], "blank": False, "ways": {}})
 
 
-@st.cache_data(show_spinner="Setting the data types …", max_entries=3)
+@cache_data(show_spinner="Setting the data types …", max_entries=3)
 def _apply(df, use_best, types, groups):
     return pr.apply(df, use_best, types, groups)
 
 
-@st.cache_data(show_spinner=False, max_entries=5)
+@cache_data(show_spinner=False, max_entries=5)
 def _best(df):
     return pr.best(df)
 
 
-@st.cache_data(show_spinner=False, max_entries=6)
+@cache_data(show_spinner=False, max_entries=6)
 def _size(df) -> float:
     return df.memory_usage(deep=True).sum() / 1e6
 
 
-@st.cache_data(show_spinner="Handling the missing values...", max_entries=3)
+@cache_data(show_spinner="Handling the missing values...", max_entries=3)
 def _carry_out(df, columns, blank):
     return missing.carry_out(df, columns, blank)
 

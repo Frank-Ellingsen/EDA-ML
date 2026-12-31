@@ -4,8 +4,9 @@ import streamlit as st
 
 from src import infer
 from src import time_profile as tp
+from src.ui.cache import cache_data
 
-_cache = st.cache_data(show_spinner=False, max_entries=64)
+_cache = cache_data(show_spinner=False, max_entries=64)
 
 
 @_cache

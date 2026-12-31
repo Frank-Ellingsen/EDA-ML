@@ -6,6 +6,7 @@ import streamlit as st
 
 from src import infer, missing
 from src.ui import prepare_page
+from src.ui.cache import cache_data
 
 ROWS_AS_THEY_ARE = "The order of the rows in the file"
 WHOLE = "The whole column"
@@ -25,7 +26,7 @@ def _plain(text) -> str:
     return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~$:])", r"\\\1", str(text))
 
 
-@st.cache_data(show_spinner=False, max_entries=5)
+@cache_data(show_spinner=False, max_entries=5)
 def _lists(df) -> tuple:
     """(columns to sort by, columns to group by)"""
     dates = [c for c in infer.date_columns(df)]
@@ -34,7 +35,7 @@ def _lists(df) -> tuple:
     return dates, order, group
 
 
-@st.cache_data(show_spinner=False, max_entries=60)
+@cache_data(show_spinner=False, max_entries=60)
 def _preview(df, item) -> dict:
     return missing.preview(df, item)
 

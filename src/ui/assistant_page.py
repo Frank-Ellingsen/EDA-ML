@@ -8,6 +8,7 @@ import streamlit as st
 from src import assistant as ai
 from src import missing
 from src.glossary import TERMS, find, tip
+from src.ui.cache import cache_resource
 
 AUTO, KNOWLEDGE, DATA = "Automatic", "Knowledge base", "My data"
 
@@ -16,7 +17,7 @@ def _files_key():
     return tuple((p.name, ai._stamp(p)) for p in ai.documents())
 
 
-@st.cache_resource(show_spinner="Reading the documents (first time only)...", max_entries=1)
+@cache_resource(show_spinner="Reading the documents (first time only)...", max_entries=1)
 def _search(files, vectors):
     index = ai.load_index()
     return ai.Search(ai.usable(index)), index

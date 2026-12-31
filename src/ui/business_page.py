@@ -12,20 +12,21 @@ from src import viz_style as ft
 from src.glossary import tip
 from src.ui.tables import headings
 from src.ui import facts
+from src.ui.cache import cache_data
 from src.ui.lazy_tabs import lazy_tabs
 from src.viz_time import compact, signed
 
 FREQ = {"Week": "Week", "Month": "Month", "Quarter": "Quarter", "Year": "Year"}
-_cache = st.cache_data(show_spinner=False, max_entries=12)
+_cache = cache_data(show_spinner=False, max_entries=12)
 
 
-@st.cache_data(show_spinner="Working out what the columns mean …", max_entries=12)
+@cache_data(show_spinner="Working out what the columns mean …", max_entries=12)
 def _roles(df):
     o = b.options(df)
     return o, b.suggest_roles(df, o)
 
 
-@st.cache_data(show_spinner="Calculating …", max_entries=6)
+@cache_data(show_spinner="Calculating …", max_entries=6)
 def _prepared(df, roles):
     note = b.to_flow(df, roles.date, roles.amount)[1] if roles.date and roles.amount else ""
     return b.prepare(df, roles), note

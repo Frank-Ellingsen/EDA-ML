@@ -10,6 +10,7 @@ from src import assistant as ai
 from src import courses as co
 from src.glossary import tip
 from src.ui.assistant_page import pick_model
+from src.ui.cache import cache_data, cache_resource
 from src.ui.lazy_tabs import lazy_tabs
 from src.ui.navigation import HOME, go
 
@@ -41,38 +42,38 @@ def _open_in_app(path, course) -> None:
 
 
 # ---- Reading, kept in memory only -------------------------------------------
-@st.cache_data(show_spinner="Looking through the course folder …", ttl=600, max_entries=2)
+@cache_data(show_spinner="Looking through the course folder …", ttl=600, max_entries=2)
 def _scan(root: str) -> pd.DataFrame:
     return co.scan(Path(root))
 
 
-@st.cache_data(show_spinner="Looking for a course folder …", ttl=600, max_entries=1)
+@cache_data(show_spinner="Looking for a course folder …", ttl=600, max_entries=1)
 def _find(knowledge: str, home: str):
     found = co.find_root()
     return str(found) if found else ""
 
 
-@st.cache_data(show_spinner="Matching exercises with solutions …", max_entries=4)
+@cache_data(show_spinner="Matching exercises with solutions …", max_entries=4)
 def _pairs(files: pd.DataFrame) -> list:
     return co.pair(files)
 
 
-@st.cache_data(show_spinner="Reading the file …", max_entries=12)
+@cache_data(show_spinner="Reading the file …", max_entries=12)
 def _read(path: str, changed: float) -> list:
     return co.read(path)
 
 
-@st.cache_data(show_spinner="Reading the exercise …", max_entries=12)
+@cache_data(show_spinner="Reading the exercise …", max_entries=12)
 def _tasks(path: str, changed: float) -> list:
     return co.tasks(path)
 
 
-@st.cache_data(show_spinner=False, max_entries=20)
+@cache_data(show_spinner=False, max_entries=20)
 def _page(path: str, changed: float, page: int):
     return ai.pdf_page(path, page)
 
 
-@st.cache_resource(show_spinner="Reading the course (first time only) …", max_entries=2)
+@cache_resource(show_spinner="Reading the course (first time only) …", max_entries=2)
 def _search(files: pd.DataFrame):
     return co.search(files)
 

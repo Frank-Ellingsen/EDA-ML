@@ -4,9 +4,10 @@ import os
 import streamlit as st
 
 from src import reader
+from src.ui.cache import cache_data
 
 
-@st.cache_data(show_spinner="Looking at the file...", max_entries=20)
+@cache_data(show_spinner="Looking at the file...", max_entries=20)
 def _layout(path, changed, size, sheet, header):
     return reader.layout(path, sheet, header)
 

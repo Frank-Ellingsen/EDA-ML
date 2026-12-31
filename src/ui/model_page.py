@@ -9,13 +9,14 @@ from src import data_model as dm
 from src.data_pipeline import run_sql
 from src.glossary import tip
 from src.ui import facts, monitoring_page
+from src.ui.cache import cache_data
 from src.ui.lazy_tabs import lazy_tabs
 
 DATA = "data"
 AMOUNT, COST = "Amount", "Cost (calculated)"
 
 
-@st.cache_data(show_spinner="Reading the tables and finding the connections …", max_entries=3)
+@cache_data(show_spinner="Reading the tables and finding the connections …", max_entries=3)
 def _load(paths: tuple, stamps: tuple):
     tables, notes = dm.read_tables(list(paths))
     if not tables:
@@ -24,7 +25,7 @@ def _load(paths: tuple, stamps: tuple):
     return tables, links, notes + more
 
 
-@st.cache_data(show_spinner="Joining the tables …", max_entries=3)
+@cache_data(show_spinner="Joining the tables …", max_entries=3)
 def _joined(_tables: dict, links: list, start: str, source: tuple):
     out, notes = dm.join(_tables, links, start)
     return out, notes, dm.amount_parts(out)
