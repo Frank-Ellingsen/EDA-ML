@@ -86,6 +86,34 @@ def shuffled_importance(model, X, y) -> pd.Series:
     return pd.Series(permutation_importance(model, X, y, n_repeats=3, random_state=42).importances_mean, index=X.columns)
 
 
+def class_to_find(y):
+    """The answer that precision and recall are about when nobody has chosen one: 1 or True, otherwise the rarer of two. None with more than two classes."""
+    count = pd.Series(y).dropna().value_counts()
+    if len(count) != 2:
+        return None
+    if {_plain(c) for c in count.index} == {"0", "1"}:
+        return next(c for c in count.index if _plain(c) == "1")
+    return min(count.index, key=lambda c: (count[c], str(c)))
+
+
+def _plain(v) -> str:
+    """1, 1.0, True and "1" are the same answer."""
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _place(classes, positive) -> int:
+    """The column with the probability of `positive`. The last one when it is not given, as in models saved before the choice existed."""
+    if positive is None:
+        return len(classes) - 1
+    at = [i for i, c in enumerate(classes) if _plain(c) == _plain(positive)]
+    if not at:
+        raise ValueError(f"“{positive}” is not one of the classes: {', '.join(map(str, classes))}.")
+    return at[0]
+
+
 def train_and_eval_classifier(*args, **kwargs):
     """
     Trener og evaluerer en klassifiseringsmodell (eller Soft Voting Ensemble).
@@ -226,9 +254,14 @@ def train_and_eval_classifier(*args, **kwargs):
         except Exception:
             pass
 
-    # Threshold scoring
+    # Threshold scoring. The class to find comes last, also in the probabilities
     unique_classes = np.unique(y_train)
     is_binary = len(unique_classes) == 2
+    wanted = kwargs.get('positive')
+    at = _place(unique_classes, class_to_find(y_train) if wanted is None else wanted) if is_binary else None
+    if at == 0:
+        unique_classes = unique_classes[::-1]
+        y_proba = y_proba[:, ::-1] if y_proba is not None else None
 
     if is_binary and y_proba is not None and y_proba.shape[1] == 2 and classification_mode == "Soft Classification":
         pos_proba = y_proba[:, 1]
@@ -253,7 +286,7 @@ def train_and_eval_classifier(*args, **kwargs):
     # Confusion matrix & specific components
     cm = confusion_matrix(y_test, y_pred)
     if is_binary and cm.shape == (2, 2):
-        tn, fp, fn, tp = cm.ravel()
+        tn, fp, fn, tp = confusion_matrix(y_test, y_pred, labels=list(unique_classes)).ravel()
         spec = tn / (tn + fp) if (tn + fp) > 0 else 0.0
     else:
         tn, fp, fn, tp = 0, 0, 0, 0
@@ -337,13 +370,13 @@ def train_and_eval_classifier(*args, **kwargs):
 
     elif hasattr(model, "coef_"):
         coef_vals = model.coef_[0] if model.coef_.ndim > 1 else model.coef_
-        coefs = pd.Series(coef_vals, index=X_train.columns)
+        coefs = pd.Series(-coef_vals if at == 0 else coef_vals, index=X_train.columns)
         feat_df = coefs.reindex(coefs.abs().sort_values(ascending=False).index).reset_index()
         feat_df.columns = ['Feature', 'Coefficient']
         fig_feat = ft.diverging_barh(
             coefs,
             title=f"{feat_df.iloc[0]['Feature']} has the largest effect on the log-odds",
-            subtitle="Model coefficients (green raises, red lowers the predicted probability) · top 20 by |coef|",
+            subtitle=f"Model coefficients (green raises, red lowers the probability{f' of {unique_classes[1]}' if is_binary else ''}) · top 20 by |coef|",
             xlabel="Coefficient", fmt="{:+.3f}"
         )
 
@@ -446,6 +479,7 @@ def train_and_eval_classifier(*args, **kwargs):
         'profile': build_profile(X_raw_train, schema),
         'prediction_profile': prediction_profile(y_proba[:, 1] if is_binary and y_proba is not None else y_pred),
         'metrics': metrics,
+        'positive': unique_classes[1] if is_binary else None,
         'fig_cm': fig_cm,
         'fig_feat': fig_feat,
         'fig_roc': fig_roc,
@@ -861,9 +895,9 @@ def run_pca_decomposition(df, num_cols=None, n_components=2):
 # =============================================================================
 # 4. BATCH PREDICTION ON UNSEEN DATA
 # =============================================================================
-def predict_on_unseen_data(model, schema, unseen_df, target_col=None, is_classification=True, threshold=0.50):
+def predict_on_unseen_data(model, schema, unseen_df, target_col=None, is_classification=True, threshold=0.50, positive=None):
     """
-    Scores new rows with the encoding learned in training.
+    Scores new rows with the encoding learned in training. The probability and the threshold are about the class `positive`.
     Returns (scored rows, warnings). Raises InputError if a needed column is missing or has the wrong type.
     """
     X, warnings = validate_input(unseen_df, schema)
@@ -872,9 +906,10 @@ def predict_on_unseen_data(model, schema, unseen_df, target_col=None, is_classif
 
     classes = getattr(model, "classes_", []) if is_classification else []
     if len(classes) == 2 and hasattr(model, "predict_proba"):
-        proba = model.predict_proba(X)[:, 1]
+        at = _place(classes, positive)
+        proba = model.predict_proba(X)[:, at]
         scored_df[f"Probability_{target_col}" if target_col else "Probability"] = proba
-        scored_df[pred_col] = np.where(proba >= threshold, classes[1], classes[0])
+        scored_df[pred_col] = np.where(proba >= threshold, classes[at], classes[1 - at])
     else:
         scored_df[pred_col] = model.predict(X)
     return scored_df, warnings
@@ -952,7 +987,7 @@ def run_automl_experiment(df, target_col, task_type="Classification", selected_f
     evaluate = train_and_eval_classifier if is_class else train_and_eval_regressor
     ev = evaluate(X_tr, X_te, y_tr, y_te, model_name=best)
 
-    result = {k: ev.get(k) for k in ("model", "schema", "profile", "prediction_profile", "metrics", "feature_cols",
+    result = {k: ev.get(k) for k in ("model", "schema", "profile", "prediction_profile", "metrics", "positive", "feature_cols",
                                      "fig_cm", "fig_roc", "fig_pr", "fig_pred", "fig_res")}
     result.update({
         "engine": "scikit-learn",

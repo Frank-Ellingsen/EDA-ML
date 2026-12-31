@@ -27,7 +27,7 @@ def register_result(reg: Registry, name: str, result: dict, *, algorithm: str, t
             algorithm=algorithm, target=target, is_classification=is_classification, threshold=threshold,
             params=result.get("best_params"),
             metrics={k: result["metrics"][k] for k in REPORT_METRICS if result["metrics"].get(k) is not None},
-            data_name=data_name, data_hash=data_hash)
+            data_name=data_name, data_hash=data_hash, positive=result.get("positive"))
         run.update(row_count=rows, message=f"Model {model_id}")
     return model_id
 
@@ -57,7 +57,7 @@ def score_file(reg: Registry, model_id: str, path, key_col: str | None = None, *
         run["row_count"] = len(df)
         keys = _row_keys(df, key_col)
         scored, warnings = predict_on_unseen_data(art["pipeline"], art["schema"], df, m["target"],
-                                                  m["is_classification"], m["threshold"])
+                                                  m["is_classification"], m["threshold"], m["classes"][1] if len(m["classes"]) == 2 else None)
         pred, proba = scored[f"Predicted_{m['target']}"], scored.get(f"Probability_{m['target']}")
         X, _ = validate_input(df, art["schema"])
         drift = mon.drift_report(X, art["schema"], art["profile"], pred if proba is None else proba,

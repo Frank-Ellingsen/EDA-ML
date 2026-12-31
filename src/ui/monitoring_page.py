@@ -113,7 +113,8 @@ def _model_tab(reg, models):
     right.write("**Traceability**")
     trace = {"Training file": m["data_name"], "File SHA-256": m["data_hash"], "Model file SHA-256": m["file_hash"],
              "Code version": m["code_commit"], "Packages": ", ".join(f"{k} {v}" for k, v in m["packages"].items()),
-             "Features": ", ".join(m["features"]), "Threshold": m["threshold"] if m["is_classification"] else "-"}
+             "Features": ", ".join(m["features"]), "Threshold": m["threshold"] if m["is_classification"] else "-",
+             "Precision and recall are about": m["classes"][1] if len(m["classes"]) == 2 else "-"}
     right.dataframe(pd.Series(trace, name="Value").astype(str), width="stretch")
 
     events = reg.query("SELECT at, actor, event, details FROM audit_event WHERE object = ? ORDER BY seq", (m["model_id"],))

@@ -54,7 +54,7 @@ def _classifier(res: dict, settings: dict) -> list:
                        "Give rare classes more weight, or lower the decision threshold. That gives more false alarms." if each[low] < 0.5 else "No class is overlooked."))
     if len(classes) == 2:
         fp, fn = res["metrics"]["FP"], res["metrics"]["FN"]
-        out.append(Finding("Kind of error", WATCH if max(fp, fn) > 3 * max(1, min(fp, fn)) and max(fp, fn) >= 10 else OK, f"{fn:,} missed cases, {fp:,} false alarms",
+        out.append(Finding("Kind of error", WATCH if max(fp, fn) > 3 * max(1, min(fp, fn)) and max(fp, fn) >= 10 else OK, f"{fn:,} missed cases, {fp:,} false alarms" + (f" when looking for “{res['positive']}”" if res.get("positive") is not None else ""),
                            "Decide which error costs most, and move the threshold that way."))
     half = 1.96 * np.sqrt(max(acc * (1 - acc), 1e-9) / n)
     out.append(Finding("Certain result", WATCH if half > 0.05 else OK, f"Accuracy is {acc:.0%} ± {100 * half:.0f} percentage points on {n:,} test rows",
@@ -236,11 +236,11 @@ def weak_spots(X: pd.DataFrame, res: dict, classification: bool, most: int = 8) 
 # -----------------------------------------------------------------------------
 # In words, by a language model
 # -----------------------------------------------------------------------------
-def question(found: list, tried: pd.DataFrame | None, settings: dict, target, classification: bool, importance=None, weak: pd.DataFrame | None = None, schema: dict | None = None) -> str:
+def question(found: list, tried: pd.DataFrame | None, settings: dict, target, classification: bool, importance=None, weak: pd.DataFrame | None = None, schema: dict | None = None, positive=None) -> str:
     """What the language model gets to interpret: results only, never rows from the file. Small models make too much of a harmless figure,
     so a check that is fine is only named. How good the model is, is always given in numbers."""
     lines = [f"Model: {settings['model_name']}, predicts {target} ({'a class' if classification else 'a number'}).", f"Verdict: {verdict(found)}"]
-    if lean := drivers(importance, target, schema):
+    if lean := drivers(importance, target if positive is None else f"the chance of {target} = {positive}", schema):
         lines.append("What the model leans on, most important first: " + "; ".join(lean) + ".")
     if weak is not None and len(weak):
         lines.append("The errors are larger for these rows than for the rest. It is not bias against them, only harder cases to predict: " + "; ".join(f"{r.Where} ({r.Measured})" for r in weak.head(3).itertuples()) + ".")

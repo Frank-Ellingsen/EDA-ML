@@ -156,8 +156,8 @@ class Registry:
 
     # -- models ---------------------------------------------------------------
     def register(self, name: str, artifact: dict, *, algorithm: str, target: str, is_classification: bool,
-                 threshold: float = 0.5, params=None, metrics=None, data_name=None, data_hash=None) -> str:
-        """artifact = {pipeline, schema, profile, prediction_profile}. New models start as 'candidate'."""
+                 threshold: float = 0.5, params=None, metrics=None, data_name=None, data_hash=None, positive=None) -> str:
+        """artifact = {pipeline, schema, profile, prediction_profile}. New models start as 'candidate'. `positive`, the class to find, is saved as the last of two classes."""
         name = name.strip()
         if not name:
             raise ValueError("The model needs a name.")
@@ -169,6 +169,8 @@ class Registry:
         path.write_bytes(data)
         file_hash = hashlib.sha256(data).hexdigest()
         classes = [str(c) for c in getattr(artifact["pipeline"], "classes_", [])] if is_classification else []
+        if len(classes) == 2 and str(positive) == classes[0]:
+            classes.reverse()
         packages = {"python": platform.python_version(), **{p: version(p) for p in ("scikit-learn", "pandas", "numpy")}}
         try:
             with self._db() as con:

@@ -418,6 +418,7 @@ CONTROLS = {
     "mselect_ohe_cols": "Columns with very many values give very many new columns.",
     "slider_test_ratio_2w": "20% is common. A smaller test gives a less certain result.",
     "slider_test_ratio_3w": "Used once, at the very end.",
+    "ml_cls_positive": "The answer you act on, such as cancelled or fraud. Precision, recall and the threshold are about this one. Starts with 1, or the rarer answer.",
     "radio_cls_mode": "Hard: the answer with the highest probability. Soft: you choose how sure the model must be.",
     "chk_grid_search": "Tries several settings with cross-validation and picks the best. Takes longer.",
     "select_pycaret_task": "Classification for categories, regression for amounts.",

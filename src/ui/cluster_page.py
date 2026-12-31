@@ -57,6 +57,9 @@ def render(df, features: list, method: str, table: str, logs: list, path: str) -
     if found.get("sampled", kept["of"]) < kept["of"]:
         st.caption(f"Based on {found['sampled']:,} random rows, since the method compares the rows with each other.")
     names = _names(kept)
+    labels = pd.Series(found["labels"], index=found["df_res"].index).astype(str).map(names)
+    if len(kept["profile"].distance.drop("-1", errors="ignore")):
+        group_tools.as_labels(df, labels, features, path, "Group", "cluster")
     if method == DENSITY:
         _density(found, names, settings, cc.with_logs(df[features], logs), features)
     else:
@@ -64,14 +67,12 @@ def render(df, features: list, method: str, table: str, logs: list, path: str) -
     if len(kept["profile"].distance.drop("-1", errors="ignore")) == 0:
         st.warning("No dense area was found, so all the rows are outliers. Raise eps, or compare the methods above.")
         return
-    labels = pd.Series(found["labels"], index=found["df_res"].index).astype(str).map(names)
     group_tools.space(df, features, labels, logs, "cluster")
     fig = cc.profile_plot(kept["profile"], names)
     st.pyplot(fig)
     plt.close(fig)
     _tables(df, kept, names, features)
     explain("cluster", *interpret.clusters(method, kept["profile"], names, found.get("silhouette_score")))
-    group_tools.as_labels(df, labels, features, path, "Group", "cluster")
 
 
 def _names(kept) -> dict:

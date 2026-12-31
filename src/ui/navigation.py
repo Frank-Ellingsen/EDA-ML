@@ -1,4 +1,6 @@
 """The menu: pages grouped by what the user wants to do. Every choice explains itself when the pointer rests on it."""
+import os
+
 import streamlit as st
 
 HOME = "Home"
@@ -42,9 +44,50 @@ ABOUT = {p: about for pages in MENU.values() for p, about in pages.items()}
 NO_DATA_NEEDED = {HOME, "Courses", "Connect files", "Monitoring", "AI assistant", "Glossary"}
 
 
+# Fingers need larger targets than a mouse pointer. Only on narrow screens, so a laptop keeps its compact menu
+TOUCH = """<style>@media (max-width: 768px) {
+[data-testid="stButton"] button, [data-testid="stDownloadButton"] button, [data-testid="stPopover"] button, [data-testid="stTab"], [data-testid="stExpander"] summary,
+[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stMultiSelect"] [data-baseweb="select"] > div, [data-testid="stRadio"] label, [data-testid="stCheckbox"] label,
+[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input, [data-testid="stNumberInput"] button {min-height: 48px;}
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] button {min-width: 48px; min-height: 48px;}
+[data-testid="stRadio"] label, [data-testid="stCheckbox"] label {align-items: center;}
+}</style>"""
+# The number makes the text new each time. Otherwise the browser does not run it again
+CLOSE = """<script>/* %d */ if (window.innerWidth <= 768) {
+const b = document.querySelector('[data-testid="stSidebarCollapseButton"] button'); if (b) b.click(); }</script>"""
+
+
+def touch() -> None:
+    st.html(TOUCH)
+
+
 def go(page: str) -> None:
     """Opens a page. Used as a button callback, so the new page is drawn in the same click."""
     st.session_state["page"] = page
+    st.session_state["page_chosen"] = st.session_state.get("page_chosen", 0) + 1
+
+
+def from_address(files: list, reopen) -> None:
+    """The page and the file from the address, so that a refresh, a bookmark and the back button work. Call before the menu is drawn."""
+    page, file, upload = (st.query_params.get(k) for k in ("page", "file", "upload"))
+    first = "in_address" not in st.session_state
+    if page in ABOUT and page != st.session_state.get("in_address"):
+        st.session_state["page"] = page
+    if first and file in files:
+        st.session_state.setdefault("select_dataset_sidebar", file)
+    if first and upload:
+        reopen(upload)
+
+
+def to_address(page: str, path) -> None:
+    """An upload has its own name in the address: it can be called the same as a file in data/."""
+    st.session_state["in_address"] = page
+    name, own = (os.path.basename(path), os.path.dirname(path) == "data") if path else (None, True)
+    for name, value in (("page", page), ("file", name if own else None), ("upload", None if own else name)):
+        if value is None:
+            st.query_params.pop(name, None)
+        elif st.query_params.get(name) != value:
+            st.query_params[name] = value
 
 
 def open_tab(name: str, label: str) -> None:
@@ -70,6 +113,9 @@ def menu() -> str:
                 st.caption(group.upper())
             for p in pages:
                 link(p, f"menu_{p}", type="primary" if p == page else "tertiary", width="stretch" if p == page else "content")
+    if times := st.session_state.pop("page_chosen", 0):
+        st.session_state["pages_opened"] = st.session_state.get("pages_opened", 0) + times
+        st.html(CLOSE % st.session_state["pages_opened"], unsafe_allow_javascript=True)      # on a phone the menu covers the page
     return page
 
 

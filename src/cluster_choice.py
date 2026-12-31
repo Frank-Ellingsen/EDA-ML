@@ -251,6 +251,15 @@ def anomalies(df: pd.DataFrame, columns: list, method: str = FOREST, share: floa
             "top": top, "reasons": short.value_counts().head(6), "labels": np.where(marked, UNUSUAL, NORMAL), "index": X.index}
 
 
+def second_opinion(df: pd.DataFrame, columns: list, found: dict, near: int = 20) -> tuple | None:
+    """(the other method, how many rows both mark, how many this one marks), for the two methods that mark a fixed number of rows."""
+    other = {FOREST: LOCAL, LOCAL: FOREST}.get(found["method"])
+    if other is None or not found["count"]:
+        return None
+    marked = anomalies(df, columns, other, found["count"] / found["rows"], near)["marked"]
+    return other, int((marked & found["marked"]).sum()), found["count"]
+
+
 def suits(df: pd.DataFrame, columns: list) -> tuple[str, str]:
     """The method for unusual rows that fits the data, and why."""
     found = compare(df, columns)

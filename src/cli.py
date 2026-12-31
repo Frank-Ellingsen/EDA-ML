@@ -66,11 +66,13 @@ def train(reg, a):
     algorithm, is_class = ALGORITHMS[a.algorithm]
     evaluate = train_and_eval_classifier if is_class else train_and_eval_regressor
     res = evaluate(df[feats], df[a.target], model_name=algorithm, groups=df[a.group] if a.group else None,
-                   threshold=a.threshold, classification_mode="Soft Classification")
+                   threshold=a.threshold, classification_mode="Soft Classification", positive=a.positive)
     model_id = service.register_result(reg, a.name, res, algorithm=algorithm, target=a.target,
                                        is_classification=is_class, threshold=a.threshold, data_path=a.file, rows=len(df))
     m = reg.get(model_id)
     print(f"Model {model_id} ({m['name']} v{m['version']}, candidate)\nFeatures: {', '.join(feats)}")
+    if len(m["classes"]) == 2:
+        print(f"Precision, recall and the threshold are about: {m['classes'][1]}")
     for k, v in m["metrics"].items():
         print(f"  {k}: {v:.4f}")
     return 0
@@ -189,6 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("--algorithm", {"choices": list(ALGORITHMS), "default": "logistic"}), ("--features", {"nargs": "+"}),
         ("--group", {"help": "Column whose rows must stay together in the split, e.g. customer id"}),
         ("--threshold", {"type": float, "default": 0.5}),
+        ("--positive", {"help": "The class to find, which precision, recall and the threshold are about. Default: 1, or the rarer class"}),
         ("--drop-duplicates", {"action": "store_true", "help": "Use rows that are equal in every column only once"}))
     for func, name in ((approve, "approve"), (retire, "retire")):
         cmd(func, name, f"{name.capitalize()} a model", ("model_id", {}), ("--by", req), ("--comment", req))

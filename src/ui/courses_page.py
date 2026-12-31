@@ -19,8 +19,18 @@ WHERE = {"python": "Python", "sql": "SQL", "excel": "Excel formulas"}
 
 
 # ---- The data file that is open in the rest of the app ----------------------
+UPLOADS = os.path.join("data", "uploads")
+
+
 def close_file() -> None:
     st.session_state.pop("course_file", None)
+    st.session_state.pop("file_again", None)
+
+
+def reopen(name: str) -> None:
+    """Opens an uploaded file again after the browser was refreshed. Only by name, and only from the folder for uploads."""
+    if os.path.isdir(UPLOADS) and name in os.listdir(UPLOADS) and os.path.isfile(os.path.join(UPLOADS, name)):
+        st.session_state["course_file"], st.session_state["file_again"] = os.path.join(UPLOADS, name), True
 
 
 def open_file(place):
@@ -28,14 +38,16 @@ def open_file(place):
     path = st.session_state.get("course_file")
     if not path or not os.path.exists(path):
         return None
-    place.info(f"Open from a course: **{_plain(Path(path).name)}**")
-    place.button("Close the course file", icon=":material/close:", key="course_close", on_click=close_file, help=tip("course_close"))
+    again = st.session_state.get("file_again")
+    place.info(f"{'Opened again' if again else 'Open from a course'}: **{_plain(Path(path).name)}**")
+    place.button("Close the file" if again else "Close the course file", icon=":material/close:", key="course_close", on_click=close_file, help=tip("course_close"))
     return path
 
 
 def _open_in_app(path, course) -> None:
     try:
         st.session_state["course_file"] = co.copy_to_app(path, course)
+        st.session_state.pop("file_again", None)
         go(HOME)
     except (OSError, ValueError) as e:
         st.session_state["course_problem"] = f"The file could not be opened: {e}"

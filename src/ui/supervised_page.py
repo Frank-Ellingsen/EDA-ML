@@ -8,7 +8,7 @@ from src import readiness
 from src import reduce as rd
 from src.analytics import generate_ft_model_audit_pdf_bytes
 from src.glossary import tip
-from src.machine_learning import train_and_eval_classifier, train_and_eval_regressor
+from src.machine_learning import class_to_find, train_and_eval_classifier, train_and_eval_regressor
 from src.model_pipeline import split_data, suggest_features
 from src.ui import monitoring_page, prepare_page
 from src.ui.cache import cache_data
@@ -17,7 +17,7 @@ from src.ui.keep import keep, restore
 from src.ui.lazy_tabs import intro_tabs
 from src.ui.tables import headings
 
-OWN = {"cls": ("ml_cls_target", "ml_cls_algo", "ml_cls_features", "cls_features_for", "ml_cls_group", "radio_cls_mode", "slider_cls_threshold", "chk_grid_search", "chk_balance", "mselect_ensemble_base_models", "slider_cv",
+OWN = {"cls": ("ml_cls_target", "ml_cls_positive", "cls_positive_for", "ml_cls_algo", "ml_cls_features", "cls_features_for", "ml_cls_group", "radio_cls_mode", "slider_cls_threshold", "chk_grid_search", "chk_balance", "mselect_ensemble_base_models", "slider_cv",
                "hp_C", "hp_max_depth", "hp_n_est", "hp_knn_k", "cls_way", "cls_count", "cls_share", "cls_anyway"),
        "reg": ("ml_reg_target", "ml_reg_algo", "ml_reg_features", "reg_features_for", "ml_reg_group", "reg_alpha", "reg_l1_ratio", "reg_way", "reg_count", "reg_share", "reg_anyway")}
 START = {"slider_cls_threshold": 0.5, "slider_cv": 5, "hp_C": 1.0, "hp_max_depth": 5, "hp_n_est": 100, "hp_knn_k": 5, "reg_alpha": 1.0, "reg_l1_ratio": 0.5,
@@ -127,14 +127,14 @@ def _keep(key: str, table, df, target, features, group, settings: dict, res, alg
         plt.close(res[k])
     try:
         shown = ("Accuracy", "Precision", "Recall", "Specificity", "F1-Score", "ROC-AUC", "Average Precision", "Threshold", "TP", "TN", "FP", "FN")
-        pdf = generate_ft_model_audit_pdf_bytes(algorithm, {k: v for k, v in res["metrics"].items() if k in shown or not classification},
+        pdf = generate_ft_model_audit_pdf_bytes(algorithm + (f" · precision and recall are about “{res['positive']}”" if res.get("positive") is not None else ""), {k: v for k, v in res["metrics"].items() if k in shown or not classification},
                                                 fig_roc=res.get("fig_roc") or res.get("fig_cm") or res.get("fig_pred"), fig_feat=res.get("fig_feat") or res.get("fig_coef")).getvalue()
     except Exception as e:
         pdf = str(e)
     st.session_state[f"{key}_run"] = {"table": table, "target": target, "features": features, "group": group, "settings": settings, "effective": {**settings, **tuned, "extra": extra, "own": st.session_state[f"{key}_ready"]["own"]},
                                       "res": res, "pdf": pdf, "rows": len(df)}
     best = {**res["best_params"]} if classification else {"alpha": settings["alpha"], "l1_ratio": settings["l1_ratio"], **({"Fewer columns": res["fewer"]} if res["fewer"] else {})}
-    st.session_state[f"trained_{key}"] = {"result": {**{k: res[k] for k in ("model", "schema", "profile", "prediction_profile", "metrics")}, "best_params": best},
+    st.session_state[f"trained_{key}"] = {"result": {**{k: res[k] for k in ("model", "schema", "profile", "prediction_profile", "metrics")}, "positive": res.get("positive"), "best_params": best},
                                           "algorithm": algorithm, "target": target, "is_classification": classification, "data_path": path, "rows": rows,
                                           **({"threshold": threshold} if threshold is not None else {})}
 
@@ -225,7 +225,7 @@ def _evaluate(df, run, key: str) -> None:
                        + ". Measured on the training rows. Train again to see the effect on the test rows.")
             st.button(f"Use “{label}”", key=f"btn_apply_{key}", on_click=_apply, args=(key, change), help=tip("btn_apply"))
 
-    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak, run["res"]["schema"]), all(f.status == advice.OK for f in found))
+    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak, run["res"]["schema"], run["res"].get("positive")), all(f.status == advice.OK for f in found))
 
 
 def render_classification(df, targets: list, path, source, table) -> None:
@@ -245,6 +245,7 @@ def _classification(df, targets: list, path, source, table) -> None:
     cls_algo = b.selectbox("Choose classification algorithm",
                            ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes", "Gradient Boosting", "Voting Classifier (Soft Ensemble)"],
                            key="ml_cls_algo", help=tip("ml_cls_algo"))
+    positive = _positive(df[cls_target], (table, cls_target))
     picked = _features(df, cls_target, "cls", True, table)
     cls_group = st.selectbox("Keep rows together by (optional)", [None] + [c for c in df.columns if c != cls_target], key="ml_cls_group", help=tip("keep_together"))
     features = [c for c in picked if c != cls_group]
@@ -269,7 +270,7 @@ def _classification(df, targets: list, path, source, table) -> None:
                 min_value=0.05, max_value=0.95, step=0.01,
                 key="slider_cls_threshold", help=tip("Threshold")
             )
-            st.caption("💡 **Adjusting the threshold:** Lower it (e.g. to 0.20) to catch more positive cases and reduce false negatives (FN / type II errors in variance and fraud audits).")
+            st.caption("💡 **Adjusting the threshold:** Lower it (e.g. to 0.20) to find more of the class you look for and reduce false negatives (FN / type II errors in variance and fraud audits).")
 
     st.divider()
     selected_ensemble_models = ["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"]
@@ -320,7 +321,7 @@ def _classification(df, targets: list, path, source, table) -> None:
     ready = _ready(df, cls_target, features, "cls", True, cls_group, source)
     settings = {"model_name": cls_algo, "grid_search": use_grid_search, "cv_folds": cv_folds_val, "threshold": threshold_val,
                 "classification_mode": "Soft Classification" if "Soft" in cls_mode else "Hard Classification", "ensemble_models": selected_ensemble_models,
-                "C": C_val, "max_depth": max_depth_val, "n_estimators": n_est_val, "n_neighbors": n_neighbors_val, "balanced": balance, "reduce": reduce}
+                "C": C_val, "max_depth": max_depth_val, "n_estimators": n_est_val, "n_neighbors": n_neighbors_val, "balanced": balance, "reduce": reduce, "positive": positive}
     if st.button("🚀 Train & Evaluate Model", key="btn_run_cls", disabled=not ready, help=tip("btn_run_cls")):
         if not features:
             st.error("Choose at least 1 feature column.")
@@ -342,6 +343,25 @@ def _classification(df, targets: list, path, source, table) -> None:
     monitoring_page.save_model("cls")
 
 
+def _positive(y: pd.Series, basis: tuple):
+    """The class to find, when there are two. Starts with 1, or the rarer one."""
+    start = class_to_find(y)
+    if start is None:
+        st.session_state.pop("ml_cls_positive", None)
+        return None
+    options = sorted(y.dropna().unique().tolist(), key=str)
+    if st.session_state.get("cls_positive_for") != basis or st.session_state.get("ml_cls_positive") not in options:
+        st.session_state["ml_cls_positive"], st.session_state["cls_positive_for"] = next(o for o in options if o == start), basis
+    return st.radio("Which answer do you want to find?", options, key="ml_cls_positive", horizontal=True, help=tip("ml_cls_positive"))
+
+
+def about(positive, classes: int) -> str:
+    """What the numbers below are about. Precision without a class can be read the wrong way round."""
+    if positive is None:
+        return f"Precision, recall and F1 are averages over the {classes} classes, weighted by their size."
+    return f"🎯 Precision, recall, F1, positives and negatives are about finding **{positive}**. A missed case is a “{positive}” that the model did not find."
+
+
 def _classes(run) -> None:
     res = run["res"]
     if res.get("best_params"):
@@ -352,12 +372,14 @@ def _classes(run) -> None:
             st.info(f"🎯 **Chosen hyperparameters:** `{shown}`")
     # Metrics Cards
     m = res['metrics']
+    st.markdown(about(res.get("positive"), pd.Series(res["y_test"]).nunique()))
+    of = f" · {str(res['positive'])[:18]}" if res.get("positive") is not None else ""
     col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
     col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}", help=tip("Accuracy"))
-    col_m2.metric("Precision", f"{m['Precision']:.3f}", help=tip("Precision"))
-    col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}", help=tip("Recall"))
+    col_m2.metric(f"Precision{of}", f"{m['Precision']:.3f}", help=tip("Precision"))
+    col_m3.metric(f"Recall{of}", f"{m['Recall']:.3f}", help=tip("Recall"))
     col_m4.metric("Specificity", f"{m['Specificity']:.3f}", help=tip("Specificity"))
-    col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}", help=tip("F1"))
+    col_m5.metric(f"F1{of}", f"{m['F1-Score']:.3f}", help=tip("F1"))
     col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A", help=tip("ROC-AUC"))
 
     gain, gap = m['Accuracy'] - res['baseline_accuracy'], res['train_accuracy'] - m['Accuracy']

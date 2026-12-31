@@ -70,12 +70,16 @@ def render(df, features: list, logs: list, table, path) -> None:
             return
         if logs and found["count"]:             # the reasons are easier to read in the original numbers
             found["top"][features] = df.loc[found["top"].index, features]
-        st.session_state["anomalies"] = {"basis": basis, "found": found, "judged": {}}
+        st.session_state["anomalies"] = {"basis": basis, "found": found, "judged": {}, "second": cc.second_opinion(ready, features, found)}
     kept = st.session_state.get("anomalies")
     if not kept or kept["basis"] != basis:
         return
     found = kept["found"]
     st.success(f"{found['count']:,} of {found['rows']:,} rows are marked as unusual. They are candidates to look at, not proven errors.")
+    if kept.get("second") and kept["second"][1] < 0.3 * kept["second"][2]:
+        other, both, count = kept["second"]
+        st.warning(f"**The methods disagree:** {other} marks only {both:,} of these {count:,} rows. {cc.LOCAL} finds rows that differ from their neighbours, and misses unusual rows that lie close to each other. "
+                   f"{cc.FOREST} finds rows far from the rest. Try both, and look at the rows before you trust one of them.")
     if dense:
         with st.expander("How the distance was chosen"):
             fig = cc.distance_plot(ready, features, limit[0], limit[1] - 1)
@@ -84,16 +88,16 @@ def render(df, features: list, logs: list, table, path) -> None:
     if not found["count"]:
         st.info("Every row lies in or next to a dense area. A shorter distance marks more rows." if dense else "No row was marked by both methods. Mark a larger share to look for more.")
         return
+    labels = pd.Series(found["labels"], index=found["index"])
+    group_tools.as_labels(df, labels, features, path, "Unusual row", "anomaly")
     a, b = st.columns(2)
     for place, draw in ((a, cc.score_plot), (b, cc.anomaly_map)):
         fig = draw(found)
         place.pyplot(fig)
         plt.close(fig)
-    labels = pd.Series(found["labels"], index=found["index"])
     group_tools.space(df, features, labels, logs, "anomaly")
     _review(df, kept, features)
     explain("anomaly", interpret.anomalies(found, features) + _said(kept), False)
-    group_tools.as_labels(df, labels, features, path, "Unusual row", "anomaly")
 
 
 def _review(df, kept, features) -> None:

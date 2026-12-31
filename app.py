@@ -62,6 +62,7 @@ from src.ui.tables import headings
 st.set_page_config(page_title="Enterprise Data Profiling & EDA Suite", layout="wide")
 ft.apply_ft_theme()
 ft.close_all()  # free figures rendered on the previous rerun
+navigation.touch()
 
 DATA_DIR = "data"
 files = [f for f in os.listdir(DATA_DIR) if f.endswith(('.csv', '.xlsx', '.parquet'))] if os.path.exists(DATA_DIR) else []
@@ -69,6 +70,7 @@ files = [f for f in os.listdir(DATA_DIR) if f.endswith(('.csv', '.xlsx', '.parqu
 # -----------------------------------------------------------------------------
 # Sidebar: the dataset and the menu
 # -----------------------------------------------------------------------------
+navigation.from_address(files, courses_page.reopen)
 st.sidebar.markdown("**⚡ Data Profiling & EDA Suite**")
 selected_file = st.sidebar.selectbox("Dataset", files, key="select_dataset_sidebar", on_change=courses_page.close_file,
     help=tip("select_dataset_sidebar")) if files else None
@@ -92,6 +94,7 @@ elif uploaded_file:
 elif selected_file:
     active_file_path = os.path.join("data", selected_file)
 
+navigation.to_address(page, active_file_path)
 if page != navigation.HOME:
     navigation.heading(page)
 
@@ -1274,7 +1277,7 @@ else:
                                     st.divider()
                                     st.write(f"### 🎉 Winning Model: **{m_name}**")
                                     st.session_state['trained_auto'] = {
-                                        'result': {k: res_auto[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'best_params')},
+                                        'result': {k: res_auto[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'positive', 'best_params')},
                                         'algorithm': m_name, 'target': py_target,
                                         'is_classification': py_task_type == "Classification",
                                         'data_path': active_file_path, 'rows': int(df_clean[py_target].notna().sum())
@@ -1296,6 +1299,7 @@ else:
                                         st.info("A detailed evaluation of the winning model is not available.")
                                     elif py_task_type == "Classification":
                                         m = res_auto['metrics']
+                                        st.markdown(supervised_page.about(res_auto.get('positive'), df_clean[py_target].nunique()))
                                         col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
                                         col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}", help=tip("Accuracy"))
                                         col_m2.metric("Precision", f"{m['Precision']:.3f}", help=tip("Precision"))
