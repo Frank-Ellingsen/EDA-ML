@@ -225,7 +225,7 @@ def _evaluate(df, run, key: str) -> None:
                        + ". Measured on the training rows. Train again to see the effect on the test rows.")
             st.button(f"Use “{label}”", key=f"btn_apply_{key}", on_click=_apply, args=(key, change), help=tip("btn_apply"))
 
-    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak), all(f.status == advice.OK for f in found))
+    explain(key, advice.question(found, tried, settings, run["target"], classification, run["res"].get("feature_importance"), weak, run["res"]["schema"]), all(f.status == advice.OK for f in found))
 
 
 def render_classification(df, targets: list, path, source, table) -> None:

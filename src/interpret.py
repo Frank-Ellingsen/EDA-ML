@@ -41,13 +41,14 @@ def read(answer: str, facts: str, all_well: bool) -> tuple[str, int]:
         if head:
             seen.append(head[1])
         ended = len(seen) == 3 and (ended or not head or len(body) > head.end())
-        for s in re.split(r"(?<=[.!?])\s+(?=[A-Z“\"])", body):
+        text = body[head.end():].strip() if head else body          # the heading stays when its first sentence is removed
+        for s in re.split(r"(?<=[.!?])\s+(?=[A-Z“\"])", text):
             if any(not _known(n, known) for n in NUMBER.findall(s)) or (not all_well and PRAISE.search(s) and not DENIAL.search(s)) or _claims(s, facts):
                 removed += 1
             elif s.strip():
                 keep.append(s)
-        if keep:
-            out.append(("- " if lead else "") + re.sub(HEADINGS, r"**\1:**", " ".join(keep)))
+        if keep or head and not text:
+            out.append(("- " if lead else "") + " ".join(([f"**{head[1]}:**"] if head else []) + keep))
     said = "\n\n".join(out)
     return ("" if len(re.sub(r"\*\*.*?\*\*", "", said).strip()) < 20 else said), removed
 
@@ -98,13 +99,33 @@ def components(features: list, needed: dict, meaning: dict, ratio) -> tuple[str,
     return "\n".join(lines), few
 
 
-def drivers(importance: pd.DataFrame | None, target, most: int = 5) -> list:
-    """What a trained model leans on, in words. With a direction when the model has one."""
+def _origin(name: str, schema: dict) -> tuple:
+    """(column in the file, category) for a column the model saw. The model gets one column per category."""
+    if name in schema:
+        return name, None
+    made = [c for c, i in schema.items() if i["kind"] == "category" and name.startswith(f"{c}_")]
+    sure = [c for c in made if name[len(str(c)) + 1:] in map(str, schema[c].get("categories", []))]
+    if not made:
+        return name, None
+    c = max(sure or made, key=lambda c: len(str(c)))
+    value = name[len(str(c)) + 1:]
+    return c, "rare values" if value == "infrequent_sklearn" else value
+
+
+def drivers(importance: pd.DataFrame | None, target, schema: dict | None = None, most: int = 5) -> list:
+    """What a trained model leans on, in words. With a direction when the model has one. The categories of a column count as one."""
     if importance is None or len(importance) == 0 or importance.columns[0] != "Feature":
         return []
     value = importance.columns[1]
-    top = importance.reindex(importance[value].abs().sort_values(ascending=False).index).head(most)
+    parts = pd.DataFrame([_origin(str(f), schema or {}) for f in importance.Feature], columns=["column", "category"]).assign(v=importance[value].to_numpy(float))
     if value == "Coefficient":
-        return [f"{r.Feature} {'raises' if r.Coefficient > 0 else 'lowers'} {target}" for r in top.itertuples() if abs(r.Coefficient) > 1e-9]
-    total = importance[value].clip(lower=0).sum()
-    return [f"{f} ({v / total:.0%} of the importance)" for f, v in zip(top.Feature, top[value]) if total > 0 and v / total >= 0.01]
+        out = []
+        for column in parts.v.abs().groupby(parts.column).max().sort_values(ascending=False).head(most).index:
+            p = parts[(parts.column == column) & (parts.v.abs() > 1e-9)].sort_values("v", ascending=False)
+            ends = p.iloc[[0, -1]] if len(p) > 1 else p
+            said = [f"{'' if r.category is None else f'“{r.category}” '}{'raises' if r.v > 0 else 'lowers'} {target}" for r in ends.itertuples()]
+            if said:
+                out.append(f"{column}{' ' if ends.category.isna().all() else ': '}{' and '.join(said)}")
+        return out
+    share = parts.v.clip(lower=0).groupby(parts.column).sum().sort_values(ascending=False)
+    return [f"{c} ({v / share.sum():.0%} of the importance)" for c, v in share.head(most).items() if share.sum() > 0 and v / share.sum() >= 0.01]

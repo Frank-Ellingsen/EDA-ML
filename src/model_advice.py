@@ -236,15 +236,18 @@ def weak_spots(X: pd.DataFrame, res: dict, classification: bool, most: int = 8) 
 # -----------------------------------------------------------------------------
 # In words, by a language model
 # -----------------------------------------------------------------------------
-def question(found: list, tried: pd.DataFrame | None, settings: dict, target, classification: bool, importance=None, weak: pd.DataFrame | None = None) -> str:
-    """What the language model gets to interpret: results only, never rows from the file."""
+def question(found: list, tried: pd.DataFrame | None, settings: dict, target, classification: bool, importance=None, weak: pd.DataFrame | None = None, schema: dict | None = None) -> str:
+    """What the language model gets to interpret: results only, never rows from the file. Small models make too much of a harmless figure,
+    so a check that is fine is only named. How good the model is, is always given in numbers."""
     lines = [f"Model: {settings['model_name']}, predicts {target} ({'a class' if classification else 'a number'}).", f"Verdict: {verdict(found)}"]
-    if lean := drivers(importance, target):
+    if lean := drivers(importance, target, schema):
         lines.append("What the model leans on, most important first: " + "; ".join(lean) + ".")
     if weak is not None and len(weak):
-        lines.append("Where it is wrong most often: " + "; ".join(f"{r.Where} ({r.Measured})" for r in weak.head(3).itertuples()) + ".")
+        lines.append("The errors are larger for these rows than for the rest. It is not bias against them, only harder cases to predict: " + "; ".join(f"{r.Where} ({r.Measured})" for r in weak.head(3).itertuples()) + ".")
     lines.append("Test results:")
-    lines += [f"- {f.check}: {'fine' if f.status == OK else 'problem' if f.status == BAD else 'look at'}. {f.measured}." + ("" if f.status == OK else f" Advice: {f.advice}") for f in found]
+    lines += [f"- {f.check}: {'fine' if f.status == OK else 'problem' if f.status == BAD else 'look at'}. {f.measured}." + ("" if f.status == OK else f" Advice: {f.advice}") for f in found if f.status != OK or f.check == "Better than guessing"]
+    if fine := [f.check.lower() for f in found if f.status == OK and f.check != "Better than guessing"]:
+        lines.append(f"Checks without remarks: {', '.join(fine)}.")
     if tried is not None:
         score = tried.columns[1]
         lines.append(f"Tested changes ({score}, now {tried[score].iloc[0]:.2f}):")

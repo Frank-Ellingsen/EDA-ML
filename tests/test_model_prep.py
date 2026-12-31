@@ -272,3 +272,25 @@ def test_errors_that_are_not_normal_do_not_make_the_predictions_useless():
     s = {"model_name": "Linear Regression (OLS)"}
     found = advice.review(train_and_eval_regressor(X, y, **s), False, s)
     assert find(found, "Normally distributed errors").status == advice.WATCH and "with care" in advice.verdict(found)
+
+
+def test_the_categories_of_a_column_count_as_one_in_the_facts():
+    schema = {"w": {"kind": "category", "categories": ["on", "off"]}, "w_x": {"kind": "number"}, "q": {"kind": "number"}, "w_a": {"kind": "category", "categories": ["on"]}}
+    trees = pd.DataFrame({"Feature": ["w_on", "q", "w_off", "w_x"], "Importance": [0.4, 0.3, 0.2, 0.1]})
+    assert interpret.drivers(trees, "t", schema) == ["w (60% of the importance)", "q (30% of the importance)", "w_x (10% of the importance)"]
+    line = pd.DataFrame({"Feature": ["w_on", "w_off", "q", "w_a_on"], "Coefficient": [9.0, -9.0, 3.0, -1.0]})
+    assert interpret.drivers(line, "t", schema) == ["w: “on” raises t and “off” lowers t", "q raises t", "w_a: “on” lowers t"]
+    assert interpret.drivers(pd.DataFrame({"Feature": ["PC1"], "Importance": [1.0]}), "t", schema) == ["PC1 (100% of the importance)"]
+
+
+def test_a_check_that_is_fine_is_named_without_its_figure():
+    found = [advice.Finding("Better than guessing", advice.OK, "R² 0.88", ""), advice.Finding("Neither too high nor too low", advice.OK, "lean 289", ""), advice.Finding("Even spread", advice.WATCH, "corr 0.53", "Be careful")]
+    weak = pd.DataFrame({"Where": ["w = on"], "Measured": ["off by 8, against off by 3 elsewhere"]})
+    facts = advice.question(found, None, {"model_name": "m"}, "t", False, None, weak)
+    assert "R² 0.88" in facts and "289" not in facts and "neither too high nor too low" in facts and "corr 0.53" in facts and "not bias" in facts
+
+
+def test_a_heading_stays_when_its_first_sentence_is_removed():
+    answer = "What it shows: R² is 0.42.\nHow far to trust it: The model is excellent. Look at the large errors first.\nDo next: The error is 77."
+    text, removed = interpret.read(answer, "R² 0.42", False)
+    assert text == "**What it shows:** R² is 0.42.\n\n**How far to trust it:** Look at the large errors first." and removed == 2
