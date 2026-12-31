@@ -58,7 +58,7 @@ from src import infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
-from src.ui import courses_page, home_page, navigation
+from src.ui import courses_page, home_page, navigation, walker_page
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
 from src.ui.tables import headings
 
@@ -535,26 +535,7 @@ else:
                     help=tip("radio_auto_report_choice"))
 
                 if report_choice == "PyGWalker Drag-and-Drop":
-                    try:        # loaded here, since it takes seconds and only this tool uses it
-                        with st.spinner("Opening PyGWalker..."):
-                            from pygwalker.api.streamlit import StreamlitRenderer
-                            import pygwalker as pyg
-                    except ImportError:
-                        pyg = None
-                    if pyg:
-                        try:
-                            renderer = StreamlitRenderer(df_clean, spec_io_mode="r")
-                            renderer.explorer()
-                        except Exception as e:
-                            st.warning(f"PyGWalker Web API Direct mode failed: {e}")
-                            st.info("💡 Falling back to PyGWalker Standalone HTML mode...")
-                            try:
-                                html_code = pyg.to_html(df_clean)
-                                st.components.v1.html(html_code, height=850, scrolling=True)
-                            except Exception as e2:
-                                st.error(f"PyGWalker Standalone mode failed: {e2}")
-                    else:
-                        st.info("PyGWalker is not installed in this environment. Install it with `pip install pygwalker`.")
+                    walker_page.render(df_clean)
 
                 elif report_choice == "YData Profiling Report":
                     os.makedirs("outputs", exist_ok=True)
