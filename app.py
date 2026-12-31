@@ -24,10 +24,7 @@ from src import viz_style as ft
 from src.machine_learning import (
     train_and_eval_classifier,
     train_and_eval_regressor,
-    run_kmeans_clustering,
-    run_dbscan_clustering,
     run_pca_decomposition,
-    run_hierarchical_clustering,
     run_tsne,
     run_automl_experiment
 )
@@ -58,7 +55,7 @@ from src import infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
-from src.ui import courses_page, home_page, navigation, walker_page
+from src.ui import cluster_page, courses_page, home_page, navigation, walker_page
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
 from src.ui.tables import headings
 
@@ -1537,54 +1534,8 @@ else:
             uns_features = st.multiselect("Choose numeric columns for the analysis", num_cols, default=num_cols[:min(4, len(num_cols))], key="mselect_uns_feats",
                 help=tip("mselect_uns_feats"))
 
-            if uns_algo == "K-Means Clustering":
-                k_val = st.slider("Number of clusters (k)", 2, 10, 3, key="kmeans_k", help=tip("Number of clusters"))
-                if st.button("🚀 Run K-Means", key="btn_run_kmeans", help=tip("btn_run_kmeans")):
-                    if len(uns_features) < 2:
-                        st.error("Choose at least 2 columns.")
-                    else:
-                        df_k = df_clean[uns_features].dropna()
-                        res_k = run_kmeans_clustering(df_k, uns_features, k=k_val)
-                        st.success(f"K-Means finished! Silhouette score: {res_k['silhouette_score']:.4f}")
-                        
-                        col_kp1, col_kp2 = st.columns(2)
-                        with col_kp1:
-                            st.markdown("#### 📍 K-Means 2D PCA Clusters", help=tip("K-means"))
-                            st.pyplot(res_k['fig'])
-                        with col_kp2:
-                            st.markdown("#### 📉 K-Means Elbow Plot (Inertia vs. k)", help=tip("Inertia"))
-                            st.pyplot(res_k['fig_elbow'])
-                        if res_k['fig_silhouette'] is not None:
-                            col_si1, col_si2 = st.columns(2)
-                            col_si1.pyplot(res_k['fig_silhouette'])
-                            if res_k['best_k'] != k_val:
-                                col_si2.info(f"The numbers support {res_k['best_k']} clusters better than {k_val}. Still, choose the number that gives "
-                                             "groups you can act on.")
-
-                        col_ks1, col_ks2 = st.columns(2)
-                        with col_ks1:
-                            st.write("#### 📊 Cluster sizes")
-                            st.dataframe(pd.Series(res_k['labels']).value_counts().reset_index())
-                        with col_ks2:
-                            st.markdown("#### 🎯 Cluster centroids (mean per cluster)", help=tip("H: 🎯 Cluster centroids"))
-                            st.dataframe(res_k['centroids'])
-
-            elif uns_algo == "Hierarchical Clustering":
-                k_val = st.slider("Number of clusters (k)", 2, 10, 3, key="hier_k", help=tip("Number of clusters"))
-                if st.button("🚀 Run hierarchical clustering", key="btn_run_hier", help=tip("btn_run_hier")):
-                    if len(uns_features) < 2:
-                        st.error("Choose at least 2 columns.")
-                    elif len(df_clean[uns_features].dropna()) <= k_val:
-                        st.error("Too few rows without missing values.")
-                    else:
-                        res_h = run_hierarchical_clustering(df_clean, uns_features, k=k_val)
-                        if res_h['sampled'] < len(df_clean[uns_features].dropna()):
-                            st.caption(f"Based on {res_h['sampled']:,} random rows, since the method needs the distance between every pair.")
-                        st.pyplot(res_h['fig_tree'])
-                        col_h1, col_h2 = st.columns([3, 2])
-                        col_h1.pyplot(res_h['fig'])
-                        col_h2.write("#### 🎯 Mean per cluster")
-                        col_h2.dataframe(res_h['centroids'].assign(Rows=pd.Series(res_h['labels']).value_counts()))
+            if uns_algo in cluster_page.METHODS:
+                cluster_page.render(df_clean, uns_features, uns_algo, table_key)
 
             elif uns_algo == "t-SNE Map":
                 col_t1, col_t2 = st.columns(2)
@@ -1599,22 +1550,6 @@ else:
                                 st.pyplot(run_tsne(df_clean, uns_features, tsne_color, tsne_perp)['fig'])
                         except ValueError as e:
                             st.error(str(e))
-
-            elif uns_algo == "DBSCAN Density Clustering":
-                col_db1, col_db2 = st.columns(2)
-                eps_val = col_db1.slider("Epsilon (eps)", 0.1, 5.0, 0.5, 0.1, key="dbscan_eps", help=tip("dbscan_eps"))
-                min_samples_val = col_db2.slider("Min Samples", 2, 20, 5, key="dbscan_min_samples", help=tip("dbscan_min_samples"))
-
-                if st.button("🚀 Run DBSCAN", key="btn_run_dbscan", help=tip("btn_run_dbscan")):
-                    if len(uns_features) < 2:
-                        st.error("Choose at least 2 columns.")
-                    else:
-                        df_db = df_clean[uns_features].dropna()
-                        res_db = run_dbscan_clustering(df_db, uns_features, eps=eps_val, min_samples=min_samples_val)
-                        st.success(f"DBSCAN finished! Number of clusters: {res_db['n_clusters']} | Outliers/noise: {res_db['n_noise']}")
-                        st.pyplot(res_db['fig'])
-                        st.markdown("#### 📊 Cluster sizes & noise (-1)", help=tip("DBSCAN"))
-                        st.dataframe(pd.Series(res_db['labels']).value_counts().reset_index())
 
             elif uns_algo == "PCA Dimensionality Reduction":
                 n_comp = st.slider("Number of principal components", 2, min(10, len(num_cols)), 2, key="pca_n_comp", help=tip("PCA"))

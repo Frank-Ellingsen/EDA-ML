@@ -1,3 +1,4 @@
+from functools import partial
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -580,7 +581,8 @@ def _resolve_num_cols(df, num_cols):
     return list(num_cols)
 
 
-def _cluster_scatter(df_res, label_col, title, subtitle, noise_label=None):
+def _cluster_scatter(df_res, label_col, title, subtitle, noise_label=None, names=None):
+    """`names`: group -> name for the legend. The numbers stay on the map."""
     labels = df_res[label_col].astype(str)
     uniq = sorted(labels.unique(), key=lambda v: (v == noise_label, v))
     clusters = [u for u in uniq if u != noise_label]
@@ -592,7 +594,7 @@ def _cluster_scatter(df_res, label_col, title, subtitle, noise_label=None):
     for c, col in zip(clusters, pal):
         m = labels == c
         ax.scatter(df_res.loc[m, "PCA1"], df_res.loc[m, "PCA2"], s=22, alpha=0.65, color=col,
-                   edgecolors="none", label=f"Cluster {c}")
+                   edgecolors="none", label=(names or {}).get(c, f"Cluster {c}"))
         cx, cy = df_res.loc[m, "PCA1"].median(), df_res.loc[m, "PCA2"].median()
         ax.annotate(f"{c}", (cx, cy), fontsize=11, fontweight="bold", color=ft.INK,
                     ha="center", va="center",
@@ -601,7 +603,7 @@ def _cluster_scatter(df_res, label_col, title, subtitle, noise_label=None):
         m = labels == noise_label
         ax.scatter(df_res.loc[m, "PCA1"], df_res.loc[m, "PCA2"], s=26, marker="x",
                    color=ft.NEGATIVE, alpha=0.8, label="Noise / anomaly")
-    if len(clusters) > ft.MAX_CATEGORIES or noise_label is not None:
+    if names or len(clusters) > ft.MAX_CATEGORIES or noise_label is not None:
         ax.legend(loc="best", fontsize=8.5)
     ft.style_axes(ax, title, subtitle, xlabel="Principal component 1",
                   ylabel="Principal component 2", grid_axis="both")
@@ -633,8 +635,8 @@ def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
     df_res["PCA2"] = coords[:, 1]
 
     quality = "well-separated" if sil_score >= 0.5 else "moderately separated" if sil_score >= 0.25 else "overlapping"
-    fig = _cluster_scatter(
-        df_res, "Cluster",
+    draw = partial(
+        _cluster_scatter, df_res, "Cluster",
         title=f"{k} {quality} clusters (silhouette {sil_score:.2f})",
         subtitle=f"K-Means on {len(num_cols)} standardised variables, projected to 2 PCA components "
                  f"({pca.explained_variance_ratio_.sum():.0%} of variance shown)"
@@ -664,7 +666,8 @@ def run_kmeans_clustering(df, num_cols=None, k=3, n_clusters=None):
     return {
         'df_res': df_res,
         'silhouette_score': sil_score,
-        'fig': fig,
+        'fig': draw(),
+        'map': lambda names: draw(names=names),
         'fig_elbow': fig_elbow,
         'fig_silhouette': silhouette_plot(by_k, k) if len(by_k) else None,
         'best_k': int(by_k.idxmax()) if len(by_k) else None,
@@ -717,10 +720,11 @@ def run_hierarchical_clustering(df, num_cols=None, k=3, most: int = 3000):
     ft.style_axes(ax, f"Cutting at the dashed line gives {k} clusters",
                   "Tall branches = groups far apart · numbers in brackets = rows in the branch", xlabel="", ylabel="Distance", grid_axis="y")
     fig_tree.tight_layout()
+    draw = partial(_cluster_scatter, df_res, "Cluster", f"{k} clusters (silhouette {score:.2f})",
+                   f"Hierarchical (Ward) on {len(num_cols)} standardised variables, 2D PCA projection")
     return {"df_res": df_res, "labels": labels, "silhouette_score": float(score), "sampled": len(X), "fig_tree": fig_tree,
             "centroids": X.groupby(labels, observed=True).mean().rename_axis("Cluster"),
-            "fig": _cluster_scatter(df_res, "Cluster", f"{k} clusters (silhouette {score:.2f})",
-                                    f"Hierarchical (Ward) on {len(num_cols)} standardised variables, 2D PCA projection")}
+            "fig": draw(), "map": lambda names: draw(names=names)}
 
 
 def run_tsne(df, num_cols=None, color=None, perplexity: int = 30, most: int = 2000):
@@ -761,8 +765,8 @@ def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
     n_clusters = len(set(labels)) - (1 if -1 in labels else 0)
     n_noise = list(labels).count(-1)
 
-    fig = _cluster_scatter(
-        df_res, "DBSCAN_Cluster",
+    draw = partial(
+        _cluster_scatter, df_res, "DBSCAN_Cluster",
         title=f"{n_clusters} dense clusters, {n_noise:,} points flagged as noise ({n_noise / max(len(X), 1):.1%})",
         subtitle=f"DBSCAN eps = {eps}, min_samples = {min_samples} · red × = noise/anomaly · 2D PCA projection",
         noise_label="-1"
@@ -770,7 +774,8 @@ def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
 
     return {
         'df_res': df_res,
-        'fig': fig,
+        'fig': draw(),
+        'map': lambda names: draw(names=names),
         'labels': labels,
         'n_clusters': n_clusters,
         'n_noise': n_noise

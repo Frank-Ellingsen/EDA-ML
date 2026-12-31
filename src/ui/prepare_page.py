@@ -8,7 +8,7 @@ import streamlit as st
 from src import missing
 from src import prepare as pr
 from src.glossary import tip
-from src.ui import pivot_page
+from src.ui import bin_page, pivot_page
 from src.ui.cache import cache_data
 
 MOST_CHOICES = 2_000
@@ -52,6 +52,12 @@ def handled(df, path: str) -> tuple:
     return _carry_out(df, tuple(c["missing"]), c["blank"])
 
 
+def binned(df, path: str):
+    """`df` with the columns made from intervals. After the missing values, so a filled-in value is gathered too."""
+    bins = tuple(_choices(path).get("bins", ()))
+    return bin_page.with_bins(df, bins) if bins else df
+
+
 def _kept(df, path: str):
     """`df` without the rows that are deleted for missing values. Columns and empty fields are as before."""
     c = _choices(path)
@@ -75,6 +81,9 @@ def prepared(df, path: str, place):
         place.caption(f"🩹 Missing values: {text}. See Data quality.")
     if c["groups"]:
         place.caption(f"🧺 {sum(len(v) for _, v, _ in c['groups']):,} categories are grouped. See Data quality, Types & Groups.")
+    out = binned(out, path)
+    if c.get("bins"):
+        place.caption(f"📏 New columns with intervals: {', '.join(b[-1] for b in c['bins'])}. See Data quality, Types & Groups.")
     return pivot_page.used(out, c, place)
 
 
@@ -139,7 +148,9 @@ def render(original, df, path: str) -> None:
     st.divider()
     _groups(kept, path)
     st.divider()
-    pivot_page.render(whole, _choices(path), path)
+    bin_page.render(whole, _choices(path), path)
+    st.divider()
+    pivot_page.render(binned(whole, path), _choices(path), path)
     st.divider()
     _download(df, path)
 
@@ -209,7 +220,7 @@ def _groups(df, path) -> None:
 
 
 def _download(df, path) -> None:
-    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, and the missing values handled as you ticked, as a new file. Pivoted when that is ticked.")
+    st.markdown("### 💾 Save the Prepared Data", help="The table with the types, groups and intervals above, and the missing values handled as you ticked, as a new file. Pivoted when that is ticked.")
     stem = os.path.splitext(os.path.basename(path))[0]
     a, b = st.columns(2)
     a.download_button("Download as CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=f"{stem}_prepared.csv", mime="text/csv", key="btn_dl_prepared_csv", on_click="ignore",
