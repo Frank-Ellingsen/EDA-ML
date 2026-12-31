@@ -145,6 +145,7 @@ else:
 
     df_read = df_clean                # as it was read, before the choices under Types & Groups
     df_clean = prepare_page.prepared(df_read, data_key, file_status)
+    table_key = prepare_page.table_name(data_key)      # another name when the table is pivoted
 
     # Identifiers and years come last, so the first choice in each list is something that can be measured
     num_cols = facts.measures(df_clean)
@@ -176,7 +177,7 @@ else:
                                           "select_pair_", "chk_format_binary_"),
             "4️⃣ Time Profile": ("tp_",),
             "5️⃣ Types & Groups": ("prepare_",)
-        }, data_key)
+        }, table_key)
 
         if tab_types.open:
             with tab_types:
@@ -457,7 +458,7 @@ else:
             "🛠️ Modeling Preparation & Feature Engineering": (),
             "🦆 DuckDB SQL Workspace": (),
             "📐 Chart Finder": ("cf_",)
-        }, data_key)
+        }, table_key)
 
         if tab_finder.open:
             with tab_finder:
@@ -2214,13 +2215,13 @@ else:
         assistant_page.render(df_clean, os.path.basename(active_file_path))
 
     elif page == "Statistics":
-        stats_page.render(df_clean, data_key)
+        stats_page.render(df_clean, table_key)
 
     # =========================================================================
     # DATA MODEL · BUSINESS ANALYSIS · REPORT
     # =========================================================================
     elif page == "Business analysis":
-        business_page.render(df_clean, data_key)
+        business_page.render(df_clean, table_key)
 
     elif page == "Report":
-        report_page.render(df_clean, data_key)
+        report_page.render(df_clean, table_key)

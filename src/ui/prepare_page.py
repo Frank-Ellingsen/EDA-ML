@@ -8,6 +8,7 @@ import streamlit as st
 from src import missing
 from src import prepare as pr
 from src.glossary import tip
+from src.ui import pivot_page
 from src.ui.cache import cache_data
 
 MOST_CHOICES = 2_000
@@ -74,7 +75,13 @@ def prepared(df, path: str, place):
         place.caption(f"🩹 Missing values: {text}. See Data quality.")
     if c["groups"]:
         place.caption(f"🧺 {sum(len(v) for _, v, _ in c['groups']):,} categories are grouped. See Data quality, Types & Groups.")
-    return out
+    return pivot_page.used(out, c, place)
+
+
+def table_name(path: str) -> str:
+    """Another name for the pivoted table, so choices made for the old columns are not carried over to the new ones."""
+    c = _choices(path)
+    return f"{path}|{pivot_page.in_words(c['pivot'])}" if c.get("pivot_on") else path
 
 
 def missing_choices(path: str) -> dict:
@@ -124,13 +131,15 @@ def render(original, df, path: str) -> None:
         (st.success if message[0] else st.warning)(message[1])
     st.caption("The choices here apply to all pages while this file is open. The file itself is not changed.")
     before = typed(original, path)
-    done = handled(before, path)[1]
+    whole, done = handled(before, path)
     if text := said(done):
-        st.info(f"Missing values: {text}. The table has {len(df):,} rows now ({len(original):,} in the file).")
+        st.info(f"Missing values: {text}. The table has {len(whole):,} rows now ({len(original):,} in the file).")
     kept = _kept(before, path)           # without the deleted rows, but deleted columns still have a type here
     _types(original, kept, path)
     st.divider()
     _groups(kept, path)
+    st.divider()
+    pivot_page.render(whole, _choices(path), path)
     st.divider()
     _download(df, path)
 
@@ -200,7 +209,7 @@ def _groups(df, path) -> None:
 
 
 def _download(df, path) -> None:
-    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, and the missing values handled as you ticked, as a new file.")
+    st.markdown("### 💾 Save the Prepared Data", help="The table with the types and groups above, and the missing values handled as you ticked, as a new file. Pivoted when that is ticked.")
     stem = os.path.splitext(os.path.basename(path))[0]
     a, b = st.columns(2)
     a.download_button("Download as CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=f"{stem}_prepared.csv", mime="text/csv", key="btn_dl_prepared_csv", on_click="ignore",

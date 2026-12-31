@@ -13,6 +13,7 @@ TERMS = {
     "Missing values": ("Empty fields. Empty is not the same as 0: empty means we do not know.", "null, nulls, missing, nan, manglende verdier, manglende"),
     "Imputation": ("Filling in a likely value where one is missing, such as the median. Keeps the row, but the value is a guess.", "impute, imputing, imputere, imputering, fylle inn"),
     "Data type": ("What the values are: category, text, whole number, decimal number, date or yes/no. Decides what you can calculate.", "dtype, dtypes, data types, datatype, datatyper"),
+    "Pivot": ("Turns the table around: one row per value in one column, one column per value in another, and the numbers combined by sum, average or another aggregation.", "pivot table, pivottabell, crosstab, aggregation, long to wide"),
     "Rare categories": ("Values that few rows have. They clutter charts and give models little to learn from, so they are often gathered as “Other”.", "rare category, rare label, other group, sjeldne kategorier"),
     "Unique values": ("Number of different values in the column. As many as there are rows suggests an ID.", "unique, cardinality, unike verdier, unike"),
     "Rows": ("Number of rows in the file. Find out what one row stands for before you add things up.", "records, granularity, rader"),
@@ -221,6 +222,15 @@ CONTROLS = {
     "prepare_values": "Add or remove values as you like. They do not have to be rare: use it to merge any categories.",
     "prepare_name": "For example Other, Small customers or Rest of the world.",
     "btn_prepare_group": "Replaces the chosen categories with the name, in the whole app. You can undo it below.",
+    "prepare_pivot_rows": "One row for each value here. Several columns give one row for each combination.",
+    "prepare_pivot_columns": "One new column for each value here. Leave it empty to get one row per group and nothing more.",
+    "prepare_pivot_values": "What to combine in each cell. Leave it empty to count the rows.",
+    "prepare_pivot_how": "How the rows in a cell become one number. Pick several to get a column for each. First and last follow the order in the file.",
+    "prepare_pivot_period": "Puts all dates in the same week, month, quarter or year together.",
+    "prepare_pivot_zero": "Only when empty really means none, such as no sales. An average over the zeros gets lower.",
+    "prepare_pivot_totals": "Worked out from the source rows. Only on screen and in the download, so the app never counts a total as data.",
+    "pivot_use": "All pages then work with the pivoted table. Take the tick away to get the ordinary rows back. The file is not changed.",
+    "btn_dl_pivot": "The pivot table as you see it, with totals if they are shown. Opens in Excel.",
     "btn_prepare_remove": "Brings the original categories back.",
     "course_folder": "The folder that holds your courses, for example copied from the address bar in File Explorer.",
     "course_use": "Remembers the folder and looks for courses in it. Nothing in the folder is changed.",
@@ -499,7 +509,7 @@ CONTROLS = {
 }
 
 TABS = {
-    "5️⃣ Types & Groups": "Give each column the right data type, and gather rare categories under one name. Used by the whole app.",
+    "5️⃣ Types & Groups": "Give each column the right data type, gather rare categories under one name, and pivot the table. Used by the whole app.",
     "📚 Lessons": "Read the slides, notebooks and code of the course, in order.",
     "✏️ Practise": "Try a task yourself. Get hints one step at a time, then comments on your code, and the solution when you want it.",
     "💬 Ask about the course": "Questions are answered from this course only, with the sources shown.",
