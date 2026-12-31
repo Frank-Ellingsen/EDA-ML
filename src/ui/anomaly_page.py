@@ -19,6 +19,26 @@ def _suits(df, columns: tuple):
     return cc.suits(df, list(columns))
 
 
+@cache_data(show_spinner=False, max_entries=8)
+def _eps(df, columns: tuple, need: int) -> tuple:
+    return cc.suggest_eps(df, list(columns), need)
+
+
+def _distance(place, ready, features) -> tuple:
+    """The two settings of DBSCAN, filled in from the data. The number of unusual rows follows from them."""
+    st.session_state.setdefault("anomaly_need", cc.neighbours_needed(len(features)))
+    need = place.slider("Neighbours needed", 3, 40, key="anomaly_need", help=tip("anomaly_need"))
+    start, most = _eps(ready, tuple(features), need)
+    basis = (st.session_state["anomaly_for"], tuple(ready.columns), float(ready.sum(numeric_only=True).sum()), need)
+    if "anomaly_eps" not in st.session_state or st.session_state.get("anomaly_eps_for") != basis:
+        st.session_state["anomaly_eps"], st.session_state["anomaly_eps_for"] = start, basis
+    top = max(most, start + 0.05)
+    st.session_state["anomaly_eps"] = min(st.session_state["anomaly_eps"], top)
+    eps = place.slider("Distance (eps)", 0.01, top, step=0.01, key="anomaly_eps", help=tip("anomaly_eps"))
+    place.caption(f"Suggested from the data: {start:g}. A shorter distance marks more rows.")
+    return eps, need
+
+
 def render(df, features: list, logs: list, table, path) -> None:
     if len(features) < 2:
         st.info("Choose at least 2 columns.")
@@ -33,13 +53,21 @@ def render(df, features: list, logs: list, table, path) -> None:
     a, b = st.columns(2)
     if "anomaly_method" not in st.session_state or st.session_state.get("anomaly_for") != (table, tuple(features)):
         st.session_state["anomaly_method"], st.session_state["anomaly_for"] = best, (table, tuple(features))
-    method = a.radio("Method", [cc.FOREST, cc.LOCAL, cc.BOTH], key="anomaly_method", help=tip("anomaly_method"))
+    method = a.radio("Method", [cc.FOREST, cc.LOCAL, cc.BOTH, cc.SPARSE], key="anomaly_method", help=tip("anomaly_method"))
     st.session_state.setdefault("anomaly_share", 3.0)
-    share = b.slider("Share of the rows to mark", 0.5, 20.0, step=0.5, format="%.1f%%", key="anomaly_share", help=tip("anomaly_share")) / 100
-    basis = (table, tuple(features), tuple(logs), method, share, len(df))
+    if dense := method == cc.SPARSE:
+        limit = _distance(b, ready, features)
+    else:
+        limit = b.slider("Share of the rows to mark", 0.5, 20.0, step=0.5, format="%.1f%%", key="anomaly_share", help=tip("anomaly_share")) / 100
+    how = {"eps": limit[0], "need": limit[1]} if dense else {"share": limit}
+    basis = (table, tuple(features), tuple(logs), method, limit, len(df))
     if st.button("🚀 Find unusual rows", key="btn_run_anomaly", help=tip("btn_run_anomaly")):
-        with st.spinner("Looking for unusual rows..."):
-            found = cc.anomalies(ready, features, method, share)
+        try:
+            with st.spinner("Looking for unusual rows..."):
+                found = cc.anomalies(ready, features, method, **how)
+        except ValueError as e:
+            st.warning(str(e))
+            return
         if logs and found["count"]:             # the reasons are easier to read in the original numbers
             found["top"][features] = df.loc[found["top"].index, features]
         st.session_state["anomalies"] = {"basis": basis, "found": found, "judged": {}}
@@ -48,7 +76,13 @@ def render(df, features: list, logs: list, table, path) -> None:
         return
     found = kept["found"]
     st.success(f"{found['count']:,} of {found['rows']:,} rows are marked as unusual. They are candidates to look at, not proven errors.")
+    if dense:
+        with st.expander("How the distance was chosen"):
+            fig = cc.distance_plot(ready, features, limit[0], limit[1] - 1)
+            st.pyplot(fig)
+            plt.close(fig)
     if not found["count"]:
+        st.info("Every row lies in or next to a dense area. A shorter distance marks more rows." if dense else "No row was marked by both methods. Mark a larger share to look for more.")
         return
     a, b = st.columns(2)
     for place, draw in ((a, cc.score_plot), (b, cc.anomaly_map)):
@@ -75,8 +109,9 @@ def _review(df, kept, features) -> None:
     kept["judged"] = {i: v for i, v in new["Judgement"].items() if v != OPEN}
     if kept["judged"]:
         real = sum(v == REAL for v in kept["judged"].values())
+        more, fewer = ("Shorten the distance", "Lengthen the distance") if kept["found"]["method"] == cc.SPARSE else ("Mark a larger share", "Mark a smaller share")
         st.info(f"You have judged {len(kept['judged'])} of {kept['found']['count']:,} rows: {real} real problem{'' if real == 1 else 's'}, {len(kept['judged']) - real} false alarms. "
-                + ("Mark a larger share to look for more." if real / len(kept["judged"]) >= 0.5 else "Mark a smaller share, or leave out columns that cause false alarms."))
+                + (f"{more} to look for more." if real / len(kept["judged"]) >= 0.5 else f"{fewer}, or leave out columns that cause false alarms."))
     st.download_button("Download the unusual rows", lambda: new.to_csv(index=True, index_label="Row").encode("utf-8-sig"), file_name="unusual_rows.csv", mime="text/csv", key="btn_dl_anomaly", on_click="ignore", help=tip("btn_dl_anomaly"))
 
 

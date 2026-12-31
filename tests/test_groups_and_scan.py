@@ -43,16 +43,16 @@ def test_logs_are_offered_for_long_tails_only():
     assert cc.skewed(d, list(d)) == ["tail"] and abs(cc.with_logs(d, ["tail"])["tail"].skew()) < 1 and d["tail"].max() > 100
 
 
-@pytest.mark.parametrize("method", [cc.FOREST, cc.LOCAL, cc.BOTH])
+@pytest.mark.parametrize("method", [cc.FOREST, cc.LOCAL, cc.BOTH, cc.SPARSE])
 def test_unusual_rows_are_found_and_explained(method):
     r = np.random.default_rng(1)
     x = r.normal(size=500)
     d = pd.DataFrame({"zz": x, "kk": x + r.normal(0, .1, 500), "other": "t"}, index=np.arange(500) + 1000)
     d.loc[1007, ["zz", "kk"]] = 50, 50
     d.loc[1008, ["zz", "kk"]] = 2.0, -2.0             # each value is normal, the combination is not
-    found = cc.anomalies(d, ["zz", "kk"], method, 0.02)
+    found = cc.anomalies(d, ["zz", "kk"], method, 0.02, eps=cc.suggest_eps(d, ["zz", "kk"], 5)[0], need=5)
     want = {1007} if method == cc.FOREST else {1007, 1008}            # a forest cuts one column at a time, and can miss a rare combination
-    assert want <= set(found["top"].index[:6]) and found["count"] <= 10 and "zz is high (50" in found["top"].Why[1007]
+    assert want <= set(found["top"].index[:6]) and found["count"] <= (25 if method == cc.SPARSE else 10) and "zz is high (50" in found["top"].Why[1007]
     assert (1008 not in found["top"].index or "combination" in found["top"].Why[1008]) and (pd.Series(found["labels"]) == cc.UNUSUAL).sum() == found["count"]
     text = interpret.anomalies(found, ["zz", "kk"])
     assert "candidates" in text and "marked" in text
@@ -186,3 +186,29 @@ def test_codes_and_row_numbers_do_not_decide_the_groups():
     d = pd.DataFrame({"a": np.arange(300) + 1000, "b": rng.integers(1, 4, 300), "c": rng.normal(50, 9, 300), "d": rng.normal(5, 1, 300)})
     assert scan.amounts(d, list(d.columns), 2) == ["c", "d"]
     assert scan.amounts(d, ["b", "c"], 2) == []
+
+
+def test_dbscan_marks_the_same_rows_as_the_original():
+    from sklearn.cluster import DBSCAN
+    from sklearn.preprocessing import StandardScaler
+    d = pd.DataFrame(make_moons(600, noise=0.12, random_state=2)[0], columns=["m", "n"])
+    for eps, need in ((0.15, 5), (0.25, 12), (0.4, 4)):
+        noise = DBSCAN(eps=eps, min_samples=need).fit_predict(StandardScaler().fit_transform(d)) == -1
+        assert (cc.anomalies(d, ["m", "n"], cc.SPARSE, eps=eps, need=need)["marked"].to_numpy() == noise).all()
+
+
+def test_dbscan_copes_with_the_edges():
+    d = pd.DataFrame(np.random.default_rng(3).normal(size=(300, 2)), columns=["m", "n"])
+    with pytest.raises(ValueError, match="Raise the distance"):
+        cc.anomalies(d, ["m", "n"], cc.SPARSE, eps=0.0001, need=10)
+    none = cc.anomalies(d, ["m", "n"], cc.SPARSE, eps=50, need=5)
+    assert none["count"] == 0 and none["top"].empty
+    same = pd.DataFrame({"m": [1.0] * 290 + list(range(10)), "n": [2.0] * 290 + list(range(10, 20))})
+    eps, most = cc.suggest_eps(same, ["m", "n"], 5)
+    assert 0 < eps <= most and 0 < cc.anomalies(same, ["m", "n"], cc.SPARSE, eps=eps, need=5)["count"] <= 10
+
+
+def test_dbscan_is_suggested_for_uneven_shapes():
+    for seed in range(1, 4):
+        d = pd.DataFrame(make_moons(600, noise=0.03, random_state=seed)[0], columns=["m", "n"])
+        assert cc.suits(d, ["m", "n"])[0] == cc.SPARSE

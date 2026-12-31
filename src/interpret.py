@@ -83,7 +83,7 @@ def clusters(method: str, profile, names: dict, silhouette: float | None, advice
 def anomalies(found: dict, features: list) -> str:
     top = found["top"].head(5)
     lines = [f"Result: {found['method']} marked {found['count']:,} of {found['rows']:,} rows as unusual, using {', '.join(map(str, features[:8]))}.",
-             "Verdict: These are candidates to look at, not proven errors. The share was chosen by the user, so the number of them says nothing.", "What marks them, most often first:"]
+             "Verdict: These are candidates to look at, not proven errors. " + ("They lie outside every dense area. The distance setting decides how many there are." if found["method"] == "DBSCAN" else "The share was chosen by the user, so the number of them says nothing."), "What marks them, most often first:"]
     lines += [f"- {reason}: {n:,} rows" for reason, n in found["reasons"].items()]
     lines += ["The most unusual rows:"] + [f"- {w}" for w in top["Why"]]
     lines.append("Advice: Look at the top rows first and find out whether each is an error, fraud or a real special case. Correct errors at the source. Do not delete rows only because they are unusual.")

@@ -117,3 +117,20 @@ def test_every_page_in_the_workflow_opens_for_every_kind(monkeypatch, tmp_path, 
         clean(at.button(key="btn_step_3").click().run())
         assert at.session_state["open_ml"].startswith("🔍") and (at.selectbox(key="select_uns_algo").value == "Anomaly Detection") == (kind == scan.UNUSUAL)
         clean(at.button(key="btn_workflow").click().run())
+
+
+def test_dbscan_finds_unusual_rows_in_the_app(monkeypatch, tmp_path, no_model):
+    at = clean(open_app(monkeypatch, tmp_path, "Social_Network_Ads.csv", "Machine learning"))
+    clean(at.selectbox(key="select_uns_algo").select("Anomaly Detection").run())
+    clean(at.radio(key="anomaly_method").set_value("DBSCAN").run())
+    start = at.slider(key="anomaly_eps").value
+    clean(at.button(key="btn_run_anomaly").click().run())
+    assert has(at.success, "marked as unusual")
+    clean(at.button(key="menu_Statistics").click().run())                 # the method and the result are still there afterwards
+    clean(at.button(key="menu_Machine learning").click().run())
+    assert at.radio(key="anomaly_method").value == "DBSCAN" and at.slider(key="anomaly_eps").value == start and has(at.success, "marked as unusual")
+    clean(at.slider(key="anomaly_eps").set_value(0.01).run())
+    clean(at.button(key="btn_run_anomaly").click().run())
+    assert has(at.warning, "Raise the distance") or has(at.success, "marked as unusual")
+    clean(at.slider(key="anomaly_need").set_value(20).run())             # a new suggestion follows the setting
+    assert at.slider(key="anomaly_eps").value > 0.01

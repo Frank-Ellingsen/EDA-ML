@@ -20,7 +20,7 @@ from src.interpret import num
 KMEANS, TREE, DENSITY = "K-Means Clustering", "Hierarchical Clustering", "DBSCAN Density Clustering"
 ROWS = 2000              # rows used to compare the methods
 MOST = 20_000            # rows used by methods that compare rows with their neighbours
-FOREST, LOCAL, BOTH = "Isolation Forest", "Local Outlier Factor", "Marked by both"
+FOREST, LOCAL, BOTH, SPARSE = "Isolation Forest", "Local Outlier Factor", "Marked by both", "DBSCAN"
 UNUSUAL, NORMAL = "Unusual", "Normal"
 
 
@@ -203,8 +203,28 @@ def _reasons(X: pd.DataFrame, marked: pd.Series) -> tuple[pd.Series, pd.Series]:
     return pd.Series(long, index=X.index), pd.Series(short, index=X.index)
 
 
-def anomalies(df: pd.DataFrame, columns: list, method: str = FOREST, share: float = 0.05, near: int = 20) -> dict:
-    """Marks the most unusual rows. Score: higher = more unusual, 0 to 100 as a rank among the rows."""
+def suggest_eps(df: pd.DataFrame, columns: list, need: int) -> tuple[float, float]:
+    """The distance where the curve of distances bends upwards, and the largest one that makes a difference."""
+    X = df[columns].dropna().astype(float)
+    far = distances(StandardScaler().fit_transform(X.sample(MOST, random_state=42) if len(X) > MOST else X), need - 1)
+    part = far[len(far) // 2: max(len(far) // 2 + 2, int(np.ceil(0.995 * len(far))))]       # the very last rows would hide the bend
+    rise = (part - part[0]) / max(part[-1] - part[0], 1e-12)
+    bend = float(part[int(np.argmax(np.linspace(0, 1, len(part)) - rise))])
+    return max(0.05, round(bend, 2)), max(0.1, float(np.ceil(far[-1] * 100) / 100))
+
+
+def _outside(Z: np.ndarray, eps: float, need: int) -> np.ndarray:
+    """Distance to the nearest row in a dense area. Above eps is what DBSCAN calls noise. Uses little memory, also with many rows close together."""
+    near = NearestNeighbors(n_neighbors=min(need, len(Z))).fit(Z)
+    dense = near.kneighbors(Z)[0][:, -1] <= eps
+    if not dense.any():
+        raise ValueError("No dense area was found, so every row would be unusual. Raise the distance, or lower the number of neighbours.")
+    return NearestNeighbors(n_neighbors=1).fit(Z[dense]).kneighbors(Z)[0][:, 0]
+
+
+def anomalies(df: pd.DataFrame, columns: list, method: str = FOREST, share: float = 0.05, near: int = 20, eps: float = 0.5, need: int = 5) -> dict:
+    """Marks the most unusual rows. Score: higher = more unusual, 0 to 100 as a rank among the rows.
+    `share` decides how many, except for DBSCAN, where `eps` and `need` decide which rows lie outside every dense area."""
     X = df[columns].dropna().astype(float)
     if len(X) < 20:
         raise ValueError("Finding unusual rows needs at least 20 rows without missing values.")
@@ -212,14 +232,16 @@ def anomalies(df: pd.DataFrame, columns: list, method: str = FOREST, share: floa
     Z = StandardScaler().fit_transform(X)
     count = max(1, round(share * len(X)))
     scores = {}
-    if method != LOCAL:
+    if method == SPARSE:
+        scores[SPARSE] = _outside(Z, eps, need)
+    if method in (FOREST, BOTH):
         scores[FOREST] = -IsolationForest(n_estimators=200, random_state=42).fit(Z).score_samples(Z)
-    if method != FOREST:
+    if method in (LOCAL, BOTH):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")          # many equal rows: they get a normal score
             scores[LOCAL] = -LocalOutlierFactor(n_neighbors=min(near, len(X) - 1)).fit(Z).negative_outlier_factor_
     rank = pd.DataFrame({n: pd.Series(s, index=X.index).rank(method="first") for n, s in scores.items()})
-    marked = (rank > len(X) - count).all(axis=1)
+    marked = pd.Series(scores[SPARSE] > eps, index=X.index) if method == SPARSE else (rank > len(X) - count).all(axis=1)
     raw = pd.Series(next(iter(scores.values())), index=X.index) if len(scores) == 1 else rank.min(axis=1)
     score = (100 * raw.rank(method="first") / len(X)).round(1)
     order = score[marked].sort_values(ascending=False).index
@@ -232,6 +254,8 @@ def anomalies(df: pd.DataFrame, columns: list, method: str = FOREST, share: floa
 def suits(df: pd.DataFrame, columns: list) -> tuple[str, str]:
     """The method for unusual rows that fits the data, and why."""
     found = compare(df, columns)
+    if found["best"] == DENSITY:
+        return SPARSE, "The rows lie in dense areas of uneven shape. A row outside all of them is unusual, whatever the shape."
     if found["best"] and found["table"].Silhouette.max() >= 0.5:
         return LOCAL, "The rows form clear groups, so each row should be compared with its own neighbours. A row between two groups is unusual even when every value is normal."
     return FOREST, "The rows form no clear groups, so it works best to look for rows that are easy to separate from all the others."

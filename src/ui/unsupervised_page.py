@@ -12,7 +12,7 @@ from src.ui.keep import keep, restore
 
 PCA_, TSNE_ = "PCA Dimensionality Reduction", "t-SNE Map"
 METHODS = [*cluster_page.METHODS, anomaly_page.METHOD, PCA_, TSNE_]
-KEYS = ("mselect_uns_feats", "select_uns_algo", "uns_logs", "kmeans_k", "hier_k", "dbscan_eps", "dbscan_min_samples", "anomaly_share", "pca_n_comp")
+KEYS = ("mselect_uns_feats", "select_uns_algo", "uns_logs", "kmeans_k", "hier_k", "dbscan_eps", "dbscan_min_samples", "anomaly_method", "anomaly_share", "anomaly_need", "anomaly_eps", "pca_n_comp")
 START = {"kmeans_k": 3, "hier_k": 3, "dbscan_eps": 0.5, "dbscan_min_samples": 5}
 
 
