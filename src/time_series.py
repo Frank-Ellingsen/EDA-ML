@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import numpy as np
 import pandas as pd
 
@@ -6,9 +8,53 @@ from src.time_profile import INTRADAY, detect_granularity, suggest_frequency
 import matplotlib.pyplot as plt
 
 from src import viz_style as ft
-from statsmodels.tsa.stattools import adfuller, acf, pacf
+from statsmodels.tsa.stattools import acf, acovf, adfuller, levinson_durbin, pacf
 from statsmodels.tsa.seasonal import seasonal_decompose
 from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+
+# The two calculations below take seconds on long series. The answers are remembered by the full content of the series:
+# Streamlit's cache only looks at a sample of tables above 50,000 rows, and could show an old answer after a small change.
+
+def _bytes(series: pd.Series) -> bytes:
+    return series.to_numpy(dtype=float).tobytes()
+
+
+def _best_lag(x: np.ndarray) -> int | None:
+    """
+    The number of lags adfuller picks by AIC. It fits one regression per lag; the regressions only differ in how many
+    columns they use, so one QR factorisation gives the unexplained part of them all. None when that is not exact enough.
+    """
+    most = min(int(np.ceil(12 * (len(x) / 100) ** 0.25)), len(x) // 2 - 2)
+    step = np.diff(x)
+    n = len(step) - most
+    columns = [np.ones(n), x[most:-1], *(step[most - i:len(step) - i] for i in range(1, most + 1)), step[most:]]
+    table = np.column_stack(columns)
+    if not np.isfinite(table).all():
+        return None
+    size = np.linalg.norm(table, axis=0)
+    r = np.linalg.qr(table, mode="r")
+    if (np.abs(np.diag(r)) <= 1e-7 * size).any():          # columns that repeat each other, or nothing left to explain
+        return None
+    left = np.cumsum(r[::-1, -1] ** 2)[::-1][2:]           # unexplained with 0, 1, 2 ... lags
+    return int(np.argmin(n * np.log(left / n) + 2 * np.arange(2, most + 3)))
+
+
+@lru_cache(maxsize=16)
+def _adf(data: bytes) -> tuple:
+    x = np.frombuffer(data)
+    lag = _best_lag(x)
+    return adfuller(x) if lag is None else adfuller(x, maxlag=lag, autolag=None)
+
+
+@lru_cache(maxsize=16)
+def _correlations(data: bytes, lags: int) -> tuple:
+    """ACF and PACF. The Fourier transform gives the same covariances as going through all the rows for every lag."""
+    x = np.frombuffer(data)
+    partial = levinson_durbin(acovf(x, adjusted=False, fft=True, nlag=lags), nlags=lags, isacov=True)[2]
+    if not (np.abs(partial) <= 1 + 1e-9).all():            # a very regular series: rounding errors grow
+        partial = pacf(x, nlags=lags, method="ywm")
+    return acf(x, nlags=lags), partial
 
 
 def run_adf_test(series: pd.Series) -> dict:
@@ -20,7 +66,7 @@ def run_adf_test(series: pd.Series) -> dict:
     if clean_s.nunique() == 1:
         return {"error": "All the values are equal, so there is nothing to test."}
 
-    res = adfuller(clean_s)
+    res = _adf(_bytes(clean_s))
     p_val = res[1]
     is_stat = p_val < 0.05
     
@@ -62,9 +108,8 @@ def compute_acf_pacf(series: pd.Series, nlags: int = 20, diff: int = 1):
     if max_lags < 2:
         max_lags = 2
     
-    acf_vals = acf(clean_s, nlags=max_lags)
-    # "ywm" stays within -1 to 1; the default can give impossible values for very regular series
-    pacf_vals = pacf(clean_s, nlags=max_lags, method="ywm")
+    # Yule-Walker without adjustment ("ywm") stays within -1 to 1; the statsmodels default can give impossible values
+    acf_vals, pacf_vals = (v.copy() for v in _correlations(_bytes(clean_s), max_lags))
     
     conf = 1.96 / np.sqrt(len(clean_s))
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
