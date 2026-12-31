@@ -19,6 +19,9 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 from matplotlib.colors import LinearSegmentedColormap
+from pandas.plotting import register_matplotlib_converters
+
+register_matplotlib_converters()     # dates on the axes look the same whichever libraries are loaded
 
 # =============================================================================
 # 1. Semantic palette (guide §2.2)

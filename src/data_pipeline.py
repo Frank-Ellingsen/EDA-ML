@@ -33,10 +33,27 @@ def read_and_clean(file_path, plan: reader.Layout | None = None) -> pd.DataFrame
     return clean_frame(reader.read(file_path, plan))
 
 
+def _trimmed(s: pd.Series) -> pd.Series:
+    return s.astype(str).str.strip().replace({'nan': np.nan, 'None': np.nan, '': np.nan})
+
+
+def _clean_text(s: pd.Series) -> pd.Series:
+    """Text without spaces around it, and real gaps for empty values. Each distinct text is trimmed once."""
+    # Text only: factorize sees 1, 1.0 and True as the same value
+    if pd.api.types.infer_dtype(s, skipna=True) != "string":
+        return _trimmed(s)
+    codes, distinct = pd.factorize(s)
+    if len(distinct) > 0.5 * len(s):
+        return _trimmed(s)
+    values = np.append(_trimmed(pd.Series(distinct, dtype=object)).to_numpy(dtype=object), np.nan)      # code -1, a gap, is the last
+    out = pd.Series(values[codes], index=s.index, name=s.name, dtype=object)
+    return out if out.notna().any() else out.astype(float)
+
+
 def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Turns text that holds numbers or dates into numbers and dates."""
     for col in df.select_dtypes(include=['object']).columns:
-        df[col] = df[col].astype(str).str.strip().replace({'nan': np.nan, 'None': np.nan, '': np.nan})
+        df[col] = _clean_text(df[col])
         if df[col].dtype != object:     # column was empty
             continue
         numbers = infer.parse_numbers(df[col])

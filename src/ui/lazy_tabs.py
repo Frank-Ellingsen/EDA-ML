@@ -16,17 +16,20 @@ def lazy_tabs(key: str, tabs: dict, dataset: str) -> list:
     """
     tabs = {label: (prefixes of the widget keys in that tab)}. Draw a tab's content only when `tab.open` is true.
 
-    Streamlit forgets widgets that are not drawn, so the values in closed tabs are written back on each run.
+    Streamlit forgets widgets that are not drawn, so the values in closed tabs are written back on each run. They are
+    also written back when a tab opens: only then is the browser told the value, and it would show the first choice.
     They are dropped when `dataset` changes, since the columns are then different. Buttons and charts cannot be
     written back and must not use these prefixes.
     """
     shown = st.tabs(list(tabs), key=key, on_change="rerun")
     same = st.session_state.get(f"{key}_dataset") == dataset
     st.session_state[f"{key}_dataset"] = dataset
+    before = st.session_state.get(f"{key}_open")
     for tab, (label, prefixes) in zip(shown, tabs.items()):
         if tab.open:
             tab.caption(TABS[label])
-        elif same:
+            st.session_state[f"{key}_open"] = label
+        if same and not (tab.open and label == before):
             for k in [k for k in st.session_state if str(k).startswith(prefixes)]:
                 st.session_state[k] = st.session_state[k]
     return shown

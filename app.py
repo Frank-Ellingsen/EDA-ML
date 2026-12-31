@@ -7,13 +7,6 @@ import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-try:
-    from pygwalker.api.streamlit import StreamlitRenderer
-    import pygwalker as pyg
-    HAS_PYGWALKER = True
-except ImportError:
-    HAS_PYGWALKER = False
-
 from sklearn.model_selection import train_test_split
 
 from src.glossary import tip
@@ -460,7 +453,7 @@ else:
     elif page == "Explore data":
         tab_slice, tab_auto, tab_prep, tab_duck, tab_finder = lazy_tabs("part2_tab", {
             "📊 Data Grouping & Aggregations": (),
-            "🧩 Interactive & Automated Reports": (),
+            "🧩 Interactive & Automated Reports": ("radio_auto_",),
             "🛠️ Modeling Preparation & Feature Engineering": (),
             "🦆 DuckDB SQL Workspace": (),
             "📐 Chart Finder": ("cf_",)
@@ -534,79 +527,86 @@ else:
         # ---------------------------------------------------------------------
         # 2. Interactive & Automated Reports
         # ---------------------------------------------------------------------
-        with tab_auto:
-            st.subheader("2. Interactive PyGWalker & Automated HTML Profiling")
+        if tab_auto.open:
+            with tab_auto:
+                st.subheader("2. Interactive PyGWalker & Automated HTML Profiling")
             
-            report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", "YData Profiling Report", "Sweetviz Report"], horizontal=True, key="radio_auto_report_choice",
-                help=tip("radio_auto_report_choice"))
+                report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", "YData Profiling Report", "Sweetviz Report"], horizontal=True, key="radio_auto_report_choice",
+                    help=tip("radio_auto_report_choice"))
 
-            if report_choice == "PyGWalker Drag-and-Drop":
-                if HAS_PYGWALKER:
-                    try:
-                        renderer = StreamlitRenderer(df_clean, spec_io_mode="r")
-                        renderer.explorer()
-                    except Exception as e:
-                        st.warning(f"PyGWalker Web API Direct mode failed: {e}")
-                        st.info("💡 Falling back to PyGWalker Standalone HTML mode...")
+                if report_choice == "PyGWalker Drag-and-Drop":
+                    try:        # loaded here, since it takes seconds and only this tool uses it
+                        with st.spinner("Opening PyGWalker..."):
+                            from pygwalker.api.streamlit import StreamlitRenderer
+                            import pygwalker as pyg
+                    except ImportError:
+                        pyg = None
+                    if pyg:
                         try:
-                            html_code = pyg.to_html(df_clean)
-                            st.components.v1.html(html_code, height=850, scrolling=True)
-                        except Exception as e2:
-                            st.error(f"PyGWalker Standalone mode failed: {e2}")
-                else:
-                    st.info("PyGWalker is not installed in this environment. Install it with `pip install pygwalker`.")
-
-            elif report_choice == "YData Profiling Report":
-                os.makedirs("outputs", exist_ok=True)
-                ydata_path = "outputs/ydata_report.html"
-                
-                col_y1, col_y2 = st.columns([1, 4])
-                if col_y1.button("🚀 Generate / Refresh Report", key="btn_gen_ydata", help=tip("btn_gen_ydata")):
-                    with st.spinner("Creating the YData Profiling HTML report..."):
-                        try:
-                            generate_ydata_report(df_clean, ydata_path)
-                            st.success("YData report created!")
+                            renderer = StreamlitRenderer(df_clean, spec_io_mode="r")
+                            renderer.explorer()
                         except Exception as e:
-                            st.error(f"Error while creating the YData report: {e}")
+                            st.warning(f"PyGWalker Web API Direct mode failed: {e}")
+                            st.info("💡 Falling back to PyGWalker Standalone HTML mode...")
+                            try:
+                                html_code = pyg.to_html(df_clean)
+                                st.components.v1.html(html_code, height=850, scrolling=True)
+                            except Exception as e2:
+                                st.error(f"PyGWalker Standalone mode failed: {e2}")
+                    else:
+                        st.info("PyGWalker is not installed in this environment. Install it with `pip install pygwalker`.")
 
-                if os.path.exists(ydata_path):
-                    with open(ydata_path, 'r', encoding='utf-8') as f:
-                        html_content = f.read()
-                    
-                    st.download_button(
-                        label="📥 Download YData Report (.html)",
-                        data=html_content,
-                        file_name=f"{os.path.splitext(os.path.basename(active_file_path))[0]}_ydata_report.html",
-                        mime="text/html",
-                        key="dl_ydata_html", help=tip("dl_ydata_html")
-                    )
-                    st.components.v1.html(html_content, height=850, scrolling=True)
-
-            elif report_choice == "Sweetviz Report":
-                os.makedirs("outputs", exist_ok=True)
-                sweetviz_path = "outputs/sweetviz_report.html"
+                elif report_choice == "YData Profiling Report":
+                    os.makedirs("outputs", exist_ok=True)
+                    ydata_path = "outputs/ydata_report.html"
                 
-                col_s1, col_s2 = st.columns([1, 4])
-                if col_s1.button("🚀 Generate / Refresh Report", key="btn_gen_sweetviz", help=tip("btn_gen_sweetviz")):
-                    with st.spinner("Creating the Sweetviz HTML report..."):
-                        try:
-                            generate_sweetviz_report(df_clean, sweetviz_path)
-                            st.success("Sweetviz report created!")
-                        except Exception as e:
-                            st.error(f"Error while creating the Sweetviz report: {e}")
+                    col_y1, col_y2 = st.columns([1, 4])
+                    if col_y1.button("🚀 Generate / Refresh Report", key="btn_gen_ydata", help=tip("btn_gen_ydata")):
+                        with st.spinner("Creating the YData Profiling HTML report..."):
+                            try:
+                                generate_ydata_report(df_clean, ydata_path)
+                                st.success("YData report created!")
+                            except Exception as e:
+                                st.error(f"Error while creating the YData report: {e}")
 
-                if os.path.exists(sweetviz_path):
-                    with open(sweetviz_path, 'r', encoding='utf-8') as f:
-                        html_content = f.read()
+                    if os.path.exists(ydata_path):
+                        with open(ydata_path, 'r', encoding='utf-8') as f:
+                            html_content = f.read()
                     
-                    st.download_button(
-                        label="📥 Download Sweetviz Report (.html)",
-                        data=html_content,
-                        file_name=f"{os.path.splitext(os.path.basename(active_file_path))[0]}_sweetviz_report.html",
-                        mime="text/html",
-                        key="dl_sweetviz_html", help=tip("dl_sweetviz_html")
-                    )
-                    st.components.v1.html(html_content, height=850, scrolling=True)
+                        st.download_button(
+                            label="📥 Download YData Report (.html)",
+                            data=html_content,
+                            file_name=f"{os.path.splitext(os.path.basename(active_file_path))[0]}_ydata_report.html",
+                            mime="text/html",
+                            key="dl_ydata_html", help=tip("dl_ydata_html")
+                        )
+                        st.components.v1.html(html_content, height=850, scrolling=True)
+
+                elif report_choice == "Sweetviz Report":
+                    os.makedirs("outputs", exist_ok=True)
+                    sweetviz_path = "outputs/sweetviz_report.html"
+                
+                    col_s1, col_s2 = st.columns([1, 4])
+                    if col_s1.button("🚀 Generate / Refresh Report", key="btn_gen_sweetviz", help=tip("btn_gen_sweetviz")):
+                        with st.spinner("Creating the Sweetviz HTML report..."):
+                            try:
+                                generate_sweetviz_report(df_clean, sweetviz_path)
+                                st.success("Sweetviz report created!")
+                            except Exception as e:
+                                st.error(f"Error while creating the Sweetviz report: {e}")
+
+                    if os.path.exists(sweetviz_path):
+                        with open(sweetviz_path, 'r', encoding='utf-8') as f:
+                            html_content = f.read()
+                    
+                        st.download_button(
+                            label="📥 Download Sweetviz Report (.html)",
+                            data=html_content,
+                            file_name=f"{os.path.splitext(os.path.basename(active_file_path))[0]}_sweetviz_report.html",
+                            mime="text/html",
+                            key="dl_sweetviz_html", help=tip("dl_sweetviz_html")
+                        )
+                        st.components.v1.html(html_content, height=850, scrolling=True)
 
         # ---------------------------------------------------------------------
         # 3. Modeling Preparation & Feature Engineering
