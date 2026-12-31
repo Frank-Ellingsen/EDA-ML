@@ -1,49 +1,92 @@
-"""The start page: what is in the file, what it is suited for, and where to go."""
+"""The start page: what is in the file, a suggested path to what it can tell, and where to go."""
+import threading
+
+import psutil
 import streamlit as st
 
-from src import infer
+from src import assistant as ai
+from src import infer, interpret, scan
 from src.glossary import tip
-from src.ui import facts
+from src.ui import courses_page, facts, workflow_page
 from src.ui.cache import cache_data
-from src.ui.navigation import HOME, MENU, link
+from src.ui.interpret_box import show
+from src.ui.navigation import HOME, MENU, go, link
+
+_READING = {}         # (model, facts) -> the answer, so that the page can be used while the language model works
+_LOCK = threading.Lock()
 
 
-@cache_data(show_spinner="Looking at the file …", max_entries=8)
-def suggestions(df) -> list:
-    """(page, why) for the pages the data has a basis for, the most useful first. Judged from the values, not the names."""
-    if df.empty:
-        return [("Data quality", "The file has no rows. Check that the right file or sheet was read.")]
-    out = []
-    numbers, dates = facts.measures(df), infer.date_columns(df)
-    empty = int(df.isna().any().sum())
-    repeated = int(df.duplicated().sum())
-    if empty or repeated:
-        found = [f"{empty} {'column has' if empty == 1 else 'columns have'} missing values"] * bool(empty)
-        found += [f"{repeated:,} repeated {'row' if repeated == 1 else 'rows'}"] * bool(repeated)
-        out.append(("Data quality", " and ".join(found) + ". Check this before you calculate anything."))
-    else:
-        out.append(("Data quality", "No missing values or repeated rows. Still have a look at outliers and spelling."))
-    budget = facts.budget_columns(df) if dates else None
-    if budget:
-        out.append(("Forecasting", f"{budget['budget']} and {budget['actual']} look like budget and actual. See the variance and the year-end forecast."))
-    if dates and numbers:
-        out.append(("Business analysis", f"With {dates[0]} and {numbers[0]} you can see what changed, and what moved it."))
-        if not budget:
-            out.append(("Forecasting", f"{numbers[0]} can be followed over time by {dates[0]}, and forecast."))
-    texts = infer.text_columns(df)
-    if texts:
-        out.append(("Text analysis", f"{texts[0]} contains text. Find topics, mood and similar texts."))
-    targets = facts.class_targets(df)
-    if len(df) >= 50 and targets and len(numbers) >= 2:
-        out.append(("Machine learning", f"{targets[0]} has few different values, so a model can learn to predict it."))
-    elif len(df) >= 50 and len(numbers) >= 3:
-        out.append(("Machine learning", "Several numeric columns: predict one from the others, or find groups of similar rows."))
-    if numbers:
-        out.append(("Explore data", f"Compare {numbers[0]} between groups, and draw the charts that fit."))
-    return out[:4]
+@cache_data(show_spinner="Scanning the file for what stands out …", max_entries=8)
+def path(df) -> list:
+    """The suggested path. Judged from the values, not from the names."""
+    dates = infer.date_columns(df)
+    return scan.scan(df, facts.measures(df), facts.class_targets(df), dates, facts.budget_columns(df) if dates else None, infer.text_columns(df))
 
 
-def render(df=None, name: str = "") -> None:
+def new_upload() -> None:
+    """A new file is scanned at once: the start page opens with the path."""
+    courses_page.close_file()
+    if st.session_state.get("uploader_sidebar") is not None:
+        st.session_state["new_upload"] = True
+        go(HOME)
+
+
+def _open(step, table, df) -> None:
+    if step.goal.get("kind"):
+        workflow_page.from_scan(table, step.goal, facts.class_targets(df), facts.measures(df))
+        return
+    if step.goal.get("pivot"):
+        st.session_state["part1_tab"] = "5️⃣ Types & Groups"
+    go(step.page)
+
+
+def _ask(key: tuple) -> None:
+    model, about = key
+    try:
+        _READING[key] = interpret.read("".join(ai.chat(model, scan.RULES, about, 320)), about, True)
+    except Exception as e:
+        _READING[key] = e
+
+
+def _start(key: tuple) -> None:
+    with _LOCK:
+        if key in _READING:
+            return
+        while len(_READING) >= 20:
+            _READING.pop(next(iter(_READING)))
+        _READING[key] = None
+    threading.Thread(target=_ask, args=(key,), daemon=True).start()
+
+
+def _in_words(steps: list, df) -> None:
+    """The language model reads the scan. By itself after an upload, otherwise on request. The page can be used meanwhile."""
+    found = ai.models()
+    model = ai.suggest_model(found, psutil.virtual_memory().available, ai.loaded()) if found else None
+    about = scan.facts(steps, len(df), list(df.columns))
+    known = next((k for k in reversed(list(_READING)) if k[1] == about), None)
+    if model is None and known is None:
+        st.caption("Start Ollama to have the AI assistant explain the path in words. The path itself does not need it." if not found else "Too little free memory for the AI assistant to explain the path in words. The path itself does not need it.")
+        return
+    key = known or (model, about)
+    fresh = st.session_state.pop("new_upload", False)
+    if fresh or st.button("✨ Let the AI assistant explain the path", key="btn_scan_ai", disabled=known is not None, help=tip("btn_scan_ai")):
+        _start(key)
+    if key not in _READING:
+        return
+
+    @st.fragment(run_every=2 if _READING[key] is None else None)
+    def answer():
+        got = _READING.get(key)
+        if got is None:
+            st.info(f"{key[0]} is reading the scan. You can go on meanwhile; the answer is here when you come back.")
+        elif isinstance(got, Exception):
+            st.warning(f"The language model did not answer ({got}). The path below does not need it.")
+        else:
+            show(*got, key[0])
+    answer()
+
+
+def render(df=None, name: str = "", table: str = "") -> None:
     if df is None:
         st.info("Choose a file under **Dataset** in the menu on the left, or upload your own CSV, Excel or Parquet file. It stays on this machine.")
     else:
@@ -53,12 +96,15 @@ def render(df=None, name: str = "") -> None:
         b.metric("Columns", len(df.columns), help=tip("Columns"))
         c.metric("Numeric columns", len(facts.measures(df)), help=tip("Numeric"))
         d.metric("Missing values", f"{df.isna().to_numpy().mean():.1%}" if df.size else "–", help=tip("Missing values"))
-        st.subheader("Suggested for this file", help="Based on the values in the columns, not on their names.")
-        ideas = suggestions(df)
-        for column, (page, why) in zip(st.columns(len(ideas)), ideas):
-            with column.container(border=True, height="stretch"):
-                link(page, f"idea_{page}", type="primary")
-                st.write(why)
+        st.subheader("Suggested path for this file", help=tip("H: Suggested path"))
+        steps = path(df)
+        _in_words(steps, df)
+        for i, step in enumerate(steps):
+            with st.container(border=True):
+                a, b = st.columns([6, 2], vertical_alignment="center")
+                a.markdown(f"**{i + 1}. {step.title}** — {step.learn}")
+                a.caption(step.found)
+                b.button(step.page, key=f"idea_{i}", type="primary" if i == 0 else "secondary", width="stretch", on_click=_open, args=(step, table, df), help=tip("idea"))
 
     st.subheader("What do you want to do?", help="The same pages as in the menu. Rest the pointer on a term or a ? anywhere in the app for an explanation.")
     for group, pages in MENU.items():
@@ -66,7 +112,7 @@ def render(df=None, name: str = "") -> None:
         if not rest:
             continue
         st.markdown(f"**{group}**")
-        for column, page in zip(st.columns(4), rest):
+        for column, page in zip(st.columns(max(4, len(rest))), rest):
             with column:
                 link(page, f"home_{page}")
                 st.caption(pages[page][1])

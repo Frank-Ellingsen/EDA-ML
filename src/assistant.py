@@ -258,9 +258,24 @@ def thinks_aloud(model: str) -> bool:
     return bool(re.match(r"[^{]*<think>", template.rsplit("assistant", 1)[-1]))
 
 
-def suggest_model(found: list, free: int) -> str | None:
-    """The largest general model that fits in the free memory. None when only too small ones do: sources alone beat a wrong answer."""
+def loaded() -> set:
+    """Names of the models that are in memory now. Empty when no server answers."""
+    names = set()
+    for server in {v[0] for v in _installed().values()}:
+        try:
+            names |= {m["name"] for m in requests.get(f"{server}/api/ps", timeout=2).json().get("models", [])}
+        except (requests.RequestException, ValueError, KeyError):
+            continue
+    return names
+
+
+def suggest_model(found: list, free: int, ready=()) -> str | None:
+    """The largest general model that fits in the free memory. None when only too small ones do: sources alone beat a wrong answer.
+    A model that is `ready` in memory needs no more of it and answers at once, so it comes first."""
     general = [m for m in found if "coder" not in m[0] and "vl" not in m[0] and m[1] >= SMALLEST]
+    in_memory = [m for m in general if m[0] in ready and not thinks_aloud(m[0])]
+    if in_memory:
+        return in_memory[-1][0]
     fits = [m for m in general if m[1] * 1.2 + 5e8 < free and not thinks_aloud(m[0])]      # a model that is swapped to disk takes minutes per answer
     return fits[-1][0] if fits else None
 

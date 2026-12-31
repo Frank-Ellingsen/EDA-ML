@@ -17,6 +17,7 @@ MENU = {
         "Statistics": ("functions", "Tells real differences from chance: averages, intervals, tests and sample size."),
     },
     "Model": {
+        "ML workflow": ("route", "Guides you from a question to a model in use, one step at a time. Start here if you are new to machine learning."),
         "Machine learning": ("model_training", "Predicts a category or a number, or finds groups in the rows. Needs a column to predict, or several numeric columns."),
         "Forecasting": ("trending_up", "Budget against actual, year-end forecast and future values. Needs a date and an amount."),
         "Text analysis": ("article", "Finds common words, mood, topics and similar texts. Needs a column with sentences."),
@@ -42,6 +43,12 @@ NO_DATA_NEEDED = {HOME, "Courses", "Connect files", "Monitoring", "AI assistant"
 def go(page: str) -> None:
     """Opens a page. Used as a button callback, so the new page is drawn in the same click."""
     st.session_state["page"] = page
+
+
+def open_tab(name: str, label: str) -> None:
+    """The tab that is open the next time the page is drawn. The number makes it open again after someone has clicked on another one."""
+    st.session_state[name] = label
+    st.session_state[f"{name}_times"] = st.session_state.get(f"{name}_times", 0) + 1
 
 
 def link(page: str, key: str, **options) -> None:

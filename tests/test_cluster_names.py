@@ -84,7 +84,7 @@ def test_names_in_the_app(monkeypatch, tmp_path, method, button):
     from src import assistant as ai
     asked = []
     monkeypatch.setattr(ai, "models", lambda: [("small", 1_000), ("good", 3_000_000_000)])
-    monkeypatch.setattr(ai, "suggest_model", lambda found, free: "good")
+    monkeypatch.setattr(ai, "suggest_model", lambda found, free, ready=(): "good")
     monkeypatch.setattr(ai, "thinks_aloud", lambda m: False)
     monkeypatch.setattr(ai, "chat", lambda model, system, user, longest=500: asked.append((model, user)) or iter(["0: Blue ", "Harbour\n1: Careful Buyers"]))
     at = open_app(monkeypatch, tmp_path, "financial_test_data.csv", "Machine learning")

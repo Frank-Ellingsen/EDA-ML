@@ -4,29 +4,34 @@ import pandas as pd
 import streamlit as st
 
 from src import assistant as ai
+from src import cluster_choice as cc
 from src import cluster_names as cn
+from src import interpret
+from src.cluster_choice import DENSITY, KMEANS, TREE
 from src.glossary import tip
 from src.machine_learning import run_dbscan_clustering, run_hierarchical_clustering, run_kmeans_clustering
+from src.ui import group_tools
 from src.ui.assistant_page import pick_model
+from src.ui.interpret_box import explain
 
-KMEANS, TREE, DENSITY = "K-Means Clustering", "Hierarchical Clustering", "DBSCAN Density Clustering"
 METHODS = (KMEANS, TREE, DENSITY)
 
 
-def render(df, features: list, method: str, table: str) -> None:
-    """The groups stay on the page until another table, method, column or setting is chosen."""
+def render(df, features: list, method: str, table: str, logs: list, path: str) -> None:
+    """`logs`: the columns the method sees as logarithms. Names and averages use the original numbers.
+    The groups stay on the page until another table, method, column or setting is chosen."""
     if method == DENSITY:
         a, b = st.columns(2)
-        settings = {"eps": a.slider("Epsilon (eps)", 0.1, 5.0, 0.5, 0.1, key="dbscan_eps", help=tip("dbscan_eps")),
-                    "min_samples": b.slider("Min Samples", 2, 20, 5, key="dbscan_min_samples", help=tip("dbscan_min_samples"))}
+        settings = {"eps": a.slider("Epsilon (eps)", 0.05, 5.0, step=0.05, key="dbscan_eps", help=tip("dbscan_eps")),
+                    "min_samples": b.slider("Min Samples", 2, 20, key="dbscan_min_samples", help=tip("dbscan_min_samples"))}
         run = st.button("🚀 Run DBSCAN", key="btn_run_dbscan", help=tip("btn_run_dbscan"))
     elif method == TREE:
-        settings = {"k": st.slider("Number of clusters (k)", 2, 10, 3, key="hier_k", help=tip("Number of clusters"))}
+        settings = {"k": st.slider("Number of clusters (k)", 2, 10, key="hier_k", help=tip("Number of clusters"))}
         run = st.button("🚀 Run hierarchical clustering", key="btn_run_hier", help=tip("btn_run_hier"))
     else:
-        settings = {"k": st.slider("Number of clusters (k)", 2, 10, 3, key="kmeans_k", help=tip("Number of clusters"))}
+        settings = {"k": st.slider("Number of clusters (k)", 2, 10, key="kmeans_k", help=tip("Number of clusters"))}
         run = st.button("🚀 Run K-Means", key="btn_run_kmeans", help=tip("btn_run_kmeans"))
-    basis = (table, method, tuple(features), tuple(settings.items()), len(df))
+    basis = (table, method, tuple(features), tuple(settings.items()), tuple(logs), len(df))
     if run:
         rows = df[features].dropna() if features else df.head(0)
         if len(features) < 2:
@@ -37,8 +42,8 @@ def render(df, features: list, method: str, table: str) -> None:
             return
         with st.spinner("Finding the groups..."):
             work = {KMEANS: run_kmeans_clustering, TREE: run_hierarchical_clustering, DENSITY: run_dbscan_clustering}[method]
-            found = work(rows, features, **settings)
-        shape = cn.profile(found["df_res"][features], found["labels"])
+            found = work(cc.with_logs(rows, logs), features, **settings)
+        shape = cn.profile(rows.loc[found["df_res"].index].astype(float), found["labels"])
         st.session_state["clusters"] = {"basis": basis, "found": found, "profile": shape, "names": cn.from_numbers(shape), "of": len(rows),
                                         "run": st.session_state.get("clusters", {}).get("run", 0) + 1}
     kept = st.session_state.get("clusters")
@@ -49,11 +54,24 @@ def render(df, features: list, method: str, table: str) -> None:
         st.success(f"DBSCAN finished! Number of clusters: {found['n_clusters']} | Outliers/noise: {found['n_noise']}")
     else:
         st.success(f"{'K-Means' if method == KMEANS else 'Hierarchical clustering'} finished! Silhouette score: {found['silhouette_score']:.4f}")
-        if found.get("sampled", kept["of"]) < kept["of"]:
-            st.caption(f"Based on {found['sampled']:,} random rows, since the method needs the distance between every pair.")
+    if found.get("sampled", kept["of"]) < kept["of"]:
+        st.caption(f"Based on {found['sampled']:,} random rows, since the method compares the rows with each other.")
     names = _names(kept)
-    {KMEANS: _kmeans, TREE: _tree, DENSITY: _density}[method](found, names, settings)
+    if method == DENSITY:
+        _density(found, names, settings, cc.with_logs(df[features], logs), features)
+    else:
+        {KMEANS: _kmeans, TREE: _tree}[method](found, names, settings)
+    if len(kept["profile"].distance.drop("-1", errors="ignore")) == 0:
+        st.warning("No dense area was found, so all the rows are outliers. Raise eps, or compare the methods above.")
+        return
+    labels = pd.Series(found["labels"], index=found["df_res"].index).astype(str).map(names)
+    group_tools.space(df, features, labels, logs, "cluster")
+    fig = cc.profile_plot(kept["profile"], names)
+    st.pyplot(fig)
+    plt.close(fig)
     _tables(df, kept, names, features)
+    explain("cluster", *interpret.clusters(method, kept["profile"], names, found.get("silhouette_score")))
+    group_tools.as_labels(df, labels, features, path, "Group", "cluster")
 
 
 def _names(kept) -> dict:
@@ -114,8 +132,12 @@ def _tree(found, names, _) -> None:
     _map(st, found, names)
 
 
-def _density(found, names, _) -> None:
-    _map(st, found, names)
+def _density(found, names, settings, ready, features) -> None:
+    a, b = st.columns(2)
+    _map(a, found, names)
+    fig = cc.distance_plot(ready, features, settings["eps"], settings["min_samples"])
+    b.pyplot(fig)
+    plt.close(fig)
 
 
 def _tables(df, kept, names, features) -> None:

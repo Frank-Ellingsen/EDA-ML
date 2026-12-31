@@ -48,12 +48,12 @@ def test_suggestions_follow_the_values():
     n = 80
     r = np.random.default_rng(1)
     plain = pd.DataFrame({"x1": r.normal(50, 9, n), "x2": r.normal(5, 1, n), "x3": r.normal(9, 2, n)})
-    pages = lambda df: [p for p, _ in home_page.suggestions(df)]
-    assert "Forecasting" not in pages(plain) and "Machine learning" in pages(plain)
+    pages = lambda df: [s.page for s in home_page.path(df)]
+    assert "Forecasting" not in pages(plain) and "ML workflow" in pages(plain)
     dated = plain.assign(q=pd.date_range("2025-01-01", periods=n).astype(str))
-    assert {"Forecasting", "Business analysis"} <= set(pages(dated))
+    assert "Business analysis" in pages(dated)
     holes = plain.mask(r.random(plain.shape) < 0.1)
-    assert "missing values" in dict(home_page.suggestions(holes))["Data quality"]
+    assert "3 of 3 columns have gaps" in home_page.path(holes)[0].found
     words = pd.DataFrame({"k": ["a", "b", "c", "d"] * 20})
     assert not {"Forecasting", "Business analysis", "Explore data"} & set(pages(words))
     assert pages(pd.DataFrame({"a": []})) == ["Data quality"]

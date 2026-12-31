@@ -25,6 +25,7 @@ from sklearn.metrics import (
     mean_squared_error, mean_absolute_error, r2_score, silhouette_score
 )
 
+from src import reduce as rd
 from src import viz_style as ft
 from src.model_checks import calibration_plot, regression_checks
 from src.model_pipeline import build_preprocessor, build_schema, coerce_frame, split_data, validate_input
@@ -38,6 +39,37 @@ MAX_CLASSES = 50
 
 
 GRADIENT_BOOSTING = "Gradient Boosting"
+
+
+WEIGHTED = ("Logistic Regression", "Decision Tree", "Random Forest", GRADIENT_BOOSTING)      # classifiers that can weight rare classes
+
+
+def estimator(name: str, classification: bool, C=1.0, max_depth=5, n_estimators=100, n_neighbors=5, balanced=False, alpha=1.0, l1_ratio=0.5, **_):
+    """The untrained model with this name and these settings. Settings it does not use are ignored."""
+    if classification:
+        weights = 'balanced' if balanced else None      # errors on rare classes count more
+        if name in ('Decision Tree', 'dt'):
+            return DecisionTreeClassifier(max_depth=max_depth, class_weight=weights, random_state=42)
+        if name in ('Random Forest', 'rf'):
+            return RandomForestClassifier(n_estimators=n_estimators, max_depth=max_depth, class_weight=weights, random_state=42)
+        if name == GRADIENT_BOOSTING:
+            return HistGradientBoostingClassifier(class_weight=weights, random_state=42)
+        if name in ('K-Nearest Neighbors (KNN)', 'knn'):
+            return KNeighborsClassifier(n_neighbors=n_neighbors)
+        if name in ('Naïve Bayes', 'nb'):
+            return GaussianNB()
+        if "Voting" in name or "Ensemble" in name:
+            return VotingClassifier([(m, estimator(m, True, C, max_depth, n_estimators, n_neighbors)) for m in _.get("ensemble_models") or ('lr', 'dt', 'knn')], voting='soft')
+        return LogisticRegression(C=C, max_iter=1000, class_weight=weights, random_state=42)
+    if "Ridge" in name:
+        return Ridge(alpha=alpha, random_state=42)
+    if "Lasso" in name:
+        return Lasso(alpha=alpha, random_state=42)
+    if "ElasticNet" in name:
+        return ElasticNet(alpha=alpha, l1_ratio=l1_ratio, random_state=42)
+    if "Forest" in name:
+        return RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=42, n_jobs=2)
+    return HistGradientBoostingRegressor(random_state=42) if name == GRADIENT_BOOSTING else LinearRegression()
 
 
 def shuffled_importance(model, X, y) -> pd.Series:
@@ -86,6 +118,10 @@ def train_and_eval_classifier(*args, **kwargs):
     prep = build_preprocessor(schema)
     X_train = prep.fit_transform(X_raw_train)
     X_test = prep.transform(X_raw_test)
+    fewer, prepared = rd.step(kwargs.get('reduce'), True, schema), X_train.shape[1]
+    if fewer is not None:
+        X_train = fewer.fit_transform(X_train, y_train)
+        X_test = fewer.transform(X_test)
 
     model_name = kwargs.get('model_name', kwargs.get('model_type', 'Logistic Regression'))
     use_grid_search = kwargs.get('grid_search', False)
@@ -109,20 +145,7 @@ def train_and_eval_classifier(*args, **kwargs):
 
     # Base model initialization
     def _create_base_model(m_type):
-        if m_type in ['Logistic Regression', 'lr']:
-            return LogisticRegression(C=C_val, max_iter=1000, class_weight=weights, random_state=42)
-        elif m_type in ['Decision Tree', 'dt']:
-            return DecisionTreeClassifier(max_depth=max_depth_val, class_weight=weights, random_state=42)
-        elif m_type in ['Random Forest', 'rf']:
-            return RandomForestClassifier(n_estimators=n_est_val, max_depth=max_depth_val, class_weight=weights, random_state=42)
-        elif m_type == GRADIENT_BOOSTING:
-            return HistGradientBoostingClassifier(class_weight=weights, random_state=42)
-        elif m_type in ['K-Nearest Neighbors (KNN)', 'knn']:
-            return KNeighborsClassifier(n_neighbors=n_neighbors_val)
-        elif m_type in ['Naïve Bayes', 'nb']:
-            return GaussianNB()
-        else:
-            return LogisticRegression(C=1.0, max_iter=1000, random_state=42)
+        return estimator(m_type, True, C_val, max_depth_val, n_est_val, n_neighbors_val, balanced=bool(weights))
 
     # Instantiate model
     if "Voting Classifier" in model_name or "Ensemble" in model_name:
@@ -164,7 +187,7 @@ def train_and_eval_classifier(*args, **kwargs):
         groups = kwargs.get('groups')
         train_groups = groups.loc[X_raw_train.index].astype(str) if groups is not None else None
         cv = GroupKFold(min(folds, train_groups.nunique())) if train_groups is not None else folds
-        grid = GridSearchCV(Pipeline([("prep", clone(prep)), ("model", base_m)]),
+        grid = GridSearchCV(Pipeline([("prep", clone(prep)), *([("reduce", clone(fewer))] if fewer is not None else []), ("model", base_m)]),
                             {f"model__{k}": v for k, v in param_grid.items()},
                             cv=cv, scoring='f1_weighted', n_jobs=2)
         grid.fit(X_raw_train, y_train, groups=train_groups)
@@ -185,6 +208,9 @@ def train_and_eval_classifier(*args, **kwargs):
     # Fit model if not grid search
     if not use_grid_search or "Voting" in model_name or "Ensemble" in model_name:
         model.fit(X_train, y_train)
+
+    if fewer is not None:
+        best_params = {**best_params, "Fewer columns": rd.in_words(fewer, prepared)}
 
     # Probabilities
     y_proba = None
@@ -408,7 +434,8 @@ def train_and_eval_classifier(*args, **kwargs):
         fig_knn_elbow.tight_layout()
 
     res_dict = {
-        'model': Pipeline([("prep", prep), ("model", model)]),
+        'model': Pipeline([("prep", prep), *([("reduce", fewer)] if fewer is not None else []), ("model", model)]),
+        'fewer': rd.in_words(fewer, prepared) if fewer is not None else None,
         'schema': schema,
         'profile': build_profile(X_raw_train, schema),
         'prediction_profile': prediction_profile(y_proba[:, 1] if is_binary and y_proba is not None else y_pred),
@@ -482,22 +509,12 @@ def train_and_eval_regressor(*args, **kwargs):
     prep = build_preprocessor(schema)
     X_train = prep.fit_transform(X_raw_train)
     X_test = prep.transform(coerce_frame(X_test, schema))
+    fewer, prepared = rd.step(kwargs.get('reduce'), False, schema), X_train.shape[1]
+    if fewer is not None:
+        X_train = fewer.fit_transform(X_train, y_train)
+        X_test = fewer.transform(X_test)
 
-    if model_type in ["Linear Regression (OLS)", "Linear Regression"]:
-        model = LinearRegression()
-    elif "Ridge" in model_type:
-        model = Ridge(alpha=alpha, random_state=42)
-    elif "Lasso" in model_type:
-        model = Lasso(alpha=alpha, random_state=42)
-    elif "ElasticNet" in model_type:
-        model = ElasticNet(alpha=alpha, l1_ratio=l1_ratio, random_state=42)
-    elif "Forest" in model_type:
-        model = RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=42, n_jobs=2)
-    elif model_type == GRADIENT_BOOSTING:
-        model = HistGradientBoostingRegressor(random_state=42)
-    else:
-        model = LinearRegression()
-
+    model = estimator(model_type, False, alpha=alpha, l1_ratio=l1_ratio)
     model.fit(X_train, y_train)
     y_pred = model.predict(X_test)
 
@@ -544,14 +561,18 @@ def train_and_eval_regressor(*args, **kwargs):
     numeric = [c for c, i in schema.items() if i["kind"] != "category"]
 
     res_dict = {
-        'model': Pipeline([("prep", prep), ("model", model)]),
+        'model': Pipeline([("prep", prep), *([("reduce", fewer)] if fewer is not None else []), ("model", model)]),
+        'fewer': rd.in_words(fewer, prepared) if fewer is not None else None,
         'schema': schema,
         'profile': build_profile(X_raw_train, schema),
         'prediction_profile': prediction_profile(y_pred),
         'metrics': metrics,
+        'train_r2': float(r2_score(y_train, model.predict(X_train))),
         'fig_pred': fig_pred,
         'fig_res': fig_res,
         'fig_coef': fig_coef,
+        'feature_importance': (coefs.reindex(coefs.abs().sort_values(ascending=False).index).rename_axis("Feature").reset_index(name="Coefficient") if linear
+                               else importances.sort_values(ascending=False).rename_axis("Feature").reset_index(name="Importance")),
         'checks': regression_checks(X_train, y_train, model.predict(X_train), r2, numeric) if linear else None,
         'df': pd.DataFrame({"Actual": y_test, "Predicted": y_pred, "Residual": residuals}),
         'y_test': y_test,
@@ -744,9 +765,11 @@ def run_tsne(df, num_cols=None, color=None, perplexity: int = 30, most: int = 20
     return {"df": out, "fig": fig, "sampled": len(X)}
 
 
-def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
+def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5, most: int = 20_000):
     num_cols = _resolve_num_cols(df, num_cols)
     X = df[num_cols].dropna()
+    if len(X) > most:      # every row is compared with its neighbours, which fills the memory on long files
+        X = X.sample(most, random_state=42)
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
 
@@ -777,6 +800,7 @@ def run_dbscan_clustering(df, num_cols=None, eps=0.5, min_samples=5):
         'fig': draw(),
         'map': lambda names: draw(names=names),
         'labels': labels,
+        'sampled': len(X),
         'n_clusters': n_clusters,
         'n_noise': n_noise
     }
@@ -814,8 +838,10 @@ def run_pca_decomposition(df, num_cols=None, n_components=2):
     fig_var.tight_layout()
 
     loadings = pd.DataFrame(pca.components_.T, index=num_cols, columns=pca_cols)
+    every = PCA(random_state=42).fit(X_scaled).explained_variance_ratio_
 
     return {
+        'needed': rd.components_needed(every),
         'df_pca': df_pca,
         'explained_variance_ratio': exp_var,
         'cumulative_variance_ratio': cum_var,

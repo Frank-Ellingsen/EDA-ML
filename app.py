@@ -22,10 +22,6 @@ from src.analytics import (
 )
 from src import viz_style as ft
 from src.machine_learning import (
-    train_and_eval_classifier,
-    train_and_eval_regressor,
-    run_pca_decomposition,
-    run_tsne,
     run_automl_experiment
 )
 from src.nlp_engine import (
@@ -55,7 +51,7 @@ from src import infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
                     time_charts)
-from src.ui import cluster_page, courses_page, home_page, navigation, walker_page
+from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
 from src.ui.lazy_tabs import intro_tabs, lazy_tabs
 from src.ui.tables import headings
 
@@ -75,7 +71,7 @@ files = [f for f in os.listdir(DATA_DIR) if f.endswith(('.csv', '.xlsx', '.parqu
 st.sidebar.markdown("**⚡ Data Profiling & EDA Suite**")
 selected_file = st.sidebar.selectbox("Dataset", files, key="select_dataset_sidebar", on_change=courses_page.close_file,
     help=tip("select_dataset_sidebar")) if files else None
-uploaded_file = st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "parquet"], key="uploader_sidebar", on_change=courses_page.close_file,
+uploaded_file = st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "parquet"], key="uploader_sidebar", on_change=home_page.new_upload,
     help=tip("uploader_sidebar"))
 file_status = st.sidebar.container()      # filled in when the file has been read
 page = navigation.menu()
@@ -157,10 +153,12 @@ else:
     group_options = list(dict.fromkeys(hue_options + df_clean.columns.tolist()))
 
     class_cols = facts.class_targets(df_clean)      # columns that can be predicted as classes
+    all_targets = list(dict.fromkeys(class_cols + cat_cols + num_cols))
+    workflow_page.bar(df_clean, table_key, data_key, page)
 
     if page == navigation.HOME:
         st.title("What do you want to find out?")
-        home_page.render(df_clean, os.path.basename(active_file_path))
+        home_page.render(df_clean, os.path.basename(active_file_path), table_key)
 
     # =========================================================================
     # DATA QA & PROFILING
@@ -1174,6 +1172,9 @@ else:
     # MACHINE LEARNING SUITE
     # (Based on Classification, Regression & Unsupervised Learning PDFs)
     # =========================================================================
+    elif page == workflow_page.PAGE:
+        workflow_page.render(df_clean, all_targets, num_cols, table_key, data_key)
+
     elif page == "Machine learning":
         tab_ml_cls, tab_ml_reg, tab_ml_uns, tab_ml_pred, tab_ml_pycaret = intro_tabs([
             "🎯 Supervised Classification",
@@ -1181,398 +1182,27 @@ else:
             "🔍 Unsupervised Learning & PCA",
             "🔮 Batch Prediction on Unseen Data",
             "🤖 AutoML"
-        ])
+        ], st.session_state.get("open_ml"), f"ml_tabs_{st.session_state.get('open_ml_times', 0)}")
+        if said := st.session_state.pop("label_said", None):
+            st.toast(said, icon="🏷️", duration="long")
 
         # ---------------------------------------------------------------------
         # 1. Supervised Classification
         # ---------------------------------------------------------------------
         with tab_ml_cls:
-            st.subheader("1. Supervised Classification Modeling", help=tip("H: 1. Supervised Classification"))
-            st.markdown("Predict categories or yes/no outcomes (Ref: *Data Science in Python - Classification*).")
+            supervised_page.render_classification(df_clean, all_targets, active_file_path, data_key, table_key)
 
-            col_c1, col_c2 = st.columns(2)
-            cls_target = col_c1.selectbox("Choose target column (y)", list(dict.fromkeys(class_cols + cat_cols + num_cols)), index=0, key="ml_cls_target",
-                                            help="Columns with few different values come first, since they can be predicted as classes.")
-            cls_algo = col_c2.selectbox(
-                "Choose classification algorithm",
-                ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes", "Gradient Boosting", "Voting Classifier (Soft Ensemble)"],
-                key="ml_cls_algo", help=tip("ml_cls_algo")
-            )
-
-            available_feats = [c for c in df_clean.columns if c != cls_target]
-            cls_features = st.multiselect("Choose features (X)", available_feats, default=suggest_features(df_clean, cls_target, 5), key="ml_cls_features",
-                help=tip("Feature"))
-            cls_group = st.selectbox("Keep rows together by (optional)", [None] + available_feats, key="ml_cls_group",
-                                     help="Choose e.g. the customer ID when a customer has several rows. The customer then ends up in either training or test, not both.")
-
-            st.divider()
-            col_m_mode, col_m_thresh = st.columns(2)
-            
-            with col_m_mode:
-                st.markdown("#### 🎛️ Classification mode & decision threshold", help=tip("Threshold"))
-                cls_mode = st.radio(
-                    "Choose prediction mode",
-                    ["Hard Classification (Standard argmax / 0.50 Threshold)", "Soft Classification (adjustable probability threshold)"],
-                    key="radio_cls_mode", help=tip("radio_cls_mode")
-                )
-
-            with col_m_thresh:
-                threshold_val = 0.50
-                if "Soft Classification" in cls_mode:
-                    threshold_val = st.slider(
-                        "Decision threshold",
-                        min_value=0.05, max_value=0.95, value=0.50, step=0.02,
-                        key="slider_cls_threshold", help=tip("Threshold")
-                    )
-                    st.caption("💡 **Adjusting the threshold:** Lower it (e.g. to 0.20) to catch more positive cases and reduce false negatives (FN / type II errors in variance and fraud audits).")
-
-            st.divider()
-            selected_ensemble_models = ["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"]
-            if "Voting" in cls_algo or "Ensemble" in cls_algo:
-                st.markdown("#### 🤝 Ensemble Base Model Selection (Voting='soft')", help=tip("Ensemble"))
-                selected_ensemble_models = st.multiselect(
-                    "Choose 3 base models for the soft voting ensemble",
-                    ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)", "Naïve Bayes"],
-                    default=["Logistic Regression", "Decision Tree", "K-Nearest Neighbors (KNN)"],
-                    key="mselect_ensemble_base_models", help=tip("Ensemble")
-                )
-                st.caption("💡 **Soft Voting Ensemble (voting='soft'):** Combines the predicted probabilities P(Y=1) of the 3 chosen models (*Ref: Data Science in Python - Classification.pdf*).")
-
-            col_hp1, col_hp2 = st.columns(2)
-
-            with col_hp1:
-                st.markdown("#### ⚡ Hyperparameter Search & Tuning", help=tip("Hyperparameter"))
-                use_grid_search = st.checkbox("Search for the best settings automatically (GridSearchCV)", value=False, key="chk_grid_search",
-                    help=tip("chk_grid_search"))
-
-                balance = cls_algo in ("Logistic Regression", "Decision Tree", "Random Forest", "Gradient Boosting") and st.checkbox(
-                    "Give rare classes more weight", value=False, key="chk_balance", help=tip("chk_balance"))
-                shares = df_clean[cls_target].value_counts(normalize=True)
-                if len(shares) > 1 and shares.iloc[-1] < 0.2 / len(shares) * 2 and len(shares) <= 50:
-                    st.caption(f"Imbalanced target: “{shares.index[0]}” is {shares.iloc[0]:.0%} of the rows and “{shares.index[-1]}” only "
-                               f"{shares.iloc[-1]:.1%}. Look at recall and F1, not just accuracy.")
-
-            with col_hp2:
-                cv_folds_val = 5
-                C_val = 1.0
-                max_depth_val = 5
-                n_est_val = 100
-                n_neighbors_val = 5
-
-                if use_grid_search and "Voting" not in cls_algo:
-                    cv_folds_val = st.slider("Cross-Validation Folds (k-fold)", 3, 10, 5, key="slider_cv", help=tip("Cross-validation"))
-                else:
-                    tuned = ["Logistic Regression", "Decision Tree", "Random Forest", "K-Nearest Neighbors (KNN)"]
-                    more = st.expander("More options") if cls_algo in tuned else None
-                    if cls_algo in ["Logistic Regression"]:
-                        C_val = more.slider("Regularization strength (C)", 0.01, 10.0, 1.0, 0.05, key="hp_C", help=tip("hp_C"))
-                    elif cls_algo in ["Decision Tree", "Random Forest"]:
-                        max_depth_val = more.slider("Max tree depth (max_depth)", 1, 20, 5, key="hp_max_depth", help=tip("hp_max_depth"))
-                        if cls_algo == "Random Forest":
-                            n_est_val = more.slider("Number of trees (n_estimators)", 10, 300, 100, 10, key="hp_n_est", help=tip("hp_n_est"))
-                    elif cls_algo in ["K-Nearest Neighbors (KNN)"]:
-                        n_neighbors_val = more.slider("Number of neighbours (k)", 1, 15, 5, key="hp_knn_k", help=tip("hp_knn_k"))
-
-            if st.button("🚀 Train & Evaluate Model", key="btn_run_cls", help=tip("btn_run_cls")):
-                if not cls_features:
-                    st.error("Choose at least 1 feature column.")
-                else:
-                    with st.spinner("Training the classification model..."):
-                        try:
-                            df_ml_input = df_clean.dropna(subset=[cls_target])
-                            feats_in = [c for c in cls_features if c != cls_group]
-                            X_in, y_in = df_ml_input[feats_in], df_ml_input[cls_target]
-
-                            res = train_and_eval_classifier(
-                                X_in, y_in,
-                                model_name=cls_algo,
-                                groups=df_ml_input[cls_group] if cls_group else None,
-                                grid_search=use_grid_search,
-                                cv_folds=cv_folds_val,
-                                threshold=threshold_val,
-                                classification_mode="Soft Classification" if "Soft" in cls_mode else "Hard Classification",
-                                ensemble_models=selected_ensemble_models,
-                                voting="soft",
-                                C=C_val,
-                                max_depth=max_depth_val,
-                                n_estimators=n_est_val,
-                                n_neighbors=n_neighbors_val,
-                                balanced=balance
-                            )
-
-                            st.success(f"✅ {cls_algo} was trained successfully!")
-
-                            st.session_state['trained_cls'] = {
-                                'result': {k: res[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics', 'best_params')},
-                                'algorithm': cls_algo, 'target': cls_target, 'is_classification': True,
-                                'threshold': threshold_val, 'data_path': active_file_path, 'rows': len(df_ml_input)
-                            }
-
-                            if use_grid_search and res.get('best_params'):
-                                st.info(f"🎯 **Best hyperparameters (GridSearch CV):** `{res['best_params']}` | **CV F1-Score:** `{res['best_cv_score']:.4f}`")
-                            elif res.get('best_params'):
-                                st.info(f"🎯 **Chosen hyperparameters:** `{res['best_params']}`")
-
-                            # Metrics Cards
-                            m = res['metrics']
-                            col_m1, col_m2, col_m3, col_m4, col_m5, col_m6 = st.columns(6)
-                            col_m1.metric("Accuracy", f"{m['Accuracy']:.3f}", help=tip("Accuracy"))
-                            col_m2.metric("Precision", f"{m['Precision']:.3f}", help=tip("Precision"))
-                            col_m3.metric("Recall (Sens.)", f"{m['Recall']:.3f}", help=tip("Recall"))
-                            col_m4.metric("Specificity", f"{m['Specificity']:.3f}", help=tip("Specificity"))
-                            col_m5.metric("F1-Score", f"{m['F1-Score']:.3f}", help=tip("F1"))
-                            col_m6.metric("ROC-AUC", f"{m['ROC-AUC']:.3f}" if m['ROC-AUC'] is not None else "N/A", help=tip("ROC-AUC"))
-
-                            gain, gap = m['Accuracy'] - res['baseline_accuracy'], res['train_accuracy'] - m['Accuracy']
-                            (st.caption if gain > 0.02 else st.warning)(
-                                f"Always guessing the most common class gives accuracy {res['baseline_accuracy']:.3f}. "
-                                + ("The model is better than that." if gain > 0.02 else "The model is hardly better than that on this measure. Look at recall and F1."))
-                            if gap > 0.1:
-                                st.warning(f"Accuracy is {res['train_accuracy']:.3f} in training and {m['Accuracy']:.3f} in the test. The model is probably "
-                                           "overfitted. Try a lower tree depth, stronger regularization or fewer features.")
-
-                            # Audit Error Matrix (FN vs FP)
-                            st.markdown("#### 🛡️ Audit view & confusion matrix (FN vs FP)", help=tip("H: 🛡️ Audit"))
-                            col_fn1, col_fn2, col_fn3, col_fn4 = st.columns(4)
-                            col_fn1.metric("True Positives (TP)", f"{m['True Positives (TP)']}", help=tip("True positive"))
-                            col_fn2.metric("False Negatives (FN - Type II)", f"{m['False Negatives (FN)']}", delta="⚠️ Risk (missed cases)" if m['False Negatives (FN)'] > 0 else "No FN", delta_color="inverse",
-                                help=tip("False negative"))
-                            col_fn3.metric("False Positives (FP - Type I)", f"{m['False Positives (FP)']}", delta="False alarm" if m['False Positives (FP)'] > 0 else "No FP", delta_color="off",
-                                help=tip("False positive"))
-                            col_fn4.metric("True Negatives (TN)", f"{m['True Negatives (TN)']}", help=tip("True negative"))
-
-                            # Visualizations Tabs
-                            st.write("#### 📊 Model charts & diagnostics")
-                            t_cm, t_roc, t_pr, t_thresh, t_calib, t_elbow, t_feat = intro_tabs([
-                                "🧱 Confusion Matrix",
-                                "📈 ROC curve",
-                                "🎯 Precision-recall curve",
-                                "⚖️ Threshold Tradeoff (FP vs FN)",
-                                "🌡️ Calibration",
-                                "📉 KNN Elbow Plot",
-                                "📊 Feature importance / coefficients"
-                            ])
-
-                            with t_cm:
-                                st.pyplot(res['fig_cm'])
-
-                            with t_roc:
-                                if res['fig_roc'] is not None:
-                                    st.pyplot(res['fig_roc'])
-                                else:
-                                    st.info("The ROC curve needs a two-class target (0/1) and probabilities.")
-
-                            with t_pr:
-                                if res.get('fig_pr') is not None:
-                                    st.pyplot(res.get('fig_pr'))
-                                else:
-                                    st.info("The precision-recall curve needs a two-class target (0/1).")
-
-                            with t_thresh:
-                                if res.get('fig_thresh') is not None:
-                                    col_th1, col_th2 = st.columns(2)
-                                    col_th1.pyplot(res.get('fig_thresh'))
-                                    if res.get('fig_proba') is not None:
-                                        col_th2.pyplot(res.get('fig_proba'))
-                                else:
-                                    st.info("The threshold chart needs a two-class target and a model with probabilities.")
-
-                            with t_calib:
-                                if res['fig_calibration'] is not None:
-                                    st.pyplot(res['fig_calibration'])
-                                    st.caption("Matters when you use the probability itself, for example for expected loss. Weighting rare classes makes the probabilities too high.")
-                                else:
-                                    st.info("Calibration needs a target with two classes and at least 60 test rows.")
-
-                            with t_elbow:
-                                if res.get('fig_knn_elbow') is not None:
-                                    st.pyplot(res['fig_knn_elbow'])
-                                    st.caption("💡 **KNN Elbow Plot (error rate vs. k):** Shows how the test and training error change with the number of neighbours (k). The 'elbow' (the k where the error is lowest or flattens out) balances overfitting (low k) and underfitting (high k).")
-                                else:
-                                    st.info("📉 The KNN elbow plot is drawn automatically when K-Nearest Neighbors (KNN) is the chosen algorithm.")
-
-                            with t_feat:
-                                if res['fig_feat'] is not None:
-                                    st.pyplot(res['fig_feat'])
-                                elif res.get('feature_importance') is not None:
-                                    st.dataframe(res['feature_importance'], use_container_width=True, column_config=headings(res['feature_importance']))
-                                else:
-                                    st.info("This model has no feature importances or coefficients to show.")
-
-                            # Executive model audit PDF (FT-styled charts embedded)
-                            try:
-                                audit_metrics = {k: v for k, v in res['metrics'].items()
-                                                 if k in ("Accuracy", "Precision", "Recall", "Specificity", "F1-Score",
-                                                          "ROC-AUC", "Average Precision", "Threshold",
-                                                          "TP", "TN", "FP", "FN")}
-                                audit_pdf = generate_ft_model_audit_pdf_bytes(
-                                    cls_algo, audit_metrics,
-                                    fig_roc=res.get('fig_roc') or res.get('fig_cm'),
-                                    fig_feat=res.get('fig_feat')
-                                )
-                                st.download_button(
-                                    "📄 Download Model Audit PDF", data=audit_pdf,
-                                    file_name=f"model_audit_{cls_algo.replace(' ', '_')}.pdf",
-                                    mime="application/pdf", key="btn_download_cls_audit", help=tip("btn_download_audit")
-                                )
-                            except Exception as pdf_err:
-                                st.warning(f"Could not create the audit PDF: {pdf_err}")
-
-                        except Exception as e:
-                            st.session_state.pop('trained_cls', None)
-                            st.error(f"Error while training the model: {e}")
-            monitoring_page.save_model("cls")
-
-
-        # -------------------------------------------------------------------- Anders
+        # ---------------------------------------------------------------------
         # 2. Supervised Regression
         # --------------------------------------------------------------------
         with tab_ml_reg:
-            st.subheader("2. Supervised Regression Modeling", help=tip("H: 2. Supervised Regression"))
-            st.markdown("Predict numbers (Ref: *Data Science in Python - Regression*).")
-
-            col_r1, col_r2 = st.columns(2)
-            reg_target = col_r1.selectbox("Choose target column (y)", num_cols, index=0 if num_cols else None, key="ml_reg_target",
-                help=tip("Target column"))
-            reg_algo = col_r2.selectbox(
-                "Choose regression model",
-                ["Linear Regression (OLS)", "Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression",
-                 "Random Forest", "Gradient Boosting"],
-                key="ml_reg_algo", help=tip("ml_reg_algo")
-            )
-
-            available_r_feats = [c for c in df_clean.columns if c != reg_target]
-            reg_features = st.multiselect("Choose features (X)", available_r_feats, default=suggest_features(df_clean, reg_target, 5) if reg_target else [], key="ml_reg_features",
-                help=tip("Feature"))
-
-            alpha_val = 1.0
-            l1_ratio_val = 0.5
-            if reg_algo in ["Ridge Regression (L2)", "Lasso Regression (L1)", "ElasticNet Regression"]:
-                col_rhp1, col_rhp2 = st.expander("More options").columns(2)
-                alpha_val = col_rhp1.slider("Regularization factor (alpha)", 0.01, 20.0, 1.0, 0.1, key="reg_alpha",
-                    help=tip("Regularization"))
-                if reg_algo == "ElasticNet Regression":
-                    l1_ratio_val = col_rhp2.slider("L1 Ratio (Lasso/Ridge mix)", 0.0, 1.0, 0.5, 0.05, key="reg_l1_ratio",
-                        help=tip("reg_l1_ratio"))
-
-            if st.button("🚀 Train Regression Model", key="btn_run_reg", help=tip("btn_run_reg")):
-                if not reg_features:
-                    st.error("Choose at least 1 feature column.")
-                else:
-                    with st.spinner("Training the regression model..."):
-                        try:
-                            df_reg_input = df_clean.dropna(subset=[reg_target])
-                            X_rin = df_reg_input[reg_features]
-                            y_rin = df_reg_input[reg_target]
-
-                            res_r = train_and_eval_regressor(
-                                X_rin, y_rin,
-                                model_name=reg_algo,
-                                alpha=alpha_val,
-                                l1_ratio=l1_ratio_val
-                            )
-
-                            st.success(f"✅ {reg_algo} was trained successfully!")
-
-                            st.session_state['trained_reg'] = {
-                                'result': {**{k: res_r[k] for k in ('model', 'schema', 'profile', 'prediction_profile', 'metrics')},
-                                           'best_params': {'alpha': alpha_val, 'l1_ratio': l1_ratio_val}},
-                                'algorithm': reg_algo, 'target': reg_target, 'is_classification': False,
-                                'data_path': active_file_path, 'rows': len(df_reg_input)
-                            }
-
-                            # Metrics
-                            rm = res_r['metrics']
-                            col_rm1, col_rm2, col_rm3, col_rm4, col_rm5 = st.columns(5)
-                            col_rm1.metric("R² Score", f"{rm['R-squared (R2)']:.4f}", help=tip("R²"))
-                            col_rm2.metric("Adjusted R²", f"{rm['Adjusted R2']:.4f}", help=tip("Adjusted R²"))
-                            col_rm3.metric("MAE", f"{rm['MAE']:.4f}", help=tip("MAE"))
-                            col_rm4.metric("MSE", f"{rm['MSE']:.4f}", help=tip("MSE"))
-                            col_rm5.metric("RMSE", f"{rm['RMSE']:.4f}", help=tip("RMSE"))
-
-                            # Actual vs Predicted & Residual Plots (FT Correlation / Deviation)
-                            col_rp1, col_rp2 = st.columns(2)
-                            col_rp1.pyplot(res_r['fig_pred'])
-                            col_rp2.pyplot(res_r['fig_res'])
-                            st.pyplot(res_r['fig_coef'])
-                            if res_r['checks']:
-                                st.markdown("#### 🔎 Can the coefficients be trusted?", help=tip("H: 🔎 Can the coeff"))
-                                left, right = st.columns([5, 3])
-                                left.dataframe(res_r['checks']['table'], hide_index=True, width="stretch",
-                                               column_config={"Meaning": st.column_config.TextColumn(width="large")})
-                                if res_r['checks']['fig'] is not None:
-                                    right.pyplot(res_r['checks']['fig'])
-                                st.caption("Judged by size, not p-value: in large files even trivial deviations become significant. A coefficient shows a relation, not a cause.")
-
-                            try:
-                                audit_pdf_r = generate_ft_model_audit_pdf_bytes(
-                                    reg_algo, res_r['metrics'],
-                                    fig_roc=res_r['fig_pred'], fig_feat=res_r['fig_coef']
-                                )
-                                st.download_button(
-                                    "📄 Download Model Audit PDF", data=audit_pdf_r,
-                                    file_name=f"model_audit_{reg_algo.replace(' ', '_')}.pdf",
-                                    mime="application/pdf", key="btn_download_reg_audit", help=tip("btn_download_audit")
-                                )
-                            except Exception as pdf_err:
-                                st.warning(f"Could not create the audit PDF: {pdf_err}")
-
-                        except Exception as e:
-                            st.session_state.pop('trained_reg', None)
-                            st.error(f"Error while training the regression: {e}")
-            monitoring_page.save_model("reg")
+            supervised_page.render_regression(df_clean, num_cols, active_file_path, data_key, table_key)
 
         # --------------------------------------------------------------------
         # 3. Unsupervised Learning & PCA
         # --------------------------------------------------------------------
         with tab_ml_uns:
-            st.subheader("3. Unsupervised Learning, Clustering & Dimensionality Reduction", help=tip("H: 3. Unsupervised"))
-            st.markdown("Clustering and dimensionality reduction without known answers (Ref: *Data Science in Python - Unsupervised Learning*).")
-
-            uns_algo = st.selectbox("Choose method", ["K-Means Clustering", "Hierarchical Clustering", "DBSCAN Density Clustering", "PCA Dimensionality Reduction", "t-SNE Map"], key="select_uns_algo",
-                help=tip("select_uns_algo"))
-            uns_features = st.multiselect("Choose numeric columns for the analysis", num_cols, default=num_cols[:min(4, len(num_cols))], key="mselect_uns_feats",
-                help=tip("mselect_uns_feats"))
-
-            if uns_algo in cluster_page.METHODS:
-                cluster_page.render(df_clean, uns_features, uns_algo, table_key)
-
-            elif uns_algo == "t-SNE Map":
-                col_t1, col_t2 = st.columns(2)
-                tsne_color = col_t1.selectbox("Colour by", [None] + hue_options, key="tsne_color", help=tip("tsne_color"))
-                tsne_perp = col_t2.slider("Perplexity", 5, 50, 30, key="tsne_perp", help=tip("tsne_perp"))
-                if st.button("🚀 Make t-SNE map", key="btn_run_tsne", help=tip("btn_run_tsne")):
-                    if len(uns_features) < 2:
-                        st.error("Choose at least 2 columns.")
-                    else:
-                        try:
-                            with st.spinner("Drawing the map..."):
-                                st.pyplot(run_tsne(df_clean, uns_features, tsne_color, tsne_perp)['fig'])
-                        except ValueError as e:
-                            st.error(str(e))
-
-            elif uns_algo == "PCA Dimensionality Reduction":
-                n_comp = st.slider("Number of principal components", 2, min(10, len(num_cols)), 2, key="pca_n_comp", help=tip("PCA"))
-                if st.button("🚀 Run PCA", key="btn_run_pca", help=tip("btn_run_pca")):
-                    if len(uns_features) < 2:
-                        st.error("Choose at least 2 columns.")
-                    else:
-                        df_pca = df_clean[uns_features].dropna()
-                        res_p = run_pca_decomposition(df_pca, uns_features, n_components=n_comp)
-                        n_comp = res_p['n_components']
-                        st.success(f"PCA finished! Total explained variance: {res_p['total_explained_variance']*100:.2f}%")
-                        st.pyplot(res_p['fig_var'])
-
-                        st.markdown("#### 🧭 Component loadings", help=tip("H: 🧭 Component loadings"))
-                        st.dataframe(res_p['loadings'].style.background_gradient(cmap=ft.DIVERGING_CMAP, vmin=-1, vmax=1),
-                                     use_container_width=True)
-
-                        st.markdown("#### 📊 Explained variance per component", help=tip("PCA"))
-                        st.dataframe(pd.DataFrame({
-                            "Component": [f"PC{i+1}" for i in range(n_comp)],
-                            "Explained Variance Ratio": res_p['explained_variance_ratio'],
-                            "Explained %": [f"{v*100:.2f}%" for v in res_p['explained_variance_ratio']]
-                        }))
+            unsupervised_page.render(df_clean, num_cols, hue_options, data_key, table_key)
 
         # ---------------------------------------------------------------------
         # 4. Batch Prediction on Unseen Data
@@ -2160,3 +1790,5 @@ else:
 
     elif page == "Report":
         report_page.render(df_clean, table_key)
+
+    workflow_page.fill_bar(df_clean, table_key, data_key, page)

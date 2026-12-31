@@ -40,7 +40,7 @@ def test_every_cache_in_the_app_compares_all_the_data():
 
 
 @pytest.mark.parametrize("answer", [
-    quality_page._totals, quality_page.advice, quality_page._check, home_page.suggestions,
+    quality_page._totals, quality_page.advice, quality_page._check, home_page.path,
     lambda d: quality_page._summaries(d, 3), lambda d: quality_page._details(d["q"]), lambda d: quality_page._categories(d, ["w"]),
     lambda d: prepare_page._apply(d, False, (), ())["q"].isna().sum(), lambda d: business_page._cache(lambda x: x["q"].isna().sum())(d),
 ], ids=["totals", "advice", "check", "home", "summaries", "details", "categories", "types", "business"])

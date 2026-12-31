@@ -42,10 +42,10 @@ def pick_model(place, found: list, key: str, without: str = "you get the sources
     if not names:
         place.info(f"Ollama is not running, so {without}. Start Ollama to get answers from a language model.")
         return None
-    best = ai.suggest_model(found, psutil.virtual_memory().available)
+    best = ai.suggest_model(found, psutil.virtual_memory().available, ai.loaded())
     model = place.selectbox("Language model", [None, *names], index=names.index(best) + 1 if best else 0, key=key,
                             format_func=lambda m: "None" if m is None else f"{m} ({dict(found)[m] / 1e9:.1f} GB)" + (" – too small to answer correctly" if dict(found)[m] < ai.SMALLEST else " – thinks out loud, very slow" if ai.thinks_aloud(m) else ""),
-                            help="The suggestion is the largest that fits in free memory now. Larger models answer better, but slower.")
+                            help="The suggestion is a model that is already in memory, or else the largest that fits in free memory now. Larger models answer better, but slower.")
     if best is None and model is None:
         place.caption("Too little free memory for a good enough model. Close other programs to get written answers.")
     return model

@@ -37,6 +37,7 @@ def ollama(monkeypatch, reply):
         assert url.startswith(("http://localhost:", "http://127.0.0.1:"))
         seen.append(json["messages"][1]["content"])
         return Answer()
+    monkeypatch.setattr(ai, "loaded", set)          # the model is installed, not in memory
     monkeypatch.setattr(ai.requests, "get", lambda *a, **k: Answer())
     monkeypatch.setattr(ai.requests, "post", post)
     return seen
@@ -158,3 +159,15 @@ def test_vectors_continue_where_they_stopped(base, monkeypatch):
     texts = pd.Series([f"text {i}" for i in range(20)])
     assert ai.build_vectors(texts, most=8) == (8, 20)
     assert ai.build_vectors(texts) == (20, 20) and sum(calls) == 20
+
+
+def test_a_model_in_memory_is_used_also_when_it_took_the_free_memory(monkeypatch):
+    monkeypatch.setattr(ai, "thinks_aloud", lambda m: False)
+    found = [("a:1b", 1.4e9), ("b:4b", 2.5e9)]
+    assert ai.suggest_model(found, 1e9) is None
+    assert ai.suggest_model(found, 1e9, {"a:1b"}) == "a:1b" and ai.suggest_model(found, 1e9, {"other"}) is None
+
+
+def test_no_server_means_no_model_in_memory(monkeypatch):
+    monkeypatch.setattr(ai, "_installed", lambda: {"a:1b": ("http://localhost:1", 1e9, True)})
+    assert ai.loaded() == set()

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from src.interpret import num
+
 NOISE = "Outliers"
 CLEAR, STRONG = 0.5, 1.0        # distance from the average of all rows, in standard deviations
 LONGEST = 40
@@ -73,7 +75,7 @@ def in_words(p: Profile, group: str, most: int = 8) -> str:
     """What the numbers say about a group, the most special first."""
     z = p.distance.loc[group]
     order = z.abs().sort_values(ascending=False, kind="stable").index[:most]
-    return "; ".join(f"{c} {_level(z[c])} ({p.mean.loc[group, c]:,.4g} against {p.overall[c]:,.4g})" for c in order)
+    return "; ".join(f"{c} {_level(z[c])} ({num(p.mean.loc[group, c])} against {num(p.overall[c])})" for c in order)
 
 
 def question(p: Profile, most: int = 4) -> str:

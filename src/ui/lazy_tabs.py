@@ -4,9 +4,10 @@ import streamlit as st
 from src.glossary import TABS
 
 
-def intro_tabs(labels: list, start: str | None = None) -> list:
-    """Like st.tabs, with the explanation from TABS on top of each tab. Streamlit has no hover text for single tabs. `start` is the tab that is open first."""
-    shown = st.tabs(labels, default=start)
+def intro_tabs(labels: list, start: str | None = None, key: str | None = None) -> list:
+    """Like st.tabs, with the explanation from TABS on top of each tab. Streamlit has no hover text for single tabs. `start` is the tab that is open
+    first. With another `key` it is opened again, also when someone has clicked on another tab."""
+    shown = st.tabs(labels, default=start, key=key)
     for tab, label in zip(shown, labels):
         tab.caption(TABS[label])
     return shown

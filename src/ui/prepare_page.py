@@ -9,7 +9,7 @@ from src import missing
 from src import prepare as pr
 from src.glossary import tip
 from src.ui import bin_page, pivot_page
-from src.ui.cache import cache_data
+from src.ui.cache import cache_data, table_key
 
 MOST_CHOICES = 2_000
 
@@ -84,13 +84,46 @@ def prepared(df, path: str, place):
     out = binned(out, path)
     if c.get("bins"):
         place.caption(f"📏 New columns with intervals: {', '.join(b[-1] for b in c['bins'])}. See Data quality, Types & Groups.")
-    return pivot_page.used(out, c, place)
+    return _labelled(pivot_page.used(out, c, place), c, table_name(path), place)
 
 
 def table_name(path: str) -> str:
     """Another name for the pivoted table, so choices made for the old columns are not carried over to the new ones."""
     c = _choices(path)
     return f"{path}|{pivot_page.in_words(c['pivot'])}" if c.get("pivot_on") else path
+
+
+def _labelled(df, c: dict, table: str, place):
+    """`df` with the groups found under Machine learning as columns. They are left out when the values they were made from have changed."""
+    old = []
+    for mark in c.get("labels", []):
+        if mark["table"] == table and all(x in df for x in mark["made_from"]) and table_key(df[mark["made_from"]]) == mark["key"]:
+            df = df.assign(**{mark["name"]: mark["values"].reindex(df.index)})
+        elif mark["table"] == table:
+            old.append(mark["name"])
+    shown = [m["name"] for m in c.get("labels", []) if m["name"] in df]
+    if shown:
+        place.caption(f"🏷️ Groups as columns: {', '.join(shown)}. See Machine learning.")
+    if old:
+        place.warning(f"{', '.join(old)} is not in use: the values it was made from have changed. Find the groups again.")
+    return df
+
+
+def add_label(path: str, name: str, df, values: pd.Series, made_from: list) -> None:
+    """Adds one column with groups to the whole app, or replaces the one with the same name."""
+    c = _choices(path)
+    c["labels"] = [m for m in c.get("labels", []) if m["name"] != name or m["table"] != table_name(path)]
+    c["labels"].append({"name": name, "values": values.astype("category"), "made_from": list(made_from), "key": table_key(df[list(made_from)]), "table": table_name(path)})
+
+
+def remove_label(path: str, name: str) -> None:
+    c = _choices(path)
+    c["labels"] = [m for m in c.get("labels", []) if m["name"] != name]
+
+
+def labels(path: str) -> dict:
+    """name -> the columns the groups were made from."""
+    return {m["name"]: tuple(m["made_from"]) for m in _choices(path).get("labels", []) if m["table"] == table_name(path)}
 
 
 def missing_choices(path: str) -> dict:
