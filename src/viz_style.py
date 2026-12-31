@@ -410,12 +410,12 @@ def grouped_distribution(df: pd.DataFrame, cat: str, num: str, kind: str = "Box 
 
 # ---- B. Correlation ---------------------------------------------------------
 def correlation_heatmap(corr: pd.DataFrame, title: str | None = None, subtitle: str | None = None):
-    """Lower-triangle diverging heatmap fixed at [-1, 1] (0 = white)."""
+    """Lower-triangle heatmap in coolwarm, fixed at [-1, 1], so that a colour means the same in every file."""
     n = len(corr)
     mask = np.triu(np.ones_like(corr, dtype=bool), k=1)
     size = max(5, min(14, 0.6 * n + 3))
     fig, ax = plt.subplots(figsize=(size + 1, size * 0.8))
-    sns.heatmap(corr, mask=mask, cmap=DIVERGING_CMAP, vmin=-1, vmax=1, center=0,
+    sns.heatmap(corr, mask=mask, cmap="coolwarm", vmin=-1, vmax=1,
                 annot=n <= 15, fmt=".2f", annot_kws={"size": 8},
                 linewidths=0.6, linecolor="white", square=True,
                 cbar_kws={"shrink": 0.7, "label": "Pearson r"}, ax=ax)
@@ -428,7 +428,7 @@ def correlation_heatmap(corr: pd.DataFrame, title: str | None = None, subtitle: 
             title = f"Strongest relationship: {a} × {b} (r = {corr.loc[a, b]:+.2f})"
         else:
             title = "Correlation matrix"
-    style_axes(ax, title, subtitle or "Pearson correlation, lower triangle; red = negative, navy = positive",
+    style_axes(ax, title, subtitle or "Pearson correlation, lower triangle; blue = negative, red = positive",
                xlabel="", ylabel="", grid_axis=None)
     sns.despine(ax=ax, left=True, bottom=True)
     return _finish(fig)
