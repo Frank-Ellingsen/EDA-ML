@@ -39,6 +39,9 @@ def with_logs(df: pd.DataFrame, columns: list) -> pd.DataFrame:
     return df.assign(**{str(c): np.log1p(df[c].astype(float)) for c in columns}) if columns else df
 
 
+COMPACT = 0.55           # silhouette of round groups that stand apart. Moons, rings and spirals stay below it, however they are cut
+
+
 def neighbours_needed(columns: int) -> int:
     return int(np.clip(2 * columns, 5, 20))
 
@@ -110,7 +113,9 @@ def compare(df: pd.DataFrame, columns: list) -> dict:
         tries[DENSITY] = {"labels": np.zeros(len(Z), int), "settings": {}, "silhouette": 0.0, "together": 0.0, "noise": 0.0}
 
     round_, tree, density = tries[KMEANS], tries[TREE], tries[DENSITY]
-    if dense and density["together"] - max(round_["together"], tree["together"]) > 0.004 and adjusted_rand_score(round_["labels"][density["labels"] != -1], density["labels"][density["labels"] != -1]) < 0.9:
+    # Merging two groups that touch also raises "together". So when the round groups stand well apart already, DBSCAN must gain much more to be the better one
+    gain = 0.02 if max(round_["silhouette"], tree["silhouette"]) > COMPACT else 0.004
+    if dense and density["together"] - max(round_["together"], tree["together"]) > gain and adjusted_rand_score(round_["labels"][density["labels"] != -1], density["labels"][density["labels"] != -1]) < 0.9:
         best, why = DENSITY, "The groups have shapes that K-Means cuts through. DBSCAN keeps rows that lie close together in the same group."
     elif max(round_["silhouette"], tree["silhouette"]) < 0.25:
         best, why = None, "No method finds groups that stand apart. The rows form one cloud, so any division is a choice, not a discovery. Try other columns."

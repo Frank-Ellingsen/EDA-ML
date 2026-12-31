@@ -28,6 +28,14 @@ def test_the_method_follows_the_shape_of_the_groups(names):
     assert run_dbscan_clustering(moons, **b["settings"])["n_clusters"] == 2          # the settings also work on the page
 
 
+@pytest.mark.parametrize("seed", [0, 5, 7])
+def test_round_groups_that_touch_are_not_merged(seed):
+    """DBSCAN joins groups that touch. That is not a better answer when they are round."""
+    d = pd.DataFrame(make_blobs(900, centers=[(0, 0), (4.6, 0), (2.3, 4)], random_state=seed)[0], columns=["v1", "v2"])
+    found = cc.compare(d, ["v1", "v2"])
+    assert found["best"] in (cc.KMEANS, cc.TREE) and found["settings"] == {"k": 3}
+
+
 def test_a_few_outliers_are_not_a_group():
     d = pd.DataFrame(make_blobs(400, centers=[(0, 0), (6, 6)], random_state=2)[0], columns=["x", "y"])
     d.loc[len(d)] = [90, 90]
