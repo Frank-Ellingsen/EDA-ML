@@ -26,6 +26,7 @@ class Step:
     learn: str                 # the question the step answers
     page: str
     goal: dict = field(default_factory=dict)      # {"kind", "target", "features"} when it starts the machine learning workflow
+    measured: dict = field(default_factory=dict)  # the figures src.suited rates the analysis by
 
 
 def _sentences(s: pd.Series) -> bool:
@@ -110,7 +111,7 @@ def scan(df: pd.DataFrame, numbers: list, targets: list, dates: list, budget: di
     if strong and strong[0] >= 0.05:
         share, x, g, high, low, mean = strong
         path.append(Step("Look into the largest difference", f"{g} explains {share:.0%} of the variation in {x}: {_n(mean[high])} on average for “{high}” against {_n(mean[low])} for “{low}”.",
-                         "Is the difference real, and what lies behind it?", "Statistics"))
+                         "Is the difference real, and what lies behind it?", "Statistics", measured={"share": share}))
     link = _relation(few, numbers[:12]) if len(numbers) > 1 else None
     if link and link[0] >= 0.4:
         path.append(Step("See what follows what", f"{link[1]} and {link[2]} follow each other (rank correlation {link[0]:.2f}).", "Does one drive the other, or does something else drive both?", "Explore data"))
@@ -133,9 +134,11 @@ def scan(df: pd.DataFrame, numbers: list, targets: list, dates: list, budget: di
             if found["best"]:
                 n = int(found["table"].set_index("Method").Groups[found["best"]])
                 path.append(Step("Find types of rows", f"{found['best'].replace(' Clustering', '')} finds {n} groups that {'stand clearly apart' if found['tries'][found['best']]['silhouette'] >= 0.5 else 'partly overlap'} (silhouette {found['tries'][found['best']]['silhouette']:.2f}).",
-                                 "Which types are there, and do they need different treatment?", "ML workflow", {"kind": GROUPS, "features": measures}))
+                                 "Which types are there, and do they need different treatment?", "ML workflow", {"kind": GROUPS, "features": measures},
+                                 {"silhouette": float(found["tries"][found["best"]]["silhouette"]), "method": found["best"]}))
             odd = cc.anomalies(few, measures, share=0.02)
-            path.append(Step("Check the unusual rows", f"In the most unusual row {odd['top'].Why.iloc[0]}.", "Is it an error, fraud or a special case?", "ML workflow", {"kind": UNUSUAL, "features": measures}))
+            path.append(Step("Check the unusual rows", f"In the most unusual row {odd['top'].Why.iloc[0]}.", "Is it an error, fraud or a special case?", "ML workflow", {"kind": UNUSUAL, "features": measures},
+                             {"extreme": bool(cc.skewed(few, measures))}))
     return path
 
 
@@ -172,9 +175,9 @@ def _worth_predicting(df, targets, numbers, strong):
     return None
 
 
-def facts(path: list, rows: int, columns: list) -> str:
+def facts(path: list, rows: int, columns: list, suited: str = "") -> str:
     """What the language model gets: the measured findings, never rows."""
-    lines = [f"File: {rows:,} rows and {len(columns)} columns: {', '.join(map(str, columns[:25]))}.", "Verdict: The scan shows where to look. Nothing is proven yet.", "Suggested path:"]
+    lines = [f"File: {rows:,} rows and {len(columns)} columns: {', '.join(map(str, columns[:25]))}.", "Verdict: The scan shows where to look. Nothing is proven yet.", *([suited] if suited else []), "Suggested path:"]
     lines += [f"{i}. {s.title}: {s.found} Question: {s.learn}" for i, s in enumerate(path, 1)]
     return "\n".join(lines + ["Advice: Follow the path in this order."])
 

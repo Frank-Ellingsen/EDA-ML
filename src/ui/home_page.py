@@ -5,9 +5,9 @@ import psutil
 import streamlit as st
 
 from src import assistant as ai
-from src import infer, interpret, scan
+from src import infer, interpret, scan, suited
 from src.glossary import tip
-from src.ui import courses_page, facts, workflow_page
+from src.ui import courses_page, facts, suited_box, workflow_page
 from src.ui.cache import cache_data
 from src.ui.interpret_box import show
 from src.ui.navigation import HOME, MENU, go, link
@@ -58,11 +58,11 @@ def _start(key: tuple) -> None:
     threading.Thread(target=_ask, args=(key,), daemon=True).start()
 
 
-def _in_words(steps: list, df) -> None:
+def _in_words(steps: list, df, best: str) -> None:
     """The language model reads the scan. By itself after an upload, otherwise on request. The page can be used meanwhile."""
     found = ai.models()
     model = ai.suggest_model(found, psutil.virtual_memory().available, ai.loaded()) if found else None
-    about = scan.facts(steps, len(df), list(df.columns))
+    about = scan.facts(steps, len(df), list(df.columns), best)
     known = next((k for k in reversed(list(_READING)) if k[1] == about), None)
     if model is None and known is None:
         st.caption("Start Ollama to have the AI assistant explain the path in words. The path itself does not need it." if not found else "Too little free memory for the AI assistant to explain the path in words. The path itself does not need it.")
@@ -96,9 +96,10 @@ def render(df=None, name: str = "", table: str = "") -> None:
         b.metric("Columns", len(df.columns), help=tip("Columns"))
         c.metric("Numeric columns", len(facts.measures(df)), help=tip("Numeric"))
         d.metric("Missing values", f"{df.isna().to_numpy().mean():.1%}" if df.size else "–", help=tip("Missing values"))
-        st.subheader("Suggested path for this file", help=tip("H: Suggested path"))
         steps = path(df)
-        _in_words(steps, df)
+        advice = suited_box.render(df, table, steps)
+        st.subheader("Suggested path for this file", help=tip("H: Suggested path"))
+        _in_words(steps, df, suited.facts(advice))
         for i, step in enumerate(steps):
             with st.container(border=True):
                 a, b = st.columns([6, 2], vertical_alignment="center")
