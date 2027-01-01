@@ -46,3 +46,35 @@ FT-Visual Guide.pdf
 Time-Visuals.pdf
 knowledge base/
 Data Science/
+
+# Course datasets and notes, kept local: the terms for sharing them are unclear
+/data/AirPassengers.csv
+/data/Computers.csv
+/data/Movie_Ratings.xlsx
+/data/Popchip_Reviews.xlsx
+/data/Popchip_Reviews_Sentiment.xlsx
+/data/Restaurant_Ratings.xlsx
+/data/cereal.csv
+/data/childrens_books.csv
+/data/customers.csv
+/data/employee_data.csv
+/data/entertainment.xlsx
+/data/entertainment_clean.csv
+/data/entertainment_data_for_modeling.pkl
+/data/entertainment_pivot.csv
+/data/entertainment_pivot_clean.csv
+/data/fruit_nutrition.csv
+/data/fruit_ratings.csv
+/data/insurance.csv
+/data/lemonade_data.csv
+/data/madrid_weather.csv
+/data/movie_reviews.csv
+/data/movie_reviews_sentiment.csv
+/data/powerconsumption.csv
+/data/sf_clean.csv
+/data/student_grades.csv
+/data/taco_stands.csv
+/data/tripadvisor_reviews.csv
+/data/wholesale_clients.csv
+/ml_workflow.md
+/user test.md
