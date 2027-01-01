@@ -14,6 +14,10 @@ def workshop(saw: float = 4, lathe: float = 12, paint: float = 18, kind: str = o
                       (op.Limit("Saw hours", {"Chairs": 1}, op.AT_MOST, saw), op.Limit("Lathe hours", {"Tables": 2}, op.AT_MOST, lathe), op.Limit("Paint hours", {"Chairs": 3, "Tables": 2}, op.AT_MOST, paint)), "Margin")
 
 
+def two_services() -> op.Problem:
+    return op.Problem(op.MAX, (op.Decision("Visits", 40), op.Decision("Reports", 30)), (op.Limit("Field hours", {"Visits": 2, "Reports": 1}, op.AT_MOST, 100), op.Limit("Desk hours", {"Visits": 1, "Reports": 2}, op.AT_MOST, 80)), "Margin")
+
+
 def rounding() -> op.Problem:
     """The best plan without whole numbers is 3.75 and 2.25. Rounding it gives a plan that is worse or not possible."""
     return op.Problem(op.MAX, (op.Decision("Large jobs", 8, kind=op.WHOLE), op.Decision("Small jobs", 5, kind=op.WHOLE)), (op.Limit("People", {"Large jobs": 1, "Small jobs": 1}, op.AT_MOST, 6), op.Limit("Hours", {"Large jobs": 9, "Small jobs": 5}, op.AT_MOST, 45)), "Margin")
@@ -105,6 +109,18 @@ You want a high margin **and** little overtime. There are two honest ways:
 - **One at a time:** find the highest margin $z^*$ first. Then make overtime as small as possible, with at least a share $\alpha$ of the margin kept: $\text{margin} \ge \alpha z^*$.
 
 The second is often easier to explain: “we give up 5% of the margin to save this much overtime”.""", lambda: two_goals(50)),
+    ("8 · From words to a model", r"""
+*“A team sells visits and reports. A visit earns 40 and takes 2 hours in the field and 1 at the desk. A report earns 30 and takes 1 hour in the field and 2 at the desk. There are 100 field hours and 80 desk hours. What should the team sell?”*
+
+Ask three questions, in this order:
+
+1. **What can we choose?** The number of visits $v$ and reports $r$.
+2. **What is best?** The highest margin: $40v + 30r$.
+3. **What stops us?** Field: $2v + r \le 100$. Desk: $v + 2r \le 80$. And no negative numbers.
+
+**Check the answer by hand.** Both limits are used up where the two lines meet: $2v + r = 100$ and $v + 2r = 80$. Then read the worth of one more hour: that is the most the team should pay for an extra hour of each kind.
+
+**The usual mistakes:** a limit that everybody knows but nobody writes down, hours in one place and minutes in another, and a cost counted as income.""", two_services),
 ]
 
 

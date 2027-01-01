@@ -8,7 +8,7 @@ from src import optimize_store as store
 from test_app import clean, open_app
 
 LP, FIN, PRO, POR = "📐 Linear programming", "💰 Financial", "🛠️ Project", "📊 Portfolio"
-TASKS = [(FIN, "op_f_what", "Share a budget", "f_share"), (FIN, "op_f_what", "Cover a need at the lowest cost", "f_cover"), (FIN, "op_f_what", "Use scarce resources for the best margin", "f_margin"), (PRO, "op_p_what", "Staff each period", "p_staff"), (PRO, "op_p_what", "Finish earlier", "p_time"), (POR, "op_i_what", "Choose projects", "i_pick")]
+TASKS = [(FIN, "op_f_what", "Share a budget", "f_share"), (FIN, "op_f_what", "Cover a need at the lowest cost", "f_cover"), (FIN, "op_f_what", "Use scarce resources for the best margin", "f_margin"), (PRO, "op_p_what", "Staff each period", "p_staff"), (PRO, "op_p_what", "Finish earlier", "p_time"), (PRO, "op_p_what", "Assign jobs", "p_jobs"), (POR, "op_i_what", "Choose projects", "i_pick")]
 
 
 def page(tab, monkeypatch, home, dataset=None):
@@ -141,3 +141,49 @@ def test_filling_in_from_a_file(monkeypatch, tmp_path, task, key, renamed):
 def test_all_tabs_in_the_app(monkeypatch, tmp_path, dataset):
     for tab in (LP, FIN, PRO, POR):
         clean(page(tab, monkeypatch, tmp_path, dataset))
+
+
+def test_uncertain_costs_extra_limits_and_the_log(monkeypatch, tmp_path):
+    from src import decide_store
+    at = clean(page(POR, monkeypatch, tmp_path).run())
+    share = lambda: {m.label: m.value for m in at.metric}["Chance that the best plan costs too much"]
+    before = float(share().strip("%"))
+    at = clean(at.number_input(key="op_i_pick_high").set_value(200.0).run())
+    assert float(share().strip("%")) >= before
+    at.session_state["opt_now_i_pick_more"] = pd.DataFrame({"Limit": ["Leaders"], "Amount": [1.0]})
+    at.session_state["opt_round_i_pick_more"] += 1                   # as if it had been typed
+    at.session_state["opt_base_i_pick_more"] = at.session_state["opt_now_i_pick_more"]
+    at = clean(at.run())
+    assert "Leaders" in at.session_state["opt_now_i_pick"] and (at.session_state["opt_now_i_pick"].Leaders == 0).all()
+    at = clean(at.radio(key="op_i_pick_choice").set_value(decide_store.REJECTED).run())
+    at = at.button(key="btn_opt_log_i_pick").click().run()
+    assert "Write why" in at.error[0].value and decide_store.log().empty
+    at = clean(at.text_input(key="op_i_pick_why").set_value("Too early").run())
+    at = clean(at.button(key="btn_opt_log_i_pick").click().run())
+    assert decide_store.log().iloc[0].reason == "Too early"
+
+
+def test_a_model_saved_before_the_new_columns_still_opens(monkeypatch, tmp_path):
+    at = clean(page(POR, monkeypatch, tmp_path).run())
+    old = at.session_state["opt_now_i_pick"].drop(columns=["Cost low (%)", "Cost high (%)"])
+    at.session_state["opt_base_i_pick"] = old
+    at.session_state["opt_now_i_pick"] = old
+    at.session_state["opt_round_i_pick"] += 1
+    at = clean(at.run())
+    assert "The best plan" in text(at) and not at.info
+
+
+def test_curves_and_how_it_works(monkeypatch, tmp_path):
+    at = page(LP, monkeypatch, tmp_path)
+    at.session_state["frame"] = pd.DataFrame({"qz": np.arange(40) % 8 * 10 + 50.0, "vv": 900 - 4.0 * (np.arange(40) % 8 * 10 + 50) + np.random.default_rng(0).normal(0, 9, 40)})
+    at = clean(at.run())
+    at = clean(at.radio(key="op_l_what").set_value("Curves and prices").run())
+    at = clean(at.number_input(key="op_l_c_most").set_value(10.0).run())
+    assert "One more unit of room is worth" in text(at)
+    at = clean(at.radio(key="op_l_curve").set_value("The best price when demand falls").run())
+    assert at.metric[0].label == "Best price"
+    at = clean(at.toggle(key="op_l_p_file").set_value(True).run())
+    at = clean(at.selectbox(key="op_l_p_price").select("qz").run())
+    assert abs(float(at.metric[0].value) - (900 / 4 + 20) / 2) < 4
+    at = clean(at.radio(key="op_l_what").set_value("How solvers work").run())
+    assert "branch and bound" in text(at)

@@ -11,11 +11,13 @@ from src import optimize as op
 from src import optimize_export as ox
 from src import optimize_lessons as ol
 from src import optimize_models as om
+from src import optimize_risk as ri
 from src import optimize_store as store
 from src import powerbi_project as pb
 from src import viz_style as ft
 from src import viz_time as vt
 from src.glossary import tip
+from src.ui import optimize_more as more
 from src.ui.cache import cache_data
 from src.ui.lazy_tabs import lazy_tabs
 
@@ -240,6 +242,7 @@ def _more(p, key, s, title, scenarios, found, typed) -> None:
         st.button("Save the model", key=f"btn_opt_save_{key}", on_click=_save, args=(key, name, title, p, scenarios, found, everything), help=tip("btn_opt_save"))
         if said := st.session_state.pop(f"opt_saved_{key}", None):
             (st.success if said[0] else st.error)(said[1])
+    more.decision(key, title, p.measure, s)
 
 
 def _save(key: str, name: str, *what) -> None:
@@ -344,7 +347,7 @@ def _learn() -> None:
     s = _compared(p, {})[1]["As it is"]
     if n != 6:
         st.markdown("**The answer**\n" + "\n".join(f"- {t}" for t in op.words(s)))
-    if n == 0 and s.solved:
+    if n in (0, 7) and s.solved:
         _area(p, s)
     elif n == 1:
         st.dataframe(ol.corners(p), hide_index=True, width="stretch")
@@ -421,8 +424,9 @@ def _fill(key: str, df) -> None:
 
 
 def _linear(df) -> None:
-    if st.radio("What do you want to do?", [LEARN, OWN], horizontal=True, key="op_l_what", help=tip("op_l_what")) == LEARN:
-        _learn()
+    what = st.radio("What do you want to do?", [LEARN, OWN, more.CURVE, more.HOW], horizontal=True, key="op_l_what", help=tip("op_l_what"))
+    if what != OWN:
+        {LEARN: _learn, more.CURVE: lambda: more.curves(df), more.HOW: more.how}[what]()
         return
     p = ol.workshop()
     _own("l_own", OWN, None, "Margin", _options(p), _limits(p), df, "Worth per unit")
@@ -497,10 +501,8 @@ def _share(df) -> None:
 
 # ---- 3. Project -------------------------------------------------------------------
 def _project(df) -> None:
-    if st.radio("What do you want to plan?", [STAFF, TIME], horizontal=True, key="op_p_what", help=tip("op_p_what")) == STAFF:
-        _staffing()
-    else:
-        _schedule()
+    what = st.radio("What do you want to plan?", [STAFF, TIME, more.JOBS], horizontal=True, key="op_p_what", help=tip("op_p_what"))
+    {STAFF: _staffing, TIME: _schedule, more.JOBS: more.jobs}[what]()
 
 
 def _staffing() -> None:
@@ -585,17 +587,27 @@ def _choose() -> None:
     a, b = st.columns(2)
     first = a.number_input("Money available in year 1", min_value=0.0, value=500.0, step=10.0, key=f"op_{key}_y1", help=tip("op_i_money"))
     second = b.number_input("Money available in year 2", min_value=0.0, value=300.0, step=10.0, key=f"op_{key}_y2", help=tip("op_i_money"))
-    start = pd.DataFrame({"Project": ["New system", "Training", "Solar roof", "Heat pump", "Web shop", "Warehouse"], "Value": [180.0, 60, 90, 110, 140, 200], "Cost year 1": [200.0, 40, 120, 150, 110, 260], "Cost year 2": [80.0, 20, 10, 20, 90, 120], "Must": [False] * 6, "Needs": [None, "New system", None, None, "New system", None], "Only one of": [None, None, "Energy", "Energy", None, None]})
-    t = _table(key, start, {"Project": _text("Project", "Each needs its own name."), "Value": _number("Value", "Net present value, or a score you have agreed on. Must already have the costs taken out."), "Cost year 1": _number("Cost year 1", "0 if it costs nothing that year."), "Cost year 2": _number("Cost year 2", "0 if it costs nothing that year."), "Must": st.column_config.CheckboxColumn("Must be done", help="Such as a legal requirement."), "Needs": _text("Needs", "Another project that must be chosen too. Use ; between several."), "Only one of": _text("Only one of", "Give alternatives the same word, and at most one of them is chosen.")})
-    p = _try(lambda: om.choose(t, {"Cost year 1": first, "Cost year 2": second}))
+    start = pd.DataFrame({"Project": ["New system", "Training", "Solar roof", "Heat pump", "Web shop", "Warehouse"], "Value": [180.0, 60, 90, 110, 140, 200], "Cost year 1": [200.0, 40, 120, 150, 110, 260], "Cost year 2": [80.0, 20, 10, 20, 90, 120], "Must": [False] * 6, "Needs": [None, "New system", None, None, "New system", None], "Only one of": [None, None, "Energy", "Energy", None, None], ri.LOW: [np.nan] * 6, ri.HIGH: [50.0, np.nan, np.nan, np.nan, 60, np.nan]})
+    with st.expander("More limits, such as people or hours"):
+        extra = _table(f"{key}_more", pd.DataFrame({"Limit": pd.Series(dtype=object), "Amount": pd.Series(dtype=float)}), {"Limit": _text("Limit", "Such as Project managers. It becomes a column in the table below, where you type what each project needs."), "Amount": _number("Amount", "How much there is.", min_value=0)})
+        st.caption("Each limit becomes a column in the table below.")
+    extra = {str(r["Limit"]).strip(): float(r["Amount"]) for r in extra.dropna().to_dict("records") if str(r["Limit"]).strip() and str(r["Limit"]).strip() not in start}
+    now = st.session_state.get(f"opt_now_{key}", st.session_state.get(f"opt_base_{key}", start))
+    wanted = [*(c for c in now if c in start), *extra]
+    if list(now.columns) != wanted:
+        _set(key, now.reindex(columns=wanted).fillna(dict.fromkeys([c for c in extra if c not in now], 0.0)))
+    t = _table(key, start, {**{c: _number(c, "How much of this limit the project needs.") for c in extra}, ri.LOW: _number(ri.LOW, "How much cheaper it can be. Empty uses the common number below."), ri.HIGH: _number(ri.HIGH, "How much more expensive it can be. Empty uses the common number below."), "Project": _text("Project", "Each needs its own name."), "Value": _number("Value", "Net present value, or a score you have agreed on. Must already have the costs taken out."), "Cost year 1": _number("Cost year 1", "0 if it costs nothing that year."), "Cost year 2": _number("Cost year 2", "0 if it costs nothing that year."), "Must": st.column_config.CheckboxColumn("Must be done", help="Such as a legal requirement."), "Needs": _text("Needs", "Another project that must be chosen too. Use ; between several."), "Only one of": _text("Only one of", "Give alternatives the same word, and at most one of them is chosen.")})
+    p = _try(lambda: om.choose(t, {"Cost year 1": first, "Cost year 2": second, **{c: v for c, v in extra.items() if c in t}}))
     if not p:
         return
 
     def show(s):
         d = t.dropna(subset=["Project"]).assign(Chosen=lambda x: x.Project.astype(str).str.strip().map(s.plan).map({1.0: "Yes", 0.0: "No"}))
-        st.dataframe(d[["Project", "Chosen", "Value", "Cost year 1", "Cost year 2"]].sort_values(["Chosen", "Value"], ascending=False), hide_index=True, width="stretch")
+        st.dataframe(d[["Project", "Chosen", "Value", "Cost year 1", "Cost year 2", *extra]].sort_values(["Chosen", "Value"], ascending=False), hide_index=True, width="stretch")
         st.caption("The best choice is not always the projects with the highest value, or the highest value per cost, since they must fit together within the money.")
-    _result(p, key, PICK, _typed([key], [f"op_{key}_y1", f"op_{key}_y2"]), show)
+        more.uncertain(p, s, t, key)
+        st.subheader("If you have more or less")
+    _result(p, key, PICK, _typed([key, f"{key}_more"], [f"op_{key}_{k}" for k in ("y1", "y2", "low", "high", "together", "sure")]), show)
 
 
 def _wide(df) -> tuple | None:
@@ -676,6 +688,7 @@ def _spread(df) -> None:
     fig.tight_layout()
     _draw(fig)
     st.caption("Calculated from what has happened. Past returns do not promise future returns. Costs, tax and currency are not included.")
+    more.variance(returns, w, most, level)
     with st.expander("All the portfolios on the line"):
         st.dataframe(front.rename(columns={"Return": "Average return (%)", "Risk": "Average loss in the worst periods (%)"}).round(4), hide_index=True, width="stretch")
     weights = {"Chosen": w, "Equal parts": equal, "Safest": front[w.index].iloc[0], "Highest return": front[w.index].iloc[-1]}
