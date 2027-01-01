@@ -12,6 +12,7 @@ MENU = {
     "Prepare": {
         "Connect files": ("hub", "Joins several files, such as sales, products and customers, into one table. Skip it when you only have one file."),
         "Data quality": ("fact_check", "Finds missing values, outliers and odd spellings, and describes each column. Do this first with a new file."),
+        "Regex tools": ("regular_expression", "Finds, cleans and pulls out text with patterns, from pasted text, uploaded files or the open file. Runs on this machine."),
     },
     "Explore": {
         "Dashboard": ("dashboard", "Key figures and charts that build themselves from the open file. Click a bar to filter the rest. Needs a numeric column."),
@@ -44,7 +45,7 @@ MENU = {
 }
 PAGES = [p for pages in MENU.values() for p in pages]
 ABOUT = {p: about for pages in MENU.values() for p, about in pages.items()}
-NO_DATA_NEEDED = {HOME, "Courses", "Connect files", "Monitoring", "AI assistant", "Glossary"}
+NO_DATA_NEEDED = {HOME, "Courses", "Regex tools", "Connect files", "Monitoring", "AI assistant", "Glossary"}
 
 
 # Fingers need larger targets than a mouse pointer. Only on narrow screens, so a laptop keeps its compact menu

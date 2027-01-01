@@ -47,7 +47,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, excel_page, facts, kaggle_page, model_page, monitoring_page, powerbi_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, excel_page, facts, kaggle_page, model_page, monitoring_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, stats_page, text_page,
     ab_page, dashboard_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
@@ -113,6 +113,8 @@ elif not active_file_path:
         home_page.render()
     elif page == "AI assistant":
         assistant_page.render(None, "")
+    elif page == "Regex tools":
+        regex_page.render(None, "")
     else:
         st.info("This page needs data. Choose a file under **Dataset** in the menu on the left, or upload one.")
 
@@ -1740,6 +1742,9 @@ else:
 
     elif page == "AI assistant":
         assistant_page.render(df_clean, os.path.basename(active_file_path))
+
+    elif page == "Regex tools":
+        regex_page.render(df_clean, os.path.basename(active_file_path))
 
     elif page == "Dashboard":
         dashboard_page.render(df_clean, table_key, os.path.basename(active_file_path))
