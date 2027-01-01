@@ -186,7 +186,21 @@ def run_nmf_topic_modeling(series: pd.Series, n_topics=3, top_n_words=8, max_fea
     dominant_topics = topic_matrix.argmax(axis=1)
     df_docs = pd.DataFrame({
         "Text": clean_series,
-        "Assigned_Topic": [f"Topic {t + 1}" for t in dominant_topics]
+        "Assigned_Topic": [f"Topic {t + 1}" if known else "No topic" for t, known in zip(dominant_topics, topic_matrix.max(axis=1) > 0)]
     }, index=clean_series.index)
 
     return df_topics, df_docs, nmf, tfidf
+
+
+# =============================================================================
+# 4. THE RESULTS AS COLUMNS
+# =============================================================================
+def sentiment_column(result: pd.DataFrame) -> pd.Series:
+    """The score per row. Empty where no word is in the list: unknown is not the same as neutral."""
+    return result["Compound"].where(result["Pos_Words"] + result["Neg_Words"] > 0).astype(float)
+
+
+def topic_column(topics: pd.DataFrame, docs: pd.DataFrame, words: int = 3) -> pd.Series:
+    """The topic per row, named after its most important words. Empty for texts that share no words with the topics."""
+    names = {t: f"{t}: {', '.join(k.split(', ')[:words])}" for t, k in zip(topics["Topic"], topics["Top Keywords"])}
+    return docs["Assigned_Topic"].map(names)

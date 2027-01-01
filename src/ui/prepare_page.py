@@ -12,6 +12,7 @@ from src.ui import bin_page, pivot_page
 from src.ui.cache import cache_data, table_key
 
 MOST_CHOICES = 2_000
+GROUPS_FROM, TEXT_FROM = "Machine learning", "Text analysis"        # the pages that make new columns
 
 
 def _choices(path: str) -> dict:
@@ -95,25 +96,25 @@ def table_name(path: str) -> str:
 
 def _labelled(df, c: dict, table: str, place):
     """`df` with the groups found under Machine learning as columns. They are left out when the values they were made from have changed."""
-    old = []
+    old = {}
     for mark in c.get("labels", []):
         if mark["table"] == table and all(x in df for x in mark["made_from"]) and table_key(df[mark["made_from"]]) == mark["key"]:
             df = df.assign(**{mark["name"]: mark["values"].reindex(df.index)})
         elif mark["table"] == table:
-            old.append(mark["name"])
-    shown = [m["name"] for m in c.get("labels", []) if m["name"] in df]
-    if shown:
-        place.caption(f"🏷️ Groups as columns: {', '.join(shown)}. See Machine learning.")
-    if old:
-        place.warning(f"{', '.join(old)} is not in use: the values it was made from have changed. Find the groups again.")
+            old.setdefault(mark["page"], []).append(mark["name"])
+    for page, what in ((GROUPS_FROM, "🏷️ Groups as columns"), (TEXT_FROM, "📝 Columns made from text")):
+        if shown := [m["name"] for m in c.get("labels", []) if m["name"] in df and m["page"] == page]:
+            place.caption(f"{what}: {', '.join(shown)}. See {page}.")
+        if page in old:
+            place.warning(f"{', '.join(old[page])} is not in use: the values it was made from have changed. Make it again under {page}.")
     return df
 
 
-def add_label(path: str, name: str, df, values: pd.Series, made_from: list) -> None:
-    """Adds one column with groups to the whole app, or replaces the one with the same name."""
+def add_label(path: str, name: str, df, values: pd.Series, made_from: list, page: str = GROUPS_FROM) -> None:
+    """Adds one column that the app has made to all the pages, or replaces the one with the same name. Numbers stay numbers. `page` is where it was made."""
     c = _choices(path)
     c["labels"] = [m for m in c.get("labels", []) if m["name"] != name or m["table"] != table_name(path)]
-    c["labels"].append({"name": name, "values": values.astype("category"), "made_from": list(made_from), "key": table_key(df[list(made_from)]), "table": table_name(path)})
+    c["labels"].append({"name": name, "values": values if pd.api.types.is_numeric_dtype(values) else values.astype("category"), "page": page, "made_from": list(made_from), "key": table_key(df[list(made_from)]), "table": table_name(path)})
 
 
 def remove_label(path: str, name: str) -> None:
@@ -121,9 +122,9 @@ def remove_label(path: str, name: str) -> None:
     c["labels"] = [m for m in c.get("labels", []) if m["name"] != name]
 
 
-def labels(path: str) -> dict:
-    """name -> the columns the groups were made from."""
-    return {m["name"]: tuple(m["made_from"]) for m in _choices(path).get("labels", []) if m["table"] == table_name(path)}
+def labels(path: str, page: str | None = None) -> dict:
+    """name -> the columns it was made from. `page` gives only those made there."""
+    return {m["name"]: tuple(m["made_from"]) for m in _choices(path).get("labels", []) if m["table"] == table_name(path) and page in (None, m["page"])}
 
 
 def missing_choices(path: str) -> dict:

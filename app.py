@@ -26,8 +26,6 @@ from src.machine_learning import (
 )
 from src.nlp_engine import (
     build_dtm_matrix,
-    analyze_lexicon_sentiment,
-    run_nmf_topic_modeling
 )
 from src.feature_engineering import (
     apply_math_calculation,
@@ -1531,57 +1529,9 @@ else:
                             st.error(f"Error while vectorizing the text: {e}")
 
         with tab_nlp_sent:
-            st.subheader("2. Lexicon & Rule-Based Sentiment Analysis", help=tip("Sentiment"))
-            if not text_cols:
-                st.warning("No text columns found.")
-            else:
-                selected_sent_col = st.selectbox("Choose text column for sentiment analysis", text_cols, key="nlp_sent_text_col",
-                    help=tip("Sentiment"))
-                if st.button("🚀 Run sentiment analysis", key="btn_run_sentiment", help=tip("btn_run_sentiment")):
-                    with st.spinner("Analysing text sentiment..."):
-                        try:
-                            text_series = df_clean[selected_sent_col].dropna().astype(str)
-                            sent_df, fig_sent = analyze_lexicon_sentiment(text_series)
-                            covered = ((sent_df['Pos_Words'] + sent_df['Neg_Words']) > 0).mean()
-                            
-                            st.success("Sentiment analysis finished!")
-                            (st.warning if covered < 0.5 else st.caption)(
-                                f"{covered:.0%} of the texts contain words from the built-in English word list. "
-                                "The rest are shown as neutral because the words are unknown, not because the text is neutral.")
-                            st.pyplot(fig_sent)
-                            
-                            st.write("#### 📊 Sentiment distribution")
-                            st.dataframe(sent_df['Sentiment'].value_counts().reset_index())
-
-                            st.write("#### 📄 Results with polarity score")
-                            st.dataframe(sent_df.head(20), use_container_width=True)
-                        except Exception as e:
-                            st.error(f"Error in the sentiment analysis: {e}")
-
+            text_page.render_sentiment(df_clean, text_cols, data_key)
         with tab_nlp_topic:
-            st.subheader("3. Topic Modeling (Non-Negative Matrix Factorization - NMF)", help=tip("Topic model"))
-            if not text_cols:
-                st.warning("No text columns found.")
-            else:
-                col_top1, col_top2 = st.columns(2)
-                selected_topic_col = col_top1.selectbox("Choose text column for finding topics", text_cols, key="nlp_topic_text_col",
-                    help=tip("Topic model"))
-                n_topics_val = col_top2.slider("Number of topics", 2, 10, 3, key="nlp_n_topics", help=tip("nlp_n_topics"))
-
-                if st.button("🚀 Run topic modeling (NMF)", key="btn_run_topic", help=tip("btn_run_topic")):
-                    with st.spinner("Finding recurring topics in the text..."):
-                        try:
-                            text_series = df_clean[selected_topic_col].dropna().astype(str)
-                            topics_summary, doc_topics, _, _ = run_nmf_topic_modeling(text_series, n_topics=n_topics_val)
-
-                            st.success(f"Found {n_topics_val} recurring topics!")
-                            st.write("#### 🏷️ Topics and their key words")
-                            st.dataframe(topics_summary, use_container_width=True)
-
-                            st.write("#### 📄 Documents with their main topic")
-                            st.dataframe(doc_topics.head(20), use_container_width=True)
-                        except Exception as e:
-                            st.error(f"Error in the topic modeling: {e}")
+            text_page.render_topics(df_clean, text_cols, data_key)
 
     # =========================================================================
     # TIME SERIES ANALYSIS & FORECASTING
