@@ -9,7 +9,7 @@ import pandas as pd
 
 from src import infer, reader
 
-CLEAN_VERSION = 5   # raise when the cleaning rules change, so old cache files are ignored
+CLEAN_VERSION = 6   # raise when the cleaning rules change, so old cache files are ignored
 
 
 def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
@@ -77,7 +77,7 @@ def run_cleaning_pipeline(file_path: str, plan: reader.Layout | None = None):
     cache_dir = os.path.join(os.path.dirname(file_path), "cache")
     os.makedirs(cache_dir, exist_ok=True)
     stem = os.path.join(cache_dir, f"{os.path.basename(file_path)}.")
-    chosen = f".{hashlib.sha256(repr((plan.sheet, plan.header)).encode()).hexdigest()[:8]}" if plan and plan.chosen else ""
+    chosen = f".{hashlib.sha256(repr((plan.sheet, plan.header, plan.table)).encode()).hexdigest()[:8]}" if plan and plan.chosen else ""
     base = f"{stem}{digest}{chosen}.v{CLEAN_VERSION}"
     files = [f"{base}.clean.parquet", f"{base}.duplicates.parquet"]
     if all(os.path.exists(p) for p in files):

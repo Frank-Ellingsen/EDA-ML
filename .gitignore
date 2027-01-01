@@ -76,5 +76,90 @@ Data Science/
 /data/taco_stands.csv
 /data/tripadvisor_reviews.csv
 /data/wholesale_clients.csv
+/data/*.xlsm
+/data/Airline_Costs.xlsx
+/data/Analysis ToolPak.csv
+/data/Birth_Weights.xlsx
+/data/Box & Whisker.csv
+/data/CLT_Proof.xlsx
+/data/Calculating Probabilities.csv
+/data/Car_Speeds.xlsx
+/data/Categorical Distributions.csv
+/data/Central Tendency.csv
+/data/Coefficient of Variation.csv
+/data/Conclusion.csv
+/data/Confidence Intervals (d).csv
+/data/Confidence Intervals (p).csv
+/data/Confidence Intervals (p1-p2).csv
+/data/Confidence Intervals (t).csv
+/data/Confidence Intervals (x1-x2).csv
+/data/Confidence Intervals (z).csv
+/data/Correlation.csv
+/data/Dependent Samples.csv
+/data/Empirical Rule.csv
+/data/Estimating Values.csv
+/data/Excel_Statistics.xlsx
+/data/Excel_Statistics_COMPLETE.xlsx
+/data/Frequency Distributions.csv
+/data/Histograms.csv
+/data/Homoskedasticity.csv
+/data/Hypothesis Test.csv
+/data/Hypothesis Tests (Two Tail).csv
+/data/Hypothesis Tests (d).csv
+/data/Hypothesis Tests (p).csv
+/data/Hypothesis Tests (x1-x2).csv
+/data/Independent Samples.csv
+/data/LP+-+Ex3+-+Power+generation+multiperiod (1).xlsx
+/data/Linear Regression Model.csv
+/data/Linear Regression.csv
+/data/Linear Relationships.csv
+/data/MILP+-+Ex3+-+Routing+Problem.xlsx
+/data/MILP+-+Ex4+-+Large+Routing+-+solution.xlsx
+/data/MINLP+-+Ex1+-+Base+Case.xlsx
+/data/MINLP+-+Ex2+-+Production+Cost.xlsx
+/data/Maintenance+planning+-+data (1).xlsx
+/data/Maintenance+planning+-+solution.xlsx
+/data/Margin of Error.csv
+/data/MathModeling+-+Ex5+-+Construction (1).xlsx
+/data/MathModeling+-+Ex6+-+Construction+with+dependency (1).xlsx
+/data/MathModeling+-+Ex7+-+Jobs (1).xlsx
+/data/Mean, Median, Mode.csv
+/data/Min, Max, Range.csv
+/data/Model Evaluation.csv
+/data/Multiple Linear Regression.csv
+/data/NORM.DIST.csv
+/data/NORM.INV.csv
+/data/NORM.S.DIST.csv
+/data/NORM.S.INV.csv
+/data/Normal Curve.csv
+/data/Normal Distribution.csv
+/data/Normal Distributions.csv
+/data/Null & Alternative Hypothesis.csv
+/data/Numerical Distributions.csv
+/data/OPF+-+data.xlsx
+/data/OPF+-+solution.xlsx
+/data/One Tail Hypothesis Test.csv
+/data/P-Value.csv
+/data/Pizza_Sales.xlsx
+/data/Practical+-+revenue.xlsx
+/data/Predictions.csv
+/data/Proportions.csv
+/data/Quartiles & IQR.csv
+/data/R-Squared.csv
+/data/RAW DATA.csv
+/data/Scatterplots.csv
+/data/Significance Level.csv
+/data/Skew.csv
+/data/Standard Error.csv
+/data/T Distribution.csv
+/data/TABLE OF CONTENTS.csv
+/data/Template+-+Example+data+only.xlsx
+/data/Template+-+Example.xlsx
+/data/Template+-+Solution+Example.xlsx
+/data/Test Statistic.csv
+/data/Treatment_Results.xlsx
+/data/Variability.csv
+/data/Variance & Std Dev.csv
+/data/Z-Scores.csv
 /ml_workflow.md
 /user test.md

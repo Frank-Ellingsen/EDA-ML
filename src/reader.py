@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from src import infer
+from src import infer, sheet_tables
 
+LARGE = 20_000_000    # bytes; a larger file is a table and not a worksheet
 SAMPLE = 200          # rows used to work out the layout
 SEPARATORS = ",;\t|"
 NAMES = {",": "comma", ";": "semicolon", "\t": "tab", "|": "vertical bar"}
@@ -35,10 +36,15 @@ class Layout:
     skipped: list = field(default_factory=list)       # line numbers with more fields than there are columns
     chosen: bool = False                 # someone picked the sheet or the header row
     plain: bool = True                   # names on the first line and nothing odd
+    tables: list = field(default_factory=list)        # several tables on the sheet, the largest first
+    table: int | None = None             # which of them is read. None: the whole sheet
 
     def notes(self) -> list:
         """What is worth telling about how the file was read. Empty for an ordinary file."""
         out = [f"sheet “{self.sheet}” of {len(self.sheets)}"] if len(self.sheets) > 1 else []
+        if self.table is not None:
+            out.append(f"table {self.table + 1} of {len(self.tables)} on the sheet, with {self.tables[self.table].label}" if len(self.tables) > 1 else "the table alone, without the notes beside it")
+            return out
         if self.header == 0:
             out.append("no column names in the file, so they are called Column 1, Column 2 and so on")
         elif self.header > 1:
@@ -191,7 +197,21 @@ def _separator(text: str) -> str:
     return best
 
 
-def _csv_layout(path, header) -> Layout:
+def _pick(out: Layout, rows: list, table: int | None) -> None:
+    """Finds the tables when the sheet has several. `table` is someone's choice, -1 for the whole sheet."""
+    import sys
+    out.tables = sheet_tables.find(rows, sys.modules[__name__])
+    if out.tables and table != -1:
+        out.table = table if table is not None and table < len(out.tables) else 0
+        out.header, out.plain = out.tables[out.table].header, False
+
+
+def _csv_grid(path, plan: Layout) -> list:
+    with open(path, encoding=plan.encoding, newline="") as f:
+        return _rows(f, plan.separator)
+
+
+def _csv_layout(path, header, table=None) -> Layout:
     out = Layout(encoding=_encoding(path))
     with open(path, encoding=out.encoding, newline="") as f:
         start = f.read(1 << 18)
@@ -219,11 +239,18 @@ def _csv_layout(path, header) -> Layout:
                     out.skipped.append(reader.line_num)
     first = next((i for i, r in enumerate(rows, 1) if r), 1)
     out.plain = out.header == first and not longer and len(names) == out.width
+    if header is None and os.path.getsize(path) < LARGE:
+        _pick(out, _csv_grid(path, out), table)
     return out
 
 
 def _read_csv(path, plan: Layout) -> pd.DataFrame:
     options = {"skipinitialspace": True, "low_memory": False, "float_precision": "round_trip"}
+    if plan.table is not None:
+        clean = io.StringIO(newline="")
+        sheet_tables.cut(_csv_grid(path, plan), plan.tables[plan.table]).to_csv(clean, index=False)
+        clean.seek(0)
+        return pd.read_csv(clean, **options, skip_blank_lines=False)
     if plan.plain:
         return pd.read_csv(path, sep=plan.separator, encoding=plan.encoding, **options)
     clean = io.StringIO(newline="")
@@ -248,7 +275,11 @@ def _top(book, sheet) -> list:
     return book.parse(sheet, header=None, nrows=SAMPLE).astype(object).to_numpy().tolist()
 
 
-def _excel_layout(book, sheet, header) -> Layout:
+def _excel_grid(book, sheet) -> list:
+    return book.parse(sheet, header=None).astype(object).to_numpy().tolist()
+
+
+def _excel_layout(book, sheet, header, table=None) -> Layout:
     out = Layout(sheets=list(book.sheet_names))
     if sheet in out.sheets:
         out.sheet = sheet
@@ -262,10 +293,36 @@ def _excel_layout(book, sheet, header) -> Layout:
     out.header = _find_header(rows) if header is None else min(int(header), len(rows))
     out.width = max(map(len, rows))
     out.plain = out.header == 1
+    size = (book.book[out.sheet].max_row or 0) * (book.book[out.sheet].max_column or 0) if hasattr(book.book, "sheetnames") else 0
+    if header is None and size <= sheet_tables.MOST_CELLS:
+        _pick(out, _excel_grid(book, out.sheet), table)
+        if sheet not in out.sheets and len(out.sheets) > 1 and (out.tables or _sparse(_top(book, out.sheet))):        # a worksheet: another sheet may hold more data
+            best = max(out.sheets, key=lambda s: _amount(book, s))
+            if best != out.sheet:
+                return _excel_layout(book, best, None)
     return out
 
 
+def _sparse(rows: list) -> bool:
+    """Mostly empty cells: notes spread over the sheet, and not a table."""
+    filled = [[not _empty(v) for v in r] for r in rows]
+    used = [i for i in range(max(map(len, filled), default=0)) if any(i < len(r) and r[i] for r in filled)]
+    return bool(used) and sum(map(sum, filled)) < 0.3 * len(used) * sum(map(any, filled))
+
+
+def _amount(book, sheet) -> int:
+    """Filled cells in the largest table of a sheet, from the first rows."""
+    import sys
+    rows = _top(book, sheet)
+    if sum(any(not _empty(v) for v in r) for r in rows) < 2:
+        return 0
+    found = sheet_tables.find(rows, sys.modules[__name__])
+    return found[0].cells if found else sum(not _empty(v) for r in rows for v in r)
+
+
 def _read_excel(book, plan: Layout) -> pd.DataFrame:
+    if plan.table is not None:
+        return sheet_tables.cut(_excel_grid(book, plan.sheet), plan.tables[plan.table]).infer_objects()
     if plan.plain:
         return book.parse(plan.sheet)
     rows = _top(book, plan.sheet)
@@ -291,22 +348,22 @@ def _refuse_brotli(path) -> None:
 
 
 # ---- All kinds --------------------------------------------------------------
-def layout(path, sheet: str | None = None, header: int | None = None) -> Layout:
-    """How the file is built. `sheet` and `header` (row number, 0 for none) replace what is worked out."""
+def layout(path, sheet: str | None = None, header: int | None = None, table: int | None = None) -> Layout:
+    """How the file is built. `sheet`, `header` (row number, 0 for none) and `table` (-1 for the whole sheet) replace what is worked out."""
     path = str(path)
     kind = os.path.splitext(path)[1].lower()
     if os.path.getsize(path) == 0:
         raise ValueError("The file is empty.")
     if kind == ".csv":
-        out = _csv_layout(path, header)
+        out = _csv_layout(path, header, table)
     elif kind in (".xlsx", ".xls"):
         with pd.ExcelFile(path) as book:
-            out = _excel_layout(book, sheet, header)
+            out = _excel_layout(book, sheet, header, table)
     elif kind == ".parquet":
         return Layout()
     else:
         raise ValueError(f"Unsupported file format: {kind}")
-    out.chosen = sheet is not None or header is not None
+    out.chosen = sheet is not None or header is not None or table is not None
     return out
 
 
