@@ -17,7 +17,7 @@ import regex
 
 ROOT = Path(__file__).resolve().parents[1]
 SECONDS, MOST_BYTES, SHOWN, MOST_MATCHES = 5, 50_000_000, 20_000, 200_000
-TEXT_TYPES, TABLE_TYPES = ("txt", "log", "md", "json", "xml", "html", "htm", "sql", "py", "pdf"), ("csv", "tsv", "xlsx", "parquet")
+TEXT_TYPES, TABLE_TYPES = ("txt", "log", "md", "json", "xml", "html", "htm", "sql", "py", "pdf"), ("csv", "tsv", "xlsx", "xlsm", "parquet")
 REPLACE, EXTRACT, KEEP, DROP = "Replace", "Keep only the matches", "Keep lines with a match", "Remove lines with a match"
 KINDS = {REPLACE: "Every match is replaced. Leave the new text empty to remove it", EXTRACT: "The text becomes one line per match", KEEP: "Lines without a match are removed", DROP: "Lines with a match are removed"}
 FLAGS = {"Ignore case": regex.IGNORECASE, "^ and $ on every line": regex.MULTILINE, ". also matches line breaks": regex.DOTALL}

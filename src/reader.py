@@ -279,14 +279,23 @@ def _excel_grid(book, sheet) -> list:
     return book.parse(sheet, header=None).astype(object).to_numpy().tolist()
 
 
+def _open_sheets(book) -> list:
+    """The sheets to choose between: those that can be seen and hold something. Hidden ones are often menus or lists for the macros."""
+    names = list(book.sheet_names)
+    if len(names) < 2:
+        return names
+    seen = [s for s in names if getattr(book.book[s], "sheet_state", "visible") == "visible" and any(not _empty(v) for r in _top(book, s) for v in r)]
+    return seen or names
+
+
 def _excel_layout(book, sheet, header, table=None) -> Layout:
     out = Layout(sheets=list(book.sheet_names))
     if sheet in out.sheets:
         out.sheet = sheet
     else:                                # the sheet with most cells that holds a table
         size = {s: (book.book[s].max_row or 0) * (book.book[s].max_column or 0) for s in out.sheets} if len(out.sheets) > 1 else {}
-        order = sorted(out.sheets, key=lambda s: -size.get(s, 0))
-        out.sheet = next((s for s in order if sum(any(not _empty(v) for v in r) for r in _top(book, s)) > 1), out.sheets[0])
+        order = sorted(_open_sheets(book), key=lambda s: -size.get(s, 0))
+        out.sheet = next((s for s in order if sum(any(not _empty(v) for v in r) for r in _top(book, s)) > 1), order[0])
     rows = _top(book, out.sheet)
     if not any(not _empty(v) for r in rows for v in r):
         raise ValueError(f"The sheet {out.sheet} is empty.")
@@ -297,7 +306,7 @@ def _excel_layout(book, sheet, header, table=None) -> Layout:
     if header is None and size <= sheet_tables.MOST_CELLS:
         _pick(out, _excel_grid(book, out.sheet), table)
         if sheet not in out.sheets and len(out.sheets) > 1 and (out.tables or _sparse(_top(book, out.sheet))):        # a worksheet: another sheet may hold more data
-            best = max(out.sheets, key=lambda s: _amount(book, s))
+            best = max(_open_sheets(book), key=lambda s: _amount(book, s))
             if best != out.sheet:
                 return _excel_layout(book, best, None)
     return out
@@ -356,7 +365,7 @@ def layout(path, sheet: str | None = None, header: int | None = None, table: int
         raise ValueError("The file is empty.")
     if kind == ".csv":
         out = _csv_layout(path, header, table)
-    elif kind in (".xlsx", ".xls"):
+    elif kind in (".xlsx", ".xlsm", ".xls"):       # macros are never run, only the cells are read
         with pd.ExcelFile(path) as book:
             out = _excel_layout(book, sheet, header, table)
     elif kind == ".parquet":

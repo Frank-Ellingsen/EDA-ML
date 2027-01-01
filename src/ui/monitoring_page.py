@@ -67,7 +67,7 @@ def scoring_tab():
         help=tip("score_model"))
     if options[model_id]["status"] != "approved":
         st.warning("The model is not approved. Use the result for testing only.")
-    file = st.file_uploader("New dataset (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_unseen_file",
+    file = st.file_uploader("New dataset (CSV, XLSX, Parquet)", type=["csv", "xlsx", "xlsm", "parquet"], key="uploader_unseen_file",
         help=tip("uploader_unseen_file"))
     if not file:
         return
@@ -182,7 +182,7 @@ def _drift_tab(reg, models):
         shown = [c for c in ("ROC-AUC", "Precision", "Recall", "MAE") if c in history]
         if len(history) > 1:
             st.pyplot(vt.metric_over_runs(history, shown, "Accuracy per run", "Measured against recorded outcomes"))
-    file = st.file_uploader("Actual outcomes for the run (CSV, XLSX, Parquet)", type=["csv", "xlsx", "parquet"], key="uploader_actuals",
+    file = st.file_uploader("Actual outcomes for the run (CSV, XLSX, Parquet)", type=["csv", "xlsx", "xlsm", "parquet"], key="uploader_actuals",
         help=tip("uploader_actuals"))
     if file:
         try:

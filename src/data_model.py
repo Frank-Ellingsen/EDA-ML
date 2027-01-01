@@ -18,7 +18,7 @@ from src.data_pipeline import clean_frame, read_and_clean
 from src.quality import row_key
 
 SOURCE = "Source file"
-TYPES = ("csv", "xlsx", "parquet", "db", "sqlite")
+TYPES = ("csv", "xlsx", "xlsm", "parquet", "db", "sqlite")
 
 
 # ---------------------------------------------------------------- reading
@@ -83,7 +83,7 @@ def read_tables(paths: list) -> tuple[dict, list]:
     for path in map(Path, paths):
         ext, found = path.suffix.lower(), {}
         try:
-            if ext == ".xlsx":
+            if ext in (".xlsx", ".xlsm"):
                 sheets = pd.read_excel(path, sheet_name=None, header=None)
                 for sheet, raw in sheets.items():
                     found[path.stem if len(sheets) == 1 else sheet] = clean_frame(_header(raw))

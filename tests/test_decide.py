@@ -249,3 +249,12 @@ def test_lists_that_come_back_are_not_reviews():
     lists = ["car loan, home loan, and student loan", "home loan, payday loan, and debt loan", "car loan, credit loan, and payday loan"] * 400
     d = pd.DataFrame({"what": lists, "m": np.arange(1200) % 8 + 1})
     assert de.THEMES not in dict(de.offered(d))
+
+
+def test_the_ranking_is_not_told_as_accuracy():
+    """A local model read “89% of the time. 50% is guessing” as an accuracy of 89% and a 50% chance of guessing."""
+    r = np.random.default_rng(1)
+    d = pd.DataFrame({"zq": r.normal(50, 12, 400)})
+    d["ut"] = np.where(r.random(400) < 1 / (1 + np.exp(-(d.zq - 55) / 5)), "yes", "no")
+    said = de.tell(d, de.OUTCOME, {"target": "ut", "hit": "yes"}).facts()
+    assert "out of 100 such pairs" in said and "50%" not in said and "not the share of right answers" in said

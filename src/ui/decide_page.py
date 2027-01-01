@@ -129,7 +129,7 @@ def _second_opinion(story, key: str) -> None:
         kept = st.session_state.setdefault("dec_said", {})
         if b.button("✨ Argue for and against", key="btn_decide_ai", disabled=model is None, help=tip("btn_decide_ai")):
             try:
-                with st.spinner(f"{model} is reading the results. It can take a minute on this machine."):
+                with st.spinner(f"{model} is reading the results. It can take a minute or two on this machine."):
                     kept[key] = (about, *interpret.read("".join(ai.chat(model, RULES, about, 340)), about, False), model)
             except Exception as e:
                 st.warning(f"The language model did not answer ({e}). The actions hold without it.")

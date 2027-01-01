@@ -136,3 +136,39 @@ def test_brotli_is_refused_until_pyarrow_is_safe(tmp_path, monkeypatch):
         read_and_clean(tmp_path / "bad.parquet")
     monkeypatch.setattr(pyarrow, "__version__", "26.0.1")
     assert len(read_and_clean(tmp_path / "bad.parquet")) == 50
+
+
+def test_a_workbook_with_macros_is_read_like_any_other(tmp_path, monkeypatch):
+    import openpyxl
+    from src import data_model
+    book = openpyxl.Workbook()
+    for row in [["zq", "mm"], *[[i, f"r{i}"] for i in range(12)]]:
+        book.active.append(row)
+    for name in ("plain.xlsx", "macro.xlsm", "LOUD.XLSM"):
+        book.save(tmp_path / name)
+    same = reader.read(tmp_path / "plain.xlsx")
+    assert len(same) == 12 and all(reader.read(tmp_path / n).equals(same) for n in ("macro.xlsm", "LOUD.XLSM"))
+    tables, notes = data_model.read_tables([tmp_path / "macro.xlsm"])
+    assert not notes and [len(t) for t in tables.values()] == [12]
+
+
+def test_a_hidden_sheet_is_not_opened_first_but_can_be_chosen(tmp_path):
+    """Workbooks with macros often keep menus and translations in a hidden sheet that is larger than the data."""
+    import openpyxl
+    book = openpyxl.Workbook()
+    for row in [["zq", "mm"], *[[i, i * 2] for i in range(12)]]:
+        book.active.append(row)
+    book.active.title = "seen"
+    other = book.create_sheet("unseen")
+    for i in range(200):
+        other.append([f"t{i}", f"u{i}", f"v{i}", i])
+    book.save(tmp_path / "a.xlsm")
+    assert reader.layout(tmp_path / "a.xlsm").sheet == "unseen"            # the largest, while it can be seen
+    other.sheet_state = "hidden"
+    book.save(tmp_path / "b.xlsm")
+    plan = reader.layout(tmp_path / "b.xlsm")
+    assert plan.sheet == "seen" and "unseen" in plan.sheets
+    assert reader.layout(tmp_path / "b.xlsm", sheet="unseen").sheet == "unseen"
+    book["seen"].delete_rows(1, 20)
+    book.save(tmp_path / "c.xlsm")
+    assert reader.layout(tmp_path / "c.xlsm").sheet == "unseen"            # nothing else to show

@@ -17,7 +17,7 @@ FILES, PRACTICE = "Competition files", "Practise on the dataset in the side menu
 
 def _pick(col, label, names, words, key, required=True):
     """An upload, or a file in data/. The suggestion comes from the file name, since the content is not read yet."""
-    up = col.file_uploader(label, type=["csv", "xlsx", "parquet"], key=f"kg_up_{key}",
+    up = col.file_uploader(label, type=["csv", "xlsx", "xlsm", "parquet"], key=f"kg_up_{key}",
                            help={"train": "The file with the answers.", "test": "The file without answers, which you should predict.",
                                  "sample": "Optional. Shows which columns and rows Kaggle expects back."}[key])
     if up:

@@ -140,8 +140,8 @@ def outcome(df: pd.DataFrame, target, hit, value: float, cost: float, most: int 
     a1, a2 = auc / (2 - auc), 2 * auc ** 2 / (1 + auc)
     error = np.sqrt(max(0.0, auc * (1 - auc) + (hits - 1) * (a1 - auc ** 2) + (rest - 1) * (a2 - auc ** 2)) / (hits * rest))       # Hanley and McNeil
     signal = auc >= 0.55 and auc - 1.645 * error > 0.5 and (n == 0 or n == len(y) or value * y[order[:n]].sum() - cost * n > lucky)
-    unexplained = f"Of two rows, one with “{hit}” and one without, the model puts the right one first {auc:.0%} of the time. " + (
-        "50% is guessing." if signal else "With this many rows, that is no better than guessing (50%).")
+    unexplained = f"Take one row with “{hit}” and one without: the model puts the right one first in {100 * auc:.0f} out of 100 such pairs. " + (
+        "Guessing gets half of them. This is about the order, and not the share of right answers." if signal else "With this many rows, that is no better than guessing, which gets half.")
     if not signal:
         act = [Action("Find better information before you rank anyone", f"The columns in the file say nothing about who has “{hit}”.", CALCULATED, "Ranking on these columns would be guessing with decimals.", page="Connect files")]
         if value * base > cost:

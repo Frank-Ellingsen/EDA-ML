@@ -63,7 +63,7 @@ ft.close_all()  # free figures rendered on the previous rerun
 navigation.touch()
 
 DATA_DIR = "data"
-files = [f for f in os.listdir(DATA_DIR) if f.endswith(('.csv', '.xlsx', '.parquet'))] if os.path.exists(DATA_DIR) else []
+files = [f for f in os.listdir(DATA_DIR) if f.lower().endswith(('.csv', '.xlsx', '.xlsm', '.parquet')) and not f.startswith('~$')] if os.path.exists(DATA_DIR) else []
 
 # -----------------------------------------------------------------------------
 # Sidebar: the dataset and the menu
@@ -72,7 +72,7 @@ navigation.from_address(files, courses_page.reopen)
 st.sidebar.markdown("**⚡ Data Profiling & EDA Suite**")
 selected_file = st.sidebar.selectbox("Dataset", files, key="select_dataset_sidebar", on_change=courses_page.close_file,
     help=tip("select_dataset_sidebar")) if files else None
-uploaded_file = st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "parquet"], key="uploader_sidebar", on_change=home_page.new_upload,
+uploaded_file = st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "xlsm", "parquet"], key="uploader_sidebar", on_change=home_page.new_upload,
     help=tip("uploader_sidebar"))
 file_status = st.sidebar.container()      # filled in when the file has been read
 page = navigation.menu()
