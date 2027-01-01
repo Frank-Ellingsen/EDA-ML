@@ -30,6 +30,7 @@ The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The 
 | | Forecasting | Year-end forecast from budget and actual. SARIMAX, Prophet and regression with trend and season are compared on the same test period and in backtesting |
 | | Text analysis | Common words, mood, topics, text classification and similar texts |
 | | Recommenders | Suggests items for each person from ratings or purchases, with similar items or matrix factorisation, and says whether that beats plain averages. Finds items that are alike from their text, lists and numbers |
+| | Optimization | The best plan within your limits, solved with HiGHS through SciPy. Linear programming in seven lessons with the mathematics and Python, and your own model. Budgets, lowest cost and best margin. Staffing per period with overtime, hired help and a queue, and which activities to speed up. Projects within a capital limit, and return against risk (CVaR). Shows bottlenecks, what one more unit is worth, and scenarios. Saved in DuckDB, with Excel and Power BI files. Works without a file |
 | | Kaggle | From `train.csv` and `test.csv` to a checked submission file. Does not log in to Kaggle |
 | Deliver | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
 | | Excel specialist | One workbook from the prepared data: a clean table, native charts chosen for the file, a summary with live formulas (variance = actual − budget), ready ranges for the Analysis ToolPak, code for Python in Excel and questions for Copilot |
@@ -123,6 +124,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/forecasting.py`, `src/prophet_model.py`, `src/trend_season.py` | Forecasts |
 | `src/model_pipeline.py`, `src/registry.py`, `src/monitoring.py`, `src/service.py`, `src/cli.py` | Training, model register (SQLite), monitoring and the command line |
 | `src/courses.py` | Courses: finds courses, exercises and solutions, and makes the hints |
+| `src/optimize.py`, `src/optimize_models.py`, `src/optimize_lessons.py`, `src/optimize_store.py`, `src/optimize_export.py` | Optimization: the solver, the models for budgets, projects and portfolios, the lessons, saving in DuckDB, and the Excel and Power BI files |
 | `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
 | `src/viz_*.py`, `src/chart_finder.py` | Charts |
 | `app/index.html` | The browser demo, published to GitHub Pages on push |

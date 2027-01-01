@@ -1,6 +1,6 @@
 # Optimization
 
-**Status:** waiting for approval
+**Status:** approved 2027-01-01
 
 ## Why
 The app says what has happened and what may come. It does not say what to do with limited money, people and time. Optimization gives the best plan within the limits, shows which limit holds the result back, and what it would be worth to change it.

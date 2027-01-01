@@ -27,6 +27,7 @@ MENU = {
         "Forecasting": ("trending_up", "Budget against actual, year-end forecast and future values. Needs a date and an amount."),
         "Text analysis": ("article", "Finds common words, mood, topics and similar texts. Needs a column with sentences."),
         "Recommenders": ("recommend", "Suggests what each person may like, and finds items that are alike. Needs ratings, purchases or a list of items."),
+        "Optimization": ("tune", "Finds the best plan within your limits: budgets, costs, staffing, schedules and investments. Shows what holds you back. Works without a file."),
         "Kaggle": ("emoji_events", "From a competition's train and test files to a file ready to submit. You can also practise on your own file."),
     },
     "Deliver": {
@@ -45,7 +46,7 @@ MENU = {
 }
 PAGES = [p for pages in MENU.values() for p in pages]
 ABOUT = {p: about for pages in MENU.values() for p, about in pages.items()}
-NO_DATA_NEEDED = {HOME, "Courses", "Regex tools", "Connect files", "Monitoring", "AI assistant", "Glossary"}
+NO_DATA_NEEDED = {HOME, "Courses", "Regex tools", "Optimization", "Connect files", "Monitoring", "AI assistant", "Glossary"}
 
 
 # Fingers need larger targets than a mouse pointer. Only on narrow screens, so a laptop keeps its compact menu

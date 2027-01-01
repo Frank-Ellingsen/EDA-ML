@@ -44,6 +44,7 @@ class Model:
     measures: list = field(default_factory=list)
     main: str = ""                      # the measure that the visuals start from
     notes: list = field(default_factory=list)
+    more: list = field(default_factory=list)    # links from other tables: (table, column, dimension, its key)
     of: dict = field(default_factory=dict)      # number -> the measure to show it with
 
 
@@ -203,14 +204,18 @@ def model(df: pd.DataFrame, budget: dict | None = None) -> Model:
     return m
 
 
+def _links(m: Model) -> list:
+    return [*((FACT, a, t, k) for a, t, k in m.links), *m.more]
+
+
 # ---- TMDL -------------------------------------------------------------------
 def _block(text: str, tabs: int) -> str:
     return "\n".join("\t" * tabs + line for line in text.split("\n"))
 
 
 def _table(name: str, df: pd.DataFrame, m: Model) -> str:
-    keys = {(FACT, a) for a, _, _ in m.links}
-    ones = {(t, k) for _, t, k in m.links}
+    keys = {(f, a) for f, a, _, _ in _links(m)}
+    ones = {(t, k) for _, _, t, k in _links(m)}
     out = [f"table {_q(name)}", f"\tlineageTag: {_id(name)}", *(["\tdataCategory: Time"] if name == DATES else []), ""]
     order = {"Month": "Month no", "Weekday": "Weekday no"} if name == DATES else {}
     for c in df.columns:
@@ -245,7 +250,7 @@ def tmdl(m: Model, folder: str) -> dict:
     """path -> text, for the folder `definition` in the semantic model."""
     folder = folder.strip().rstrip("\\/") + "\\data\\"
     names = [*m.tables, MEASURES]
-    links = "\n".join(f"relationship {_id('link', a, t)}\n\tfromColumn: {FACT}.{_q(a)}\n\ttoColumn: {_q(t)}.{_q(k)}\n" for a, t, k in m.links)
+    links = "\n".join(f"relationship {_id('link', *([] if f == FACT else [f]), a, t)}\n\tfromColumn: {_q(f)}.{_q(a)}\n\ttoColumn: {_q(t)}.{_q(k)}\n" for f, a, t, k in _links(m))
     out = {"database.tmdl": "database\n\tcompatibilityLevel: 1606\n",
            "model.tmdl": "model Model\n\tculture: en-US\n\tdefaultPowerBIDataSourceVersion: powerBI_V3\n\tsourceQueryCulture: en-US\n\tdiscourageImplicitMeasures\n\tdataAccessOptions\n\t\tlegacyRedirects\n\t\treturnErrorValuesAsNull\n\n"
                          f"annotation __PBI_TimeIntelligenceEnabled = 0\n\nannotation PBI_QueryOrder = {json.dumps(['DataFolder', *names], ensure_ascii=False)}\n\n" + "\n".join(f"ref table {_q(n)}" for n in names) + "\n",
@@ -306,9 +311,17 @@ def visuals(m: Model, df: pd.DataFrame, picks: list) -> list:
     return out
 
 
+def _python(m: Model) -> str:
+    """About the scripts, when the project has any."""
+    return """
+## Python
+`python/source.py` is a data source, and `python/step.py` is a step in Power Query. Both mark unusual values. The model does not need them. A scheduled refresh of Python scripts needs a personal gateway.
+""" if m.plan.numbers else ""
+
+
 def guide(m: Model, title: str, folder: str, shown: list, prepared: list) -> str:
     rows = "\n".join(f"| {a} | {b} | {c.replace('|', '/')} |" for a, b, c in shown)
-    links = "\n".join(f"- `{FACT}[{a}]` → `{t}[{k}]`" for a, t, k in m.links) or "- None: the file has no categories or dates that make a dimension."
+    links = "\n".join(f"- `{f}[{a}]` → `{t}[{k}]`" for f, a, t, k in _links(m)) or "- None: the file has no categories or dates that make a dimension."
     done = "\n".join(f"- {t}" for t in [*prepared, *m.notes]) or "- Nothing was changed."
     return f"""# {title}: Power BI project
 
@@ -324,7 +337,7 @@ If Power BI says that the format is not turned on: File > Options > Preview feat
 
 {links}
 
-The measures are in `{MEASURES}`. Variance = actual - budget, so overspend is positive. Compare [Rows] and the main figure with the app before you share the report.
+The measures are in `{MEASURES}`. Variance = actual - budget, so overspend is positive. {'Compare [Rows] and the main figure' if any(x.name == 'Rows' for x in m.measures) else 'Compare the total'} with the app before you share the report.
 
 ## Suggested visuals
 | Shows | Visual | Fields |
@@ -336,10 +349,7 @@ The measures are in `{MEASURES}`. Variance = actual - budget, so overspend is po
 
 ## New data
 Make the project again in the app, and replace the files in `data`. Your report pages are in the folder that ends with `.Report`, so keep that one.
-
-## Python
-`python/source.py` is a data source, and `python/step.py` is a step in Power Query. Both mark unusual values. The model does not need them. A scheduled refresh of Python scripts needs a personal gateway.
-"""
+{_python(m)}"""
 
 
 # ---- The zip ----------------------------------------------------------------
@@ -376,11 +386,18 @@ def build(df: pd.DataFrame, title: str = "Data", folder: str = "", budget: dict 
     names = xb.column_names(df.columns)
     found = {**budget, **{k: names[budget[k]] for k in ("actual", "budget", "date")}} if budget else None
     shown = visuals(m, flat, ve.suggest(flat, cf.column_roles(flat), found, question)[0])
+    return package(m, name, folder, shown, prepared, csv)
+
+
+def package(m: Model, title: str, folder: str, shown: list, prepared: list = (), csv: bool = False) -> bytes:
+    """The zip with a finished model. `shown` is the suggested visuals: (what, visual, fields)."""
+    name = file_name(title)
+    folder = (folder.strip() or f"C:\\PowerBI\\{name}").replace("/", "\\").rstrip("\\")
     files = {f"{name}.pbip": _json({"$schema": SCHEMA + "pbip/pbipProperties/1.0.0/schema.json", "version": "1.0", "artifacts": [{"report": {"path": f"{name}.Report"}}], "settings": {"enableAutoRecovery": True}}),
              f"{name}.SemanticModel/.platform": _platform("SemanticModel", name), f"{name}.Report/.platform": _platform("Report", name),
              f"{name}.SemanticModel/definition.pbism": _json({"$schema": SCHEMA + "item/semanticModel/definitionProperties/1.0.0/schema.json", "version": "4.2", "settings": {}}),
              **{f"{name}.SemanticModel/definition/{k}": v for k, v in tmdl(m, folder).items()}, **{f"{name}.Report/{k}": v for k, v in _report(name).items()},
-             "measures.dax": dax(m), **scripts(m, folder), "README.md": guide(m, name, folder, shown, list(prepared)), ".gitignore": "data/\n**/.pbi/localSettings.json\n**/.pbi/cache.abf\n"}
+             "measures.dax": dax(m), **(scripts(m, folder) if m.plan.numbers else {}), "README.md": guide(m, name, folder, shown, list(prepared)), ".gitignore": "data/\n**/.pbi/localSettings.json\n**/.pbi/cache.abf\n"}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for path, text in files.items():

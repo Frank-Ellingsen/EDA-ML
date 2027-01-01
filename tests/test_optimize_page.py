@@ -1,0 +1,143 @@
+"""The page: every task opens and solves, with and without a file, and keeps what was typed."""
+import numpy as np
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src import optimize_store as store
+from test_app import clean, open_app
+
+LP, FIN, PRO, POR = "📐 Linear programming", "💰 Financial", "🛠️ Project", "📊 Portfolio"
+TASKS = [(FIN, "op_f_what", "Share a budget", "f_share"), (FIN, "op_f_what", "Cover a need at the lowest cost", "f_cover"), (FIN, "op_f_what", "Use scarce resources for the best margin", "f_margin"), (PRO, "op_p_what", "Staff each period", "p_staff"), (PRO, "op_p_what", "Finish earlier", "p_time"), (POR, "op_i_what", "Choose projects", "i_pick")]
+
+
+def page(tab, monkeypatch, home, dataset=None):
+    if dataset:
+        monkeypatch.setenv("EDA_ML_HOME", str(home))
+        at = AppTest.from_file("../app.py", default_timeout=120)
+        at.session_state["select_dataset_sidebar"] = dataset
+        at.session_state["page"] = "Optimization"
+        at.session_state["op_tabs"] = tab
+        return at.run()
+
+    def alone():
+        import streamlit as st
+        from src.ui import optimize_page
+        optimize_page.render(st.session_state.get("frame"), "x")
+    monkeypatch.setenv("EDA_ML_HOME", str(home))
+    at = AppTest.from_function(alone, default_timeout=120)
+    at.session_state["op_tabs"] = tab
+    return at
+
+
+def test_more_cost_is_red_and_more_margin_is_green():
+    from matplotlib.colors import to_hex
+    from src import optimize as op, viz_style as ft
+    from src.ui import optimize_page
+    for goal, color in ((op.MIN, ft.NEGATIVE), (op.MAX, ft.POSITIVE)):
+        fig = optimize_page._changes(pd.Series({"a": 5.0}), op.Problem(goal, (op.Decision("x", 1),), ()))
+        assert to_hex(fig.axes[0].patches[0].get_facecolor()) == color
+
+
+def text(at):
+    return " ".join(m.value for m in [*at.markdown, *at.subheader, *at.info, *at.warning, *at.caption])
+
+
+def test_every_lesson(monkeypatch, tmp_path):
+    at = clean(page(LP, monkeypatch, tmp_path).run())
+    for o in at.selectbox(key="op_l_lesson").options:
+        clean(at.selectbox(key="op_l_lesson").select(o).run())
+        assert at.code
+
+
+@pytest.mark.parametrize("tab,radio,task,key", TASKS, ids=[t[3] for t in TASKS])
+def test_every_task_is_solved_saved_and_opened(monkeypatch, tmp_path, tab, radio, task, key):
+    at = clean(page(tab, monkeypatch, tmp_path).run())
+    at = clean(at.radio(key=radio).set_value(task).run())
+    assert "The best plan" in text(at) and not at.info and len(at.metric) >= 3
+    before = at.metric[0].value
+    clean(at.button(key=f"btn_opt_save_{key}").click().run())
+    assert store.names(task) == [task]
+    numbers = [n for n in at.number_input if n.key.startswith(f"op_{key}")]
+    if numbers:
+        at = clean(numbers[0].set_value(numbers[0].value * 1.5 + 1).run())
+    clean(at.button(key=f"btn_opt_open_{key}").click().run())
+    assert at.metric[0].value == before and not at.exception
+    clean(at.button(key=f"btn_opt_delete_{key}").click().run())
+    assert store.names(task) == []
+
+
+def test_own_model_and_the_extra_parts(monkeypatch, tmp_path):
+    at = clean(page(LP, monkeypatch, tmp_path).run())
+    at = clean(at.radio(key="op_l_what").set_value("Make my own model").run())
+    assert at.metric[0].value == "3,600"
+    at = clean(at.toggle(key="op_l_own_ranges").set_value(True).run())
+    at = clean(at.toggle(key="op_l_own_steps").set_value(True).run())
+    at = clean(at.slider(key="op_l_own_reach").set_value(100).run())
+    assert "The plan stays the same while" in text(at)
+    at = clean(at.radio(key="op_l_own_goal").set_value("Lowest").run())
+    assert at.metric[0].value == "0"
+
+
+def test_numbers_are_kept_when_another_task_or_tab_is_opened(monkeypatch, tmp_path):
+    at = clean(page(PRO, monkeypatch, tmp_path).run())
+    at = clean(at.number_input(key="op_p_staff_start").set_value(3.0).run())
+    at = clean(at.radio(key="op_p_what").set_value("Finish earlier").run())
+    at = clean(at.radio(key="op_p_what").set_value("Staff each period").run())
+    assert at.number_input(key="op_p_staff_start").value == 3.0
+
+
+def frame(seed=1):
+    r = np.random.default_rng(seed)
+    n = 90
+    d = pd.DataFrame({"zz1": pd.date_range("2018-01-31", periods=n, freq="ME")})
+    for i in range(4):
+        d[f"zz{i + 2}"] = 50 * (i + 1) * (1 + r.normal(0.004 * (i + 1), 0.01 * (i + 1), n)).cumprod()
+    return d
+
+
+@pytest.mark.parametrize("long", [False, True])
+def test_a_portfolio_from_prices_in_columns_or_rows(monkeypatch, tmp_path, long):
+    d = frame()
+    if long:
+        d = d.melt("zz1", var_name="w1", value_name="w2").sample(frac=1, random_state=0)
+    at = page(POR, monkeypatch, tmp_path)
+    at.session_state["frame"] = d
+    at.session_state["op_i_what"] = "Return against risk"
+    at = clean(at.run())
+    assert at.radio[1].value == "Prices" and len(at.metric) == 3 and any("periods" in w.value for w in at.warning)
+    safe = clean(at.slider(key="op_i_target").set_value(0).run()).metric[0].value
+    high = clean(at.slider(key="op_i_target").set_value(100).run()).metric[0].value
+    assert float(high[:-1]) > float(safe[:-1])
+
+
+def test_a_file_without_prices_gives_a_message(monkeypatch, tmp_path):
+    at = page(POR, monkeypatch, tmp_path)
+    at.session_state["op_i_what"] = "Return against risk"
+    assert "needs a file" in text(clean(at.run()))
+    at.session_state["frame"] = pd.DataFrame({"a": ["x", "y"] * 20, "b": np.arange(40) % 7})
+    assert "at least two columns" in text(clean(at.run()))
+
+
+@pytest.mark.parametrize("task,key", [("Share a budget", "f_share"), ("Use scarce resources for the best margin", "f_margin")])
+@pytest.mark.parametrize("renamed", [False, True])
+def test_filling_in_from_a_file(monkeypatch, tmp_path, task, key, renamed):
+    r = np.random.default_rng(5)
+    d = pd.DataFrame({"department": np.repeat(["Care", "School", "Roads"], 30), "cost": r.uniform(50, 90, 90), "cases": r.uniform(2, 9, 90)})
+    at = page(FIN, monkeypatch, tmp_path)
+    at.session_state["frame"] = d.set_axis(["q", "w", "e"], axis=1) if renamed else d
+    at.session_state["op_f_what"] = task
+    at = clean(at.run())
+    at = clean(at.button(key=f"btn_opt_fill_{key}").click().run())
+    got = at.session_state[f"opt_now_{key}" if key == "f_share" else f"opt_now_{key}_o"]
+    assert sorted(got.iloc[:, 0]) == ["Care", "Roads", "School"]
+    if key == "f_share":
+        assert at.number_input(key="op_f_share_total").value == pytest.approx(d.cost.sum())
+    else:
+        assert "lacks a number under Amount" in text(at)          # the file cannot know how much there is
+
+
+@pytest.mark.parametrize("dataset", ["financial_test_data.csv", "simulated_erp_oppvekst_2026.csv"])
+def test_all_tabs_in_the_app(monkeypatch, tmp_path, dataset):
+    for tab in (LP, FIN, PRO, POR):
+        clean(page(tab, monkeypatch, tmp_path, dataset))
