@@ -2,6 +2,7 @@
 import pandas as pd
 import streamlit as st
 
+from src import mood
 from src import nlp_engine as nlp
 from src import text_models as tm
 from src.glossary import tip
@@ -46,10 +47,84 @@ def _as_column(df, values: pd.Series, text, path: str, name: str, key: str) -> N
         st.caption("All the rows have the same value or none, so the column would tell nothing.")
     if empty := len(df) - int(values.notna().sum()):
         st.caption(f"{empty:,} of {len(df):,} rows get an empty value, because " + ("no word in the text is in the word list." if number else "the text has none of the words in the topics.") + " Rows without text are empty too.")
+    _in_use(df, path, key)
+
+
+def _in_use(df, path: str, key: str) -> None:
+    """The columns made from text, each with a button to remove it, and the whole table as a file."""
+    own = prepare_page.labels(path, prepare_page.TEXT_FROM)
     for i, x in enumerate(own):
         a, b = st.columns([5, 1], vertical_alignment="center")
         a.write(f"**{x}** is in use, made from {', '.join(map(str, own[x]))}.")
         b.button("Remove", key=f"btn_label_remove_{key}_{i}", on_click=prepare_page.remove_label, args=(path, x), help=tip("btn_prepare_bin_remove"))
+    if own:
+        st.download_button("📥 Download the data with the new columns (.csv)", lambda: df.to_csv(index=False).encode("utf-8-sig"), "data_with_text_columns.csv", "text/csv",
+                           key=f"dl_text_columns_{key}", help=tip("dl_text_columns"))
+
+
+def _mood(df, text, path: str, listed: bool) -> None:
+    """Free words, and the rows that fit each of them best. `listed`: the columns in use are already shown above."""
+    st.markdown("#### 🔎 Find texts by mood or content", help=tip("H: 🔎 Find texts"))
+    wanted = mood.phrases(st.text_input("Words or phrases, with commas between", key=f"mood_words_{text}", placeholder="dark, feelgood", help=tip("mood_words")))
+    if not wanted:
+        if not listed:
+            _in_use(df, path, "mood")
+        return
+    texts = df[text].dropna().astype(str)
+    texts = texts[texts.str.strip() != ""]
+    found = {p: mood.phrase_vector(p) for p in wanted}
+    scores = {}
+    if any(v is None for v in found.values()):
+        st.info("These are texts that share words with yours, not meaning. To match on meaning, start Ollama and run “ollama pull nomic-embed-text”.")
+        for p in wanted:
+            try:
+                got = tm.similar(texts, p, len(texts))
+            except ValueError as e:
+                st.warning(str(e))
+                return
+            scores[p] = got["Similarity"].reindex(texts.index).fillna(0.0)
+    else:
+        have = mood.vectors(texts)
+        left = texts.drop(have.index)
+        if len(left):
+            a, b = st.columns([3, 2], vertical_alignment="bottom")
+            n = len(left) if len(left) <= 50 else a.slider("How many more texts to read", 50, len(left), min(500, len(left)), key=f"mood_rows_{text}_{len(left)}", help=tip("mood_rows"))
+            minutes = n * mood.SECONDS / 60
+            if b.button(f"Read {n:,} texts (about {minutes:.0f} min)" if minutes >= 1 else f"Read {n:,} texts (under a minute)", key="btn_mood_read", type="primary", help=tip("btn_mood_read")):
+                bar = st.progress(0.0, "Reading the texts ...")
+                try:
+                    mood.read(left.sample(n, random_state=42), lambda x: bar.progress(x, "Reading the texts ..."))
+                except ValueError as e:
+                    st.warning(str(e))
+                else:
+                    st.rerun()
+                have = mood.vectors(texts)
+        if have.empty:
+            st.caption("The texts are read once. After that, every search is quick.")
+            return
+        st.caption(f"{'All' if len(have) == len(texts) else 'Searched'} {len(have):,} of {len(texts):,} texts. The matches are suggestions: read them before you rely on them. Broad moods, such as dark, are harder than clear ones, such as scary.")
+        scores = {p: mood.match(have, v) for p, v in found.items()}
+    for p, score in scores.items():
+        st.markdown(f"**Top {mood.TOP} for “{p}”**")
+        hits = mood.best(df, score[score > 0])
+        if hits.empty:
+            st.caption("No texts have words in common with this.")
+            continue
+        st.dataframe(hits, hide_index=True, width="stretch")
+        st.caption(f"A typical text in this file has a match of {score.median():.2f}.")
+    names = {p: f"Match: {p}"[:40] for p in scores}
+    own = prepare_page.labels(path, prepare_page.TEXT_FROM)
+    taken = [x for x in names.values() if x in df.columns and x not in own]
+
+    def add():
+        for p, score in scores.items():
+            prepare_page.add_label(path, names[p], df, score, [text], prepare_page.TEXT_FROM)
+        st.session_state["label_said"] = f"{', '.join(f'“{x}”' for x in names.values())} {'is now a column' if len(names) == 1 else 'are now columns'} on all the pages."
+    st.button("Add the matches as columns" if len(names) > 1 else "Add the match as a column", key="btn_mood_add", disabled=bool(taken), on_click=add, help=tip("btn_mood_add"))
+    if taken:
+        st.warning(f"{', '.join(taken)} is already a column in the file. Use other words.")
+    if not listed:
+        _in_use(df, path, "mood")
 
 
 def _said() -> None:
@@ -67,6 +142,7 @@ def render_sentiment(df, text_cols, path: str) -> None:
     pressed = st.button("🚀 Run sentiment analysis", key="btn_run_sentiment", help=tip("btn_run_sentiment"))
     got = _run("nlp_sent_kept", (path, text, table_key(df[[text]])), pressed, lambda: nlp.analyze_lexicon_sentiment(df[text]))
     if got is None:
+        _mood(df, text, path, False)
         return
     found, fig = got
     score = nlp.sentiment_column(found)
@@ -83,6 +159,7 @@ def render_sentiment(df, text_cols, path: str) -> None:
     st.dataframe(found.head(20), width="stretch")
     st.markdown("#### 🏷️ Use the sentiment in further analysis", help=tip("H: 🏷️ Use the sentiment"))
     _as_column(df, score, text, path, f"Sentiment of {text}", "sentiment")
+    _mood(df, text, path, True)
 
 
 def render_topics(df, text_cols, path: str) -> None:
