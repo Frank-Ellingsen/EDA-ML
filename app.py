@@ -47,7 +47,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, decide_page, excel_page, facts, kaggle_page, model_page, monitoring_page, optimize_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, decide_page, excel_page, facts, kaggle_page, model_page, monitoring_page, neural_page, optimize_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, stats_page, text_page,
     ab_page, dashboard_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
@@ -1182,10 +1182,11 @@ else:
         workflow_page.render(df_clean, all_targets, num_cols, table_key, data_key)
 
     elif page == "Machine learning":
-        tab_ml_cls, tab_ml_reg, tab_ml_uns, tab_ml_pred, tab_ml_pycaret = intro_tabs([
+        tab_ml_cls, tab_ml_reg, tab_ml_uns, tab_ml_nn, tab_ml_pred, tab_ml_pycaret = intro_tabs([
             "🎯 Supervised Classification",
             "📈 Supervised Regression",
             "🔍 Unsupervised Learning & PCA",
+            "🧠 Neural networks",
             "🔮 Batch Prediction on Unseen Data",
             "🤖 AutoML"
         ], st.session_state.get("open_ml"), f"ml_tabs_{st.session_state.get('open_ml_times', 0)}")
@@ -1209,6 +1210,12 @@ else:
         # --------------------------------------------------------------------
         with tab_ml_uns:
             unsupervised_page.render(df_clean, num_cols, hue_options, data_key, table_key)
+
+        # --------------------------------------------------------------------
+        # Neural networks: lessons, and a comparison with simpler models
+        # --------------------------------------------------------------------
+        with tab_ml_nn:
+            neural_page.render(df_clean, all_targets, num_cols, table_key)
 
         # ---------------------------------------------------------------------
         # 4. Batch Prediction on Unseen Data
