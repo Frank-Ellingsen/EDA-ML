@@ -47,7 +47,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, excel_page, facts, kaggle_page, model_page, monitoring_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, excel_page, facts, kaggle_page, model_page, monitoring_page, powerbi_page, prepare_page, quality_page, reading, report_page, sarimax_page, stats_page, text_page,
     ab_page, dashboard_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
@@ -1764,5 +1764,8 @@ else:
 
     elif page == "Excel specialist":
         excel_page.render(df_clean, data_key)
+
+    elif page == "Power BI specialist":
+        powerbi_page.render(df_clean, data_key)
 
     workflow_page.fill_bar(df_clean, table_key, data_key, page)
