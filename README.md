@@ -2,7 +2,7 @@
 
 A Streamlit app that takes a data file from quality check to finished report: exploration, business analysis, statistics, forecasting, machine learning and a local AI assistant. Rest the pointer on a menu choice, button or term to see what it means.
 
-**[▶ Try the data profile in your browser](https://frank-ellingsen.github.io/EDA-ML/)** · [Portfolio](https://frank-ellingsen.github.io/datafrank.github.io/)
+**[▶ Try the data profile in your browser](https://frank-ellingsen.github.io/EDA-ML/)** · [Portfolio](https://frank-ellingsen.github.io/)
 
 [![The data profile with synthetic sample data: key figures and quality per column](docs/dataprofil.png)](https://frank-ellingsen.github.io/EDA-ML/)
 
