@@ -88,6 +88,16 @@ def prepared(df, path: str, place):
     return _labelled(pivot_page.used(out, c, place), c, table_name(path), place)
 
 
+def described(path: str) -> list:
+    """What has been done with the file, one line each, for those who get the prepared data."""
+    c = _choices(path)
+    out = [f"Missing values: {text}"] if (text := st.session_state.get("missing_done")) else []
+    out += [f"{column}: {', '.join(map(str, values[:8]))}{' and more' if len(values) > 8 else ''} are gathered as {name}" for column, values, name in c["groups"]]
+    out += [f"New column with intervals: {b[-1]}" for b in c.get("bins", [])]
+    out += [f"New column {name}, made from {', '.join(map(str, made))}" for name, made in labels(path).items()]
+    return out + (["The table is pivoted"] if c.get("pivot_on") else [])
+
+
 def table_name(path: str) -> str:
     """Another name for the pivoted table, so choices made for the old columns are not carried over to the new ones."""
     c = _choices(path)

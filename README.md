@@ -31,6 +31,7 @@ The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The 
 | | Recommenders | Suggests items for each person from ratings or purchases, with similar items or matrix factorisation, and says whether that beats plain averages. Finds items that are alike from their text, lists and numbers |
 | | Kaggle | From `train.csv` and `test.csv` to a checked submission file. Does not log in to Kaggle |
 | Deliver | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
+| | Excel specialist | One workbook from the prepared data: a clean table, native charts chosen for the file, a summary with live formulas (variance = actual − budget), ready ranges for the Analysis ToolPak, code for Python in Excel and questions for Copilot |
 | | Monitoring | Approve models, score new files, measure drift, and read the audit trail |
 | Learn | Courses | Your own course folder: read the lessons, practise with hints and comments, ask with sources, and open the course data in the app |
 | Help | AI assistant | Answers questions about the open file and about your own PDFs, with page references |
@@ -109,6 +110,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/glossary.py` | All explanations: terms, settings, buttons, tabs and column headings |
 | `src/reader.py`, `src/data_pipeline.py`, `src/infer.py` | Reads CSV, Excel and Parquet, and works out the encoding, separator, sheet, header row and what the columns are |
 | `src/quality.py`, `src/missing.py`, `src/prepare.py`, `src/analytics.py`, `src/automated_eda.py` | Quality checks, variance, anomalies, Benford's law and automatic reports |
+| `src/excel_book.py` | The Excel workbook: table, charts, formulas, ToolPak ranges and code |
 | `src/data_model.py`, `src/business.py`, `src/report.py` | Connect files, Business analysis and Report |
 | `src/stats_tests.py`, `src/model_checks.py` | Statistics and checks of model assumptions |
 | `src/dashboard.py`, `src/viz_dashboard.py` | Dashboard: what to show, and the charts |

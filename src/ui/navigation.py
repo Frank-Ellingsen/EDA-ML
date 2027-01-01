@@ -30,6 +30,7 @@ MENU = {
     },
     "Deliver": {
         "Report": ("summarize", "Turns the findings into a report in HTML or PowerPoint that you can edit. Needs a date and an amount."),
+        "Excel specialist": ("table_view", "Makes a workbook from the prepared data: a clean table, charts, live formulas, and a start on the ToolPak, Python in Excel and Copilot."),
         "Monitoring": ("monitor_heart", "Approve saved models, see whether new data has drifted, and read the audit trail. Needs a saved model."),
     },
     "Learn": {
