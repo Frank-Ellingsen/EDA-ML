@@ -614,6 +614,16 @@ CONTROLS = {
     "btn_rx_excel": "Saves the table as an Excel file. Text that looks like a formula stays text.",
     "btn_rx_use": "Saves the table as a new dataset and opens it on all the pages. Your own file is not changed.",
     "rx_what": "Test shows what a pattern finds. Clean changes the text in steps. Extract makes a table with one column per part.",
+    "stat_miss": "Type II error: the null hypothesis stands although there is a real difference. It happens most with few rows and a large spread.",
+    "stat_m_size": "The smallest difference you would act on. Decide from what it means in practice, not from the result above.",
+    "btn_stat_excel": "A small workbook with the formulas, so you can see them work and change them. Excel shows them in your own language.",
+    "stat_v_level": "If you drew many samples, this share of the intervals would hit the real mean. Here you can see it, since the app knows all the rows.",
+    "stat_k_what": "Choose what you have numbers for. Use the same rows measured twice for before and after.",
+    "stat_k_mean": "The average, from the report or the exercise.",
+    "stat_k_sd": "How much the values differ. Use the one for a sample (n − 1) if you can choose.",
+    "stat_k_n": "How many rows the numbers are made from.",
+    "stat_k_null": "The value that the null hypothesis says is true.",
+    "stat_k_hits": "How many of the rows have what you count.",
     "suited_open": "Opens the page for this type of analysis, with the columns filled in where the app has found them.",
     "suited_target": "The app has guessed which column is worth predicting. Choose the one you need an answer about, and the type of model follows.",
     "btn_scan_ai": "Sends the findings of the scan and the column names, never rows, to the language model on this machine. You can go on while it works.",
@@ -766,6 +776,7 @@ TABS = {
     "4 · Interval and test": "Is the difference real, or just chance?",
     "5 · How many rows?": "How much data you need before you start.",
     "6 · Regression": "Draw a line through the data, and use it to predict.",
+    "7 · Calculator": "For when you only have the mean, the spread and the count, or the number of hits.",
 }
 
 HEADINGS = {

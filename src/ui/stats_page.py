@@ -5,12 +5,13 @@ import streamlit as st
 from scipy.stats import norm
 
 from src import infer, model_checks
+from src import stats_learn as sl
 from src import stats_tests as t
 from src import viz_stats as viz
 from src import viz_style as ft
 from src.glossary import tip
 from src.ui.tables import headings
-from src.ui import facts
+from src.ui import facts, stats_learn_page
 from src.ui.lazy_tabs import lazy_tabs
 
 ONE, PAIR, TWO, MANY, SHARE, SHARES, LINK = (
@@ -97,6 +98,7 @@ def _describe(df, nums, cats):
     with left:
         _show(viz.spread_chart(s, d, bins))
     right.dataframe(t.frequency(s, bins).style.format({"Count": "{:,}", "Share": "{:.1%}", "Cumulative": "{:.1%}"}), hide_index=True, width="stretch", height=380)
+    stats_learn_page.formulas(sl.column_formulas(s), {col: s}, "describe")
     groups = [None, *[c for c in cats if c != col]]
     by = st.selectbox("Compare groups", groups, format_func=lambda c: "None" if c is None else str(c), key="stat_d_by", help=tip("stat_d_by"))
     if by:
@@ -141,6 +143,7 @@ def _probability(df, nums):
         value = y.number_input("Value", value=float(f"{s.max():.6g}"), key=f"stat_n_value_{col}", help="See how unusual one value is.")
         y.metric("z-score", f"{(value - fit['mean']) / fit['sd']:+.2f}", help=tip("z-score"))
         y.metric("Share of rows above", f"{(s.dropna() > value).mean():.2%}", help="Counted in the data.")
+    stats_learn_page.formulas(sl.column_formulas(s, low, high), {col: s}, "probability")
 
 
 # ---------------------------------------------------------------- central limit theorem
@@ -163,6 +166,7 @@ def _samples(df, nums):
     else:
         st.success("The means are roughly normally distributed, so confidence intervals and t-tests work with this many rows.")
     st.caption("Four times as many rows halve the standard error.")
+    stats_learn_page.coverage(s, size)
 
 
 # ---------------------------------------------------------------- tests
@@ -280,10 +284,7 @@ def _answer(r: t.Test, null: str, label: str):
             _show(viz.interval_chart(r.groups, "Each group on its own", r.level, label, share=r.share))
     with right:
         _show(viz.test_chart(r))
-    with st.expander("How it is calculated"):
-        f = lambda v: _num(v, r.share)
-        st.markdown(f"- **Null hypothesis:** {null}\n- **Standard error:** {f(r.se)}\n- **Test value:** {r.name} = ({f(r.estimate)} − {f(r.null)}) / {f(r.se)} = {r.stat:.3f}\n"
-                    f"- **Significance level:** {r.alpha:.2g}. This is how often you get a finding when the null hypothesis is actually true (type I error).")
+    stats_learn_page.steps(r, null, lambda v: _num(v, r.share))
     _checks(r.checks)
     st.caption("The interval and the test apply when the rows are a random sample of something larger. If you have all the rows, such as the full accounts, the difference is a fact.")
 
@@ -432,6 +433,9 @@ def _regression(df, nums, cats):
         notes.append("The error grows with the level, so intervals and p-values are calculated with robust standard errors (HC3).")
     st.caption(" ".join(notes) + " A relation is not the same as a cause.")
 
+    if r["r"] is not None and xs[0] in nums:
+        stats_learn_page.formulas(sl.line_formulas(df[xs[0]], df[y]), {xs[0]: df[xs[0]], y: df[y]}, "line")
+
     st.markdown("**Calculate a prediction**", help="Puts your values into the equation.")
     box = st.columns(min(4, len(xs)))
     values = {}
@@ -459,9 +463,10 @@ def _regression(df, nums, cats):
 
 def render(df, dataset: str):
     nums, cats = _numbers(df), _groups(df)
-    steps = {"1 · Describe": ("stat_d_",), "2 · Probability": ("stat_n_",), "3 · Samples and means": ("stat_c_",),
-             "4 · Interval and test": ("stat_t", "stat_s", "stat_l_"), "5 · How many rows?": ("stat_p_",), "6 · Regression": ("stat_r_",)}
-    describe, probability, samples, tests, plan, regression = lazy_tabs("part9_tab", steps, dataset)
+    steps = {"1 · Describe": ("stat_d_",), "2 · Probability": ("stat_n_",), "3 · Samples and means": ("stat_c_", "stat_v_"),
+             "4 · Interval and test": ("stat_t", "stat_s", "stat_l_", "stat_m_"), "5 · How many rows?": ("stat_p_",), "6 · Regression": ("stat_r_",), "7 · Calculator": ("stat_k_",)}
+    stats_learn_page.guide()
+    describe, probability, samples, tests, plan, regression, calculator = lazy_tabs("part9_tab", steps, dataset)
     need_numbers = "The dataset has no numeric columns with different values."
     if describe.open:
         with describe:
@@ -479,3 +484,6 @@ def render(df, dataset: str):
     if regression.open:
         with regression:
             _regression(df, nums, cats)
+    if calculator.open:
+        with calculator:
+            stats_learn_page.calculator(_answer, _num)
