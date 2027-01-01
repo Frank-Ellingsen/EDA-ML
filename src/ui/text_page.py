@@ -58,7 +58,7 @@ def _said() -> None:
 
 
 def render_sentiment(df, text_cols, path: str) -> None:
-    st.subheader("2. Lexicon & Rule-Based Sentiment Analysis", help=tip("Sentiment"))
+    st.subheader("2. Sentiment Analysis (VADER)", help=tip("Sentiment"))
     if not text_cols:
         st.warning("No text columns found.")
         return
@@ -74,8 +74,8 @@ def render_sentiment(df, text_cols, path: str) -> None:
     if pressed:
         st.success("Sentiment analysis finished!")
     (st.warning if covered < 0.5 else st.caption)(
-        f"{covered:.0%} of the texts contain words from the built-in English word list. "
-        "The rest are shown as neutral because the words are unknown, not because the text is neutral.")
+        f"{covered:.0%} of the texts contain words that VADER knows. "
+        "The rest are shown as neutral because the words are unknown, not because the text is neutral." + (" VADER only reads English." if covered < 0.5 else ""))
     st.pyplot(fig)
     st.write("#### 📊 Sentiment distribution")
     st.dataframe(found["Sentiment"].value_counts().reset_index())

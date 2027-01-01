@@ -1,5 +1,6 @@
 """The three text analyses in the running app, on a file made for the test."""
 import pandas as pd
+import pytest
 
 from src import nlp_engine as nlp
 from test_app import PARTS, clean, open_app
@@ -31,7 +32,7 @@ def test_unknown_words_give_no_score_and_topics_are_named_by_their_words():
     d = reviews()
     d.loc[0, "note"] = None
     score = nlp.sentiment_column(nlp.analyze_lexicon_sentiment(d.note)[0])
-    assert score[3] == 1 and score[1] == -1 and pd.isna(score[2]) and 0 not in score.index
+    assert score[3] > 0.5 and score[1] < -0.3 and pd.isna(score[2]) and 0 not in score.index
     topics, docs, *_ = nlp.run_nmf_topic_modeling(d.note, n_topics=3)
     column = nlp.topic_column(topics, docs)
     assert column.nunique() == 3 and column[1] == column[4] and column[1].startswith("Topic ") and ": " in column[1]
@@ -67,3 +68,22 @@ def test_sentiment_and_topic_become_columns_on_all_pages(monkeypatch, tmp_path):
     clean(at.button(key="btn_run_sentiment").click().run())
     clean(at.button(key="btn_label_remove_sentiment_1").click().run())
     assert has(at.caption, "Columns made from text: Topic of note.")                 # only the one that was removed is gone
+
+
+def test_the_score_reads_negation_strength_and_smileys():
+    found = nlp.analyze_lexicon_sentiment(pd.Series(["The soup was good.", "The soup was not good.", "The soup was VERY good!!!", "The table is brown.", ":)", "The soup was good."], index=list("abcdef")))[0]
+    score = nlp.sentiment_column(found)
+    assert score["c"] > score["a"] > 0 > score["b"] and pd.isna(score["d"]) and score["e"] > 0 and score["f"] == score["a"]
+    assert found.Sentiment.tolist() == ["Positive", "Negative", "Positive", "Neutral", "Positive", "Positive"]
+
+
+def test_no_word_list_and_no_connection_is_explained(monkeypatch, tmp_path):
+    import nltk
+    monkeypatch.setattr(nlp, "VADER_HOME", tmp_path)
+    monkeypatch.setattr(nltk.data, "path", [])
+    monkeypatch.setattr(nltk, "download", lambda *a, **k: False)
+    nltk.data.clear_cache()
+    nlp._vader.cache_clear()
+    with pytest.raises(ValueError, match="Connect to the internet"):
+        nlp.analyze_lexicon_sentiment(pd.Series(["good soup"]))
+    nlp._vader.cache_clear()

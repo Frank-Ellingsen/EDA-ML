@@ -3,6 +3,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import re
+from functools import lru_cache
+from pathlib import Path
 
 from src import viz_style as ft
 
@@ -63,57 +65,47 @@ def build_dtm_matrix(series: pd.Series, method="tfidf", max_features=30, ngram_r
 
 
 # =============================================================================
-# 2. LEXICON-BASED SENTIMENT ANALYSIS (FINANCIAL & GENERAL)
+# 2. SENTIMENT ANALYSIS (VADER)
 # =============================================================================
-# Financial and General Sentiment Lexicon
-POSITIVE_WORDS = {
-    "growth", "profit", "gain", "increase", "surge", "strong", "positive", "excellent",
-    "success", "successful", "good", "great", "outperform", "bullish", "revenue", "up",
-    "improved", "improvement", "high", "higher", "benefit", "efficient", "opportunity",
-    "favorable", "value", "reward", "win", "winner", "solid", "thrive", "optimistic"
-}
+VADER_HOME = Path(__file__).resolve().parents[1] / "data" / "cache" / "nltk"
 
-NEGATIVE_WORDS = {
-    "loss", "decline", "drop", "decrease", "fall", "bad", "poor", "negative", "terrible",
-    "risk", "debt", "deficit", "error", "fail", "failure", "crisis", "bearish", "down",
-    "bankrupt", "bankruptcy", "warning", "threat", "weak", "weakness", "unfavorable",
-    "adverse", "concern", "problem", "penalty", "default", "cut", "downgrade"
-}
+
+@lru_cache(maxsize=1)
+def _vader():
+    """VADER with its word list. The list (0.1 MB) is fetched the first time, and kept on this machine. No text is sent."""
+    import nltk
+    from nltk.sentiment.vader import SentimentIntensityAnalyzer
+    if str(VADER_HOME) not in nltk.data.path:
+        nltk.data.path.insert(0, str(VADER_HOME))
+    try:
+        return SentimentIntensityAnalyzer()
+    except LookupError:
+        try:
+            fetched = nltk.download("vader_lexicon", download_dir=str(VADER_HOME), quiet=True)
+        except OSError:
+            fetched = False
+        if not fetched:
+            raise ValueError("The VADER word list could not be fetched. Connect to the internet and run this once more. After that it works without a connection.") from None
+        return SentimentIntensityAnalyzer()
 
 
 def analyze_lexicon_sentiment(series: pd.Series):
     """
-    Kjører leksikonbasert sentimentanalyse (støtter finans- og generell tekst).
-    Beregner polaritetsscore fra -1.0 til +1.0 og klassifiserer som Positive / Neutral / Negative.
-    Ref: Natural Language Processing in Python.pdf
+    VADER score per text from -1 to +1, made for English reviews and social media. It allows for negation, strong words, capitals and
+    exclamation marks. Positive from 0.05 and negative from -0.05, the limits its authors use. The words are counted as they stand in the list.
     """
     clean_series = series.dropna().astype(str)
+    _need_words(clean_series)
+    vader = _vader()
 
-    results = []
-    for idx, text in clean_series.items():
-        tokens = re.findall(r'\w+', text.lower())
-        pos_count = sum(1 for word in tokens if word in POSITIVE_WORDS)
-        neg_count = sum(1 for word in tokens if word in NEGATIVE_WORDS)
-        total = len(tokens) if len(tokens) > 0 else 1
-
-        # Calculate normalized score between -1 and 1
-        score = (pos_count - neg_count) / max(1, pos_count + neg_count) if (pos_count + neg_count) > 0 else 0.0
-
-        if score > 0.05:
-            sentiment = "Positive"
-        elif score < -0.05:
-            sentiment = "Negative"
-        else:
-            sentiment = "Neutral"
-
-        results.append({
-            "Text": text,
-            "Compound": round(score, 3),
-            "Pos_Words": pos_count,
-            "Neg_Words": neg_count,
-            "Total_Words": len(tokens),
-            "Sentiment": sentiment
-        })
+    def score(text: str) -> dict:
+        tokens = re.findall(r"\w+(?:['’-]\w+)*", text.lower())
+        felt = [vader.lexicon[w] for w in tokens if w in vader.lexicon]
+        compound = vader.polarity_scores(text)["compound"]
+        return {"Text": text, "Compound": round(compound, 3), "Pos_Words": sum(v > 0 for v in felt), "Neg_Words": sum(v < 0 for v in felt), "Total_Words": len(tokens),
+                "Sentiment": "Positive" if compound >= 0.05 else "Negative" if compound <= -0.05 else "Neutral"}
+    known = {text: score(text) for text in clean_series.unique()}
+    results = [known[text] for text in clean_series]
 
     df_res = pd.DataFrame(results, index=clean_series.index)
 
@@ -197,7 +189,7 @@ def run_nmf_topic_modeling(series: pd.Series, n_topics=3, top_n_words=8, max_fea
 # =============================================================================
 def sentiment_column(result: pd.DataFrame) -> pd.Series:
     """The score per row. Empty where no word is in the list: unknown is not the same as neutral."""
-    return result["Compound"].where(result["Pos_Words"] + result["Neg_Words"] > 0).astype(float)
+    return result["Compound"].where((result["Pos_Words"] + result["Neg_Words"] > 0) | (result["Compound"] != 0)).astype(float)      # smileys count, but are not words
 
 
 def topic_column(topics: pd.DataFrame, docs: pd.DataFrame, words: int = 3) -> pd.Series:
