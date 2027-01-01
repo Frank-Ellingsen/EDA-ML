@@ -8,7 +8,7 @@ import pandas as pd
 RULES = ("You interpret the result of a data analysis for a business user, in plain English. Use only the facts given. Never invent numbers, columns or causes. "
          "Agree with the verdict. Write three short paragraphs, starting with “What it shows:”, “How far to trust it:” and “Do next:”. "
          "Say what the result means in practice, not how the method works. A relation is not a cause. Under “Do next”, use only the advice in the facts. At most 140 words.")
-HEADINGS = r"^(What it shows|How far to trust it|Do next|What the file is about|Most promising|Start with):"
+HEADINGS = r"^(What it shows|How far to trust it|Do next|What the file is about|Most promising|Start with|The case for|The case against|Ask first):"
 NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 PRAISE = re.compile(r"\b(?:excellent|great|very good|strong performance|performs well|works well|reliable|accurate model|highly accurate|impressive|trustworthy)\b", re.I)
 CLAIM = re.compile(r"\b(?:profitab\w*|popular\w*|(?:high|strong|in|great) demand|best[- ]?sell\w*|caused by|causes|leads? to)\b", re.I)      # conclusions the numbers alone cannot give

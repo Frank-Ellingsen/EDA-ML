@@ -32,7 +32,8 @@ The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The 
 | | Recommenders | Suggests items for each person from ratings or purchases, with similar items or matrix factorisation, and says whether that beats plain averages. Finds items that are alike from their text, lists and numbers |
 | | Optimization | The best plan within your limits, solved with HiGHS through SciPy. Linear programming in seven lessons with the mathematics and Python, and your own model. Budgets, lowest cost and best margin. Staffing per period with overtime, hired help and a queue, and which activities to speed up. Projects within a capital limit, and return against risk (CVaR). Shows bottlenecks, what one more unit is worth, and scenarios. Saved in DuckDB, with Excel and Power BI files. Works without a file |
 | | Kaggle | From `train.csv` and `test.csv` to a checked submission file. Does not log in to Kaggle |
-| Deliver | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
+| Deliver | Decide | From the open file to a recommended action, told as a story: the point, what happened, why, what comes, and what you can do. Who to act on first and where to stop, what a change is expected to give, what must change to end on budget, when a goal is reached, and which groups or themes to work on. Each action says what it may give, the risk, and whether it rests on a calculation, a test, a model or only a pattern. Charts with one message each. The local AI assistant can argue for and against, but cannot add actions. Decisions are logged in DuckDB and compared with what happened |
+| | Report | Main message, key figures, findings and actions that you can edit. Exports to one HTML file or PowerPoint |
 | | Excel specialist | One workbook from the prepared data: a clean table, native charts chosen for the file, a summary with live formulas (variance = actual − budget), ready ranges for the Analysis ToolPak, code for Python in Excel and questions for Copilot |
 | | Power BI specialist | A Power BI project (PBIP with TMDL) from the prepared data: fact table, dimensions, date table, relationships and DAX measures, Parquet files, Python scripts for Power Query, and suggested visuals |
 | | Monitoring | Approve models, score new files, measure drift, and read the audit trail |
@@ -124,6 +125,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/forecasting.py`, `src/prophet_model.py`, `src/trend_season.py` | Forecasts |
 | `src/model_pipeline.py`, `src/registry.py`, `src/monitoring.py`, `src/service.py`, `src/cli.py` | Training, model register (SQLite), monitoring and the command line |
 | `src/courses.py` | Courses: finds courses, exercises and solutions, and makes the hints |
+| `src/decide.py`, `src/story_charts.py`, `src/decide_store.py` | Decide: the stories and actions, charts with one message, and the decision log |
 | `src/optimize.py`, `src/optimize_models.py`, `src/optimize_lessons.py`, `src/optimize_store.py`, `src/optimize_export.py` | Optimization: the solver, the models for budgets, projects and portfolios, the lessons, saving in DuckDB, and the Excel and Power BI files |
 | `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
 | `src/viz_*.py`, `src/chart_finder.py` | Charts |

@@ -31,6 +31,7 @@ MENU = {
         "Kaggle": ("emoji_events", "From a competition's train and test files to a file ready to submit. You can also practise on your own file."),
     },
     "Deliver": {
+        "Decide": ("gavel", "Turns the open file into a recommendation: the point, why, what comes, what you can do and what it may give. Keeps a log of what you decide."),
         "Report": ("summarize", "Turns the findings into a report in HTML or PowerPoint that you can edit. Needs a date and an amount."),
         "Excel specialist": ("table_view", "Makes a workbook from the prepared data: a clean table, charts, live formulas, and a start on the ToolPak, Python in Excel and Copilot."),
         "Power BI specialist": ("monitoring", "Makes a Power BI project from the prepared data: files, a star schema with a date table, DAX measures, Python scripts and suggested visuals."),
