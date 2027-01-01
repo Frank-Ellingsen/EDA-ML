@@ -151,6 +151,55 @@ def diverging_bar(df, c):
                  f"Mean per {c.cat} minus the overall mean ({vt.compact(mean)})", "x", grid_axis="x")
 
 
+def target_bar(df, c):
+    """Actual minus target per group. Above is positive, and red when the target is a budget."""
+    how = "sum" if c.how == "last" else c.how
+    d = df.dropna(subset=[c.num, c.num2])
+    d = d.groupby(d[c.cat].astype(str), observed=True)[[c.num, c.num2]].agg(how)
+    gap = (d[c.num] - d[c.num2]).dropna()
+    if gap.empty:
+        raise ValueError("No group has both values.")
+    gap = gap.reindex(gap.abs().sort_values(ascending=False).index[:15]).sort_values()
+    budget = getattr(c, "versus_budget", False)
+    fig, ax = _axes(9, ft._bar_height(len(gap)))
+    ax.barh(gap.index, gap, color=[(ft.NEGATIVE if v > 0 else ft.POSITIVE) for v in gap] if budget else _above_below(gap), height=0.65)
+    ax.axvline(0, color=INK, lw=0.9)
+    over = int((gap > 0).sum())
+    title = f"{gap.idxmax()} is furthest above {c.num2}" if over else f"No group is above {c.num2}"
+    return _done(fig, ax, title, f"{c.num} minus {c.num2} per {c.cat} · {how} · {over} of {len(gap)} are above" + (" · red = above budget" if budget else ""), "x", grid_axis="x")
+
+
+def _levels(s: pd.Series) -> list:
+    """The steps of a scale in order: numbers by size, categories in their own order, text from A to Z."""
+    v = s.dropna()
+    out = [x for x in v.cat.categories if (v == x).any()] if isinstance(v.dtype, pd.CategoricalDtype) else sorted(v.unique(), key=lambda x: (isinstance(x, str), x))
+    if not 3 <= len(out) <= 7:
+        raise ValueError(f"'{s.name}' needs 3 to 7 steps, such as negative, neutral and positive.")
+    return out
+
+
+def diverging_stacked(df, c):
+    d = df[[c.cat, c.cat2]].dropna()
+    steps = _levels(d[c.cat2])
+    size = d[c.cat].astype(str).value_counts()
+    top = (size[size >= 5] if (size >= 5).any() else size).index[:15]           # a group of one row is always 100 %
+    share = pd.crosstab(d[c.cat].astype(str), d[c.cat2].astype(object), normalize="index").reindex(index=top, columns=steps).fillna(0)
+    low, mid = len(steps) // 2, len(steps) % 2
+    left = share.iloc[:, :low].sum(axis=1) + (share.iloc[:, low] / 2 if mid else 0)
+    share, left = share.loc[(share.iloc[:, low + mid:].sum(axis=1) - share.iloc[:, :low].sum(axis=1)).sort_values().index], left
+    at = -left[share.index]
+    fade = lambda color, n: [plt.matplotlib.colors.to_rgba(color, a) for a in np.linspace(1, 0.45, n)]
+    colors = fade(WARNING, low) + [GREY] * mid + fade(NAVY, low)[::-1]
+    fig, ax = _axes(9, ft._bar_height(len(share)) + 0.5)
+    for step, color in zip(steps, colors):
+        ax.barh(share.index, share[step], left=at, color=color, height=0.7, label=str(step))
+        at = at + share[step]
+    ax.axvline(0, color=INK, lw=0.9)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{abs(v):.0%}"))
+    ax.legend(ncols=len(steps), loc="upper center", bbox_to_anchor=(0.5, -0.1), frameon=False, fontsize=9)
+    return _done(fig, ax, f"{share.index[-1]} leans most towards {steps[-1]}", f"Share of {c.cat2} per {c.cat}, {steps[0]} to the left and {steps[-1]} to the right", None, grid_axis="x")
+
+
 def _mirror(ax, labels, left, right, names):
     ax.barh(labels, -np.asarray(left, float), color=TEAL, height=0.75)
     ax.barh(labels, right, color=WARNING, height=0.75)
@@ -597,9 +646,53 @@ def bullet(df, c):
                  f"Bar = {c.num}, black line = {c.num2} · {how} per {c.cat}", "x", grid_axis="x")
 
 
+def columns_and_line(df, c):
+    """Two panels with one time axis. Two scales in one panel would suggest links that are not there."""
+    a = _series(df, c, 40)
+    b = _series(df, type(c)(**{**vars(c), "num": c.num2, "how": "mean" if c.how == "sum" and df[c.num2].abs().max() <= 1 else c.how})).reindex(a.index)
+    fig, (top, low) = plt.subplots(2, 1, figsize=(10, 5.4), sharex=True, gridspec_kw={"height_ratios": [3, 2]})
+    x = np.arange(len(a))
+    top.bar(x, a, color=TEAL, width=0.7)
+    low.plot(x, b, color=NAVY, lw=2, marker="o", ms=3)
+    _ticks(low, a.index, c.freq)
+    ft.style_axes(top, f"{c.num} and {c.num2} per {c.freq.lower()}", f"Columns: {_title(c.num, c.how).lower()} · line below: {c.num2}", xlabel="", ylabel="", grid_axis="y")
+    low.grid(axis="y", color="#e5e5e5", lw=0.7)
+    low.spines[["top", "right"]].set_visible(False)
+    for ax in (top, low):
+        ax.yaxis.set_major_formatter(FuncFormatter(vt.compact))
+    return ft._finish(fig)
+
+
 # ---- Part-to-whole and flow -------------------------------------------------
 def share_bar(df, c):
     return ft.stacked_share_barh(df, c.cat, c.cat2, f"Share of {c.cat2} within each {c.cat}\n")
+
+
+def marimekko(df, c):
+    d = df[[c.cat, c.cat2]].dropna().astype(str)
+    if d.empty:
+        raise ValueError("No rows have both categories.")
+    for col, n in ((c.cat, 8), (c.cat2, 5)):
+        top = d[col].value_counts().index[:n]
+        d[col] = d[col].where(d[col].isin(top), "Other")
+    n = pd.crosstab(d[c.cat], d[c.cat2])
+    n = n.loc[n.sum(axis=1).sort_values(ascending=False).index, n.sum().sort_values(ascending=False).index]
+    width, share = n.sum(axis=1) / n.to_numpy().sum(), n.div(n.sum(axis=1), axis=0)
+    left = width.cumsum() - width
+    fig, ax = _axes(10, 5)
+    base = np.zeros(len(n))
+    for part, color in zip(share, [TEAL, NAVY, WARNING, "#7fb8b8", MUTED, GREY]):
+        ax.bar(left, share[part], width, bottom=base, align="edge", color=color, edgecolor="white", linewidth=1.5, label=part)
+        for x, w, y, h in zip(left, width, base, share[part]):
+            if h > 0.07 and w > 0.06:
+                ax.annotate(f"{h:.0%}", (x + w / 2, y + h / 2), ha="center", va="center", fontsize=9, color="white" if color in (TEAL, NAVY, MUTED) else INK)
+        base = base + share[part].to_numpy()
+    ax.set_xticks(left + width / 2, [f"{k}\n{w:.0%}" for k, w in width.items()], fontsize=9)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    ax.legend(ncols=3, loc="upper center", bbox_to_anchor=(0.5, -0.16), frameon=False, fontsize=9)
+    return _done(fig, ax, f"{width.index[0]} is the largest group, with {width.iloc[0]:.0%} of the rows", f"Width = share of rows per {c.cat}, height = share of {c.cat2}", None)
 
 
 def _plotly(fig, title, sub, height=460):
@@ -652,6 +745,8 @@ def sankey(df, c):
 C, T = "cat", ("date", "num")
 CHARTS = [
     Chart("Diverging bar", "Deviation", (C, "num"), "Shows who is above and below the average.", "When the average itself is of no interest.", diverging_bar),
+    Chart("Bar against a target", "Deviation", (C, "num", "num2"), "Shows who is above and below a target or budget, and by how much.", "When the second measure is not a target for the first.", target_bar, combine=True),
+    Chart("Diverging stacked bar", "Deviation", (C, "cat2"), "For answers on a scale, such as negative, neutral and positive.", "When the steps have no order.", diverging_stacked),
     Chart("Butterfly", "Deviation", (C, "pair"), "Compares the profile of two groups side by side.", "With more than two groups.", butterfly, "42"),
     Chart("Surplus / deficit line", "Deviation", ("date", "num", "num2"), "Shows when one measure is above the other, e.g. actual against budget.", "When the two have different units.", surplus_deficit, combine=True),
     Chart("Variance to average", "Deviation", T, "Shows which periods stand out from the normal level.", "When there is a clear trend: then early and late periods always stand out.", variance_to_average, "36", True),
@@ -683,12 +778,14 @@ CHARTS = [
     Chart("Difference from previous", "Change over time", T, "Shows the change instead of the level.", "With strong season: compare with the same period last year.", difference, "19", True),
     Chart("% change from first", "Change over time", T, "Shows growth since the start.", "When the first period was unusual.", versus_first, "22", True),
     Chart("Cycle plot", "Change over time", T, "Shows patterns per weekday or month.", "For less than two weeks, or less than two years of months.", cycle, "38", True),
+    Chart("Columns and line", "Change over time", ("date", "num", "num2"), "An amount and a rate for the same periods, in two panels.", "When the two are not about the same thing.", columns_and_line, combine=True),
     Chart("Calendar heatmap", "Change over time", T, "Shows daily patterns, holidays and missing days.", "When exact values matter.", calendar, "39", True),
     Chart("Sparklines", "Change over time", ("date", C, "num"), "Many small trends at a glance.", "When the groups' size should be compared: each has its own scale.", sparklines, "46", True),
     Chart("Column", "Magnitude", (C, "num"), "Compares sizes for a few categories.", "With long names: use bars.", column, combine=True),
     Chart("Paired bar", "Magnitude", (C, "num", "num2"), "Two measures with the same unit per category.", "When the units differ.", paired_bar, combine=True),
     Chart("Bullet", "Magnitude", (C, "num", "num2"), "A result against its target, per category.", "When the second column is not a target or reference.", bullet, combine=True),
     Chart("100 % stacked bar", "Part-to-whole", (C, "cat2"), "Compares the mix between groups.", "With many parts: only the outer ones are easy to compare.", share_bar, "28"),
+    Chart("Marimekko", "Part-to-whole", (C, "cat2"), "Shows the mix and how large each group is at the same time.", "With many groups or parts.", marimekko),
     Chart("Treemap", "Part-to-whole", (C, "num"), "Shows many parts of one total in little space.", "When small differences matter: bars are more precise.", treemap, combine=True),
     Chart("Waterfall", "Part-to-whole", (C, "num"), "Shows how positive and negative parts add up to a total.", "For averages, which cannot be added.", waterfall, "59", True),
     Chart("Sankey", "Flow", (C, "cat2"), "Shows how rows split from one category to another.", "With many categories: the bands become a tangle.", sankey),

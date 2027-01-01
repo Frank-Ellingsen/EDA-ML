@@ -8,7 +8,9 @@ import streamlit as st
 from src.glossary import tip
 from src import chart_finder as cf
 from src import time_profile as tp
+from src import visual_expert as ve
 from src.ui import facts
+from src.ui.cache import cache_data
 
 _HOW = {"sum": "Sum", "mean": "Mean", "count": "Number of rows", "last": "Last value"}
 _LABEL = {"date": "Date", "cat": "Category", "cat2": "Second category", "pair": "Two-value column", "num": "Measure",
@@ -21,10 +23,54 @@ def _guess(role: str, options: list, budget: dict | None) -> int:
     return options.index(hit) if hit in options else 0
 
 
+def _similar(question: str) -> dict:
+    """How close the question is to each purpose in meaning, from the embedding model on this machine. Empty when it is not there."""
+    from src import mood
+    asked = mood.phrase_vector(question)
+    about = {p: mood.phrase_vector(f"{p}. {text}") for p, text in cf.PURPOSES.items()} if asked is not None else {}
+    return {p: float(asked @ v) for p, v in about.items()} if about and all(v is not None for v in about.values()) else {}
+
+
+@cache_data(show_spinner="Looking for the best charts ...", max_entries=32)
+def _suggest(df, question: str) -> tuple:
+    return ve.suggest(df, cf.column_roles(df), facts.budget_columns(df), question, _similar)
+
+
+def _draw(pick: ve.Pick) -> None:
+    """Fills in the purpose, the chart and the columns below."""
+    st.session_state["cf_purpose"] = pick.chart.purpose
+    st.session_state[f"cf_chart_{pick.chart.purpose}"] = pick.chart.name
+    for role, column in pick.columns.items():
+        st.session_state[f"cf_{role}_{pick.chart.name}"] = column
+
+
+def _expert(df) -> None:
+    st.markdown("#### 🎨 Visual expert", help=tip("H: 🎨 Visual expert"))
+    question = st.text_input("What do you want to show?", key="cf_question", placeholder="Which departments overspend most?", help=tip("cf_question"))
+    picks, avoid, found = _suggest(df, question)
+    if question.strip() and not found:
+        st.caption("The question was not clear enough to choose by, so these are the charts that tell most about the file. Try words such as trend, share, compare, spread or budget.")
+    elif found and not avoid:
+        st.caption(f"Read as: {found[0].lower()}. The file lacks the columns for that, such as a date or a category. These charts tell most about the file instead.")
+    elif found:
+        st.caption(f"Read as: {' and '.join(p.lower() for p in found[:2])}.")
+    if not picks:
+        st.info("No chart fits this file. It needs at least a numeric column or a category.")
+    for i, p in enumerate(picks):
+        with st.container(border=True):
+            a, b = st.columns([6, 2], vertical_alignment="center")
+            a.markdown(f"**{i + 1}. {p.chart.name}** · *{p.chart.purpose}* · {p.says()}")
+            a.caption(p.why)
+            b.button("Draw it", key=f"btn_visual_{i}", type="primary" if i == 0 else "secondary", width="stretch", on_click=_draw, args=(p,), help=tip("btn_visual"))
+    if avoid and picks:
+        st.caption(f"⚠️ **Avoid** {avoid}")
+
+
 def render(df):
     st.subheader("5. Chart Finder", help=tip("H: 5. Chart Finder"))
     st.caption("Start with what you want to show. The charts are drawn on your own data. Based on the FT Visual Vocabulary "
                "and '60 Ways to Visualize Time' (the Time number refers to that list).")
+    _expert(df)
     roles = cf.column_roles(df)
     purpose = st.radio("What do you want to show?", list(cf.PURPOSES), horizontal=True, key="cf_purpose", help=tip("cf"))
     st.markdown(f"*{cf.PURPOSES[purpose]}*")
@@ -93,6 +139,10 @@ def render(df):
                 if cut and st.checkbox(f"Leave out {' and '.join(cut)}: the data covers only part of it", value=True,
                                        key=f"cf_whole_{chosen['date']}", help=tip("cf_whole")):
                     df = whole
+    periods = df[chosen["date"]].dt.to_period(tp.FREQUENCIES[freq][0]).nunique() if "date" in needs and freq in tp.FREQUENCIES else None
+    kind = facts.measure_kind(df, roles["date"][0], chosen["num"]) if chart.combine and roles["date"] and "num" in chosen else None
+    for fault in ve.check(chart, df, chosen, how, kind, periods):
+        st.warning(fault, icon="🎨")
     try:
         fig = cf.tidy(chart.draw(df, SimpleNamespace(
             **chosen, how=how, freq=freq,

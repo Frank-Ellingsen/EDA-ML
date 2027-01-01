@@ -52,7 +52,7 @@ def test_every_purpose_in_the_app(monkeypatch, tmp_path, dataset):
     clean(at.run())
     for purpose in cf.PURPOSES:
         clean(at.radio(key="cf_purpose").set_value(purpose).run())
-        assert at.get("imgs") or at.get("plotly_chart") or at.info, purpose
+        assert at.get("image") or at.get("plotly_chart"), purpose
 
 
 def test_overspend_is_red_and_only_reported_months_are_compared(monkeypatch, tmp_path):
