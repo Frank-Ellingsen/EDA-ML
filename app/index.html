@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="nb">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>Dataprofil: kvalitet, fordeling og avvik</title>
+<title>Data profile: quality, distribution and variance</title>
 <style>
   :root { --bunn: #f7f8f8; --flate: #fff; --blekk: #1c2a30; --dempet: #55646b; --strek: #d6dddf; --data: #008080; --lys: #e0f0ef; --rod: #c0392f; --gronn: #2f7d3b; --gul: #8a5a00; --ref: #6b6b6b; }
   * { box-sizing: border-box; }
@@ -55,13 +55,13 @@
 </head>
 <body>
 <header><div class="bredde">
-  <div><h1>Dataprofil</h1><p id="filinfo" class="dempet"></p></div>
-  <div class="rad"><button class="hoved" id="velgfil" type="button">Åpne CSV-fil</button><button id="eksempel" type="button">Vis eksempeldata</button><input id="fil" type="file" accept=".csv,.txt,.tsv" hidden aria-label="Velg CSV-fil"></div>
+  <div><h1 data-nb="Dataprofil">Data profile</h1><p id="filinfo" class="dempet"></p></div>
+  <div class="rad"><button class="hoved" id="velgfil" type="button" data-nb="Åpne CSV-fil">Open CSV file</button><button id="eksempel" type="button" data-nb="Vis eksempeldata">Show sample data</button><button id="sprak" type="button" lang="nb">Norsk</button><input id="fil" type="file" accept=".csv,.txt,.tsv" hidden aria-label="Choose CSV file"></div>
 </div></header>
 <main class="bredde">
-  <p class="dempet">Filen leses i nettleseren og sendes ikke noe sted. Du kan også slippe den på siden. Excel, Parquet, maskinlæring, tekstanalyse og prognoser krever Streamlit-appen.</p>
+  <p class="dempet" data-nb="Filen leses i nettleseren og sendes ikke noe sted. Du kan også slippe den på siden. Excel, Parquet, maskinlæring, tekstanalyse og prognoser krever Streamlit-appen.">The file is read in your browser and is not sent anywhere. You can also drop it on the page. Excel, Parquet, machine learning, text analysis and forecasts need the full Streamlit app.</p>
   <p id="melding" role="alert" hidden></p>
-  <div role="tablist" aria-label="Analyser" id="faner"></div>
+  <div role="tablist" aria-label="Analyses" id="faner"></div>
   <div id="sider" style="margin-top:1.25rem"></div>
 </main>
 <div id="tips" role="tooltip" hidden></div>
@@ -320,6 +320,10 @@ Date,Department,Vendor,Budget,Actual,Spend,Quantity
 </script>
 <script>
 "use strict";
+/* Language: English unless the address says ?lang=nb. L(english, norwegian) gives the text in the chosen one. */
+let lang = new URLSearchParams(location.search).get("lang") === "nb" ? "nb" : "en";
+function L(en, nb) { return lang === "nb" ? nb : en; }
+function feilmelding(en, nb) { return Object.assign(new Error(en), { nb }); }
 /* ---- Beregninger. Samme regler som src/data_pipeline.py og src/analytics.py. ---- */
 const TOM = new Set(["", "NA", "N/A", "n/a", "NaN", "nan", "-nan", "-NaN", "NULL", "null", "None", "<NA>", "#N/A", "#NA"]);
 function skilletegn(tekst) {
@@ -341,9 +345,9 @@ function lesCsv(tekst) {
     else if (c === "\n" || c === "\r") { if (c === "\r" && tekst[i + 1] === "\n") i++; rad.push(felt); felt = ""; if (rad.length > 1 || rad[0] !== "") rader.push(rad); rad = []; }
     else felt += c;
   }
-  if (sitat) throw new Error("Filen har et anførselstegn som ikke er lukket.");
+  if (sitat) throw feilmelding("The file has a quotation mark that is never closed.", "Filen har et anførselstegn som ikke er lukket.");
   if (felt !== "" || rad.length) { rad.push(felt); rader.push(rad); }
-  if (rader.length < 2) throw new Error("Filen må ha en overskriftsrad og minst én rad med data.");
+  if (rader.length < 2) throw feilmelding("The file needs a header row and at least one row of data.", "Filen må ha en overskriftsrad og minst én rad med data.");
   return { rader, t };
 }
 const TALL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i, NORSK = /^-?(\d{1,3}(?:[.\s\u00a0]\d{3})+|\d+)(,\d+)?$/;
@@ -354,7 +358,7 @@ function tilDato(v) {
 }
 function byggTabell(tekst) {
   const { rader } = lesCsv(tekst), sett = {};
-  const navn = rader[0].map((n, i) => { n = n.trim() || `Kolonne ${i + 1}`; sett[n] = (sett[n] || 0) + 1; return sett[n] > 1 ? `${n}.${sett[n] - 1}` : n; });
+  const navn = rader[0].map((n, i) => { n = n.trim() || `${L("Column", "Kolonne")} ${i + 1}`; sett[n] = (sett[n] || 0) + 1; return sett[n] > 1 ? `${n}.${sett[n] - 1}` : n; });
   const ujevne = rader.slice(1).filter((r) => r.length !== navn.length).length;
   const sette = new Set(), unike = [];
   for (const r of rader.slice(1)) {
@@ -410,129 +414,130 @@ function grupper(nokler, v, hvordan) {
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const tall = (v, d) => { if (v == null) return "–"; const a = Math.abs(v); return v.toLocaleString("nb-NO", { maximumFractionDigits: d ?? (a >= 1000 || Number.isInteger(v) ? 0 : a >= 1 ? 2 : 4) }); };
-const pst = (v, d = 1) => `${v.toLocaleString("nb-NO", { minimumFractionDigits: d, maximumFractionDigits: d })} %`;
-const dag = (n) => new Date(n).toLocaleDateString("nb-NO", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+const tall = (v, d) => { if (v == null) return "–"; const a = Math.abs(v); return v.toLocaleString(L("en-GB", "nb-NO"), { maximumFractionDigits: d ?? (a >= 1000 || Number.isInteger(v) ? 0 : a >= 1 ? 2 : 4) }); };
+const pst = (v, d = 1) => `${v.toLocaleString(L("en-GB", "nb-NO"), { minimumFractionDigits: d, maximumFractionDigits: d })}${L("%", " %")}`;
+const dag = (n) => new Date(n).toLocaleDateString(L("en-GB", "nb-NO"), { timeZone: "UTC", day: L("numeric", "2-digit"), month: L("short", "2-digit"), year: "numeric" });
 const vis = (k, v) => (v === null ? "" : k.type === "dato" ? dag(v) : k.type === "tall" ? tall(v) : v);
-let T = null, filnavn = "";
+let T = null, filnavn = "", visEksempel = false;
+const typenavn = (t) => ({ tall: L("number", "tall"), tekst: L("text", "tekst"), dato: L("date", "dato") })[t];
 const av = (...typer) => T.kolonner.filter((k) => typer.includes(k.type)), kol = (navn) => T.kolonner.find((k) => k.navn === navn);
 const valg = (id, tekst, liste, valgt) => `<label>${tekst}<select id="${id}">${liste.map((x) => { const [v, n] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}"${v === valgt ? " selected" : ""}>${esc(n)}</option>`; }).join("")}</select></label>`;
 const hode = (tittel, under) => `<h2>${esc(tittel)}</h2><p class="dempet">${esc(under)}</p>`;
-const mangler = (hva) => `<div class="kort"><p style="margin:0">Datasettet har ikke ${hva}.</p></div>`;
+const mangler = (hva) => `<div class="kort"><p style="margin:0">${L("This file does not have", "Datasettet har ikke")} ${hva}.</p></div>`;
 
 /* Diagrammer */
 function akse(maks, min = 0) { const r = (maks - min) / 4 || 1, m = 10 ** Math.floor(Math.log10(r)), s = [1, 2, 2.5, 5, 10].map((x) => x * m).find((x) => x >= r - 1e-12), ut = []; for (let t = Math.ceil(min / s - 1e-9) * s; t <= maks + s * 1e-6; t += s) ut.push(Math.abs(t) < s * 1e-9 ? 0 : t); return ut; }
-const kort = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${tall(v / 1e6, 1)} mill.` : a >= 1e4 ? `${tall(v / 1e3, 1)}k` : tall(v, a < 1 ? 3 : 1); };
+const kort = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${tall(v / 1e6, 1)}${L("m", " mill.")}` : a >= 1e4 ? `${tall(v / 1e3, 1)}k` : tall(v, a < 1 ? 3 : 1); };
 function histogram(s) {
   const { min, maks, n } = s, antall = min === maks ? 1 : Math.min(40, Math.max(5, Math.ceil(Math.log2(n) + 1) * 2)), b = (maks - min) / antall || 1, t = Array(antall).fill(0);
   for (const x of s.s) t[Math.min(antall - 1, Math.floor((x - min) / b))]++;
   const B = 640, H = 270, v = 50, o = 22, u = 28, topp = Math.max(...t), y = (k) => H - u - (k / topp) * (H - u - o), bredde = (B - v - 10) / antall, x = (k) => v + ((k - min) / (maks - min || 1)) * (B - v - 10);
   return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Histogram">${akse(topp).map((k) => `<line x1="${v}" x2="${B - 10}" y1="${y(k)}" y2="${y(k)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(k) + 4}" text-anchor="end">${tall(k)}</text>`).join("")}
-    ${t.map((k, i) => `<rect x="${v + i * bredde + 1}" y="${y(k)}" width="${Math.max(1, bredde - 2)}" height="${H - u - y(k)}" fill="#008080" data-tips="${tall(min + i * b)} til ${tall(min + (i + 1) * b)}\n${tall(k)} rader"/>`).join("")}
+    ${t.map((k, i) => `<rect x="${v + i * bredde + 1}" y="${y(k)}" width="${Math.max(1, bredde - 2)}" height="${H - u - y(k)}" fill="#008080" data-tips="${tall(min + i * b)} ${L("to", "til")} ${tall(min + (i + 1) * b)}\n${tall(k)} ${L("rows", "rader")}"/>`).join("")}
     ${min === maks ? `<text x="${v + 4}" y="${H - 8}">${kort(min)}</text>` : akse(maks, min).map((k) => `<text x="${x(k)}" y="${H - 8}" text-anchor="middle">${kort(k)}</text>`).join("")}
     <line x1="${x(s.median)}" x2="${x(s.median)}" y1="${o - 4}" y2="${H - u}" stroke="#1c2a30" stroke-dasharray="4 3"/><text class="verdi" x="${x(s.median) + (x(s.median) > B - 120 ? -6 : 6)}" y="${o - 8}" text-anchor="${x(s.median) > B - 120 ? "end" : "start"}">Median ${tall(s.median)}</text></svg>`;
 }
 function boks(s) {
   const B = 640, H = 90, v = 14, x = (k) => v + ((k - s.min) / (s.maks - s.min || 1)) * (B - 2 * v), inne = s.s.filter((k) => k >= s.lav && k <= s.hoy), ute = s.s.filter((k) => k < s.lav || k > s.hoy);
   const vist = ute.length > 400 ? ute.filter((_, i) => i % Math.ceil(ute.length / 400) === 0) : ute;
-  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Boksplott"><line x1="${x(inne[0])}" x2="${x(inne.at(-1))}" y1="40" y2="40" stroke="#1c2a30" stroke-width="2"/><rect x="${x(s.q1)}" y="22" width="${Math.max(2, x(s.q3) - x(s.q1))}" height="36" fill="#9fd0ce" stroke="#008080" data-tips="Nedre kvartil: ${tall(s.q1)}\nMedian: ${tall(s.median)}\nØvre kvartil: ${tall(s.q3)}"/><line x1="${x(s.median)}" x2="${x(s.median)}" y1="22" y2="58" stroke="#1c2a30" stroke-width="3"/>${vist.map((k) => `<circle cx="${x(k)}" cy="40" r="4" fill="#c0392f" fill-opacity=".7" data-tips="Ekstremverdi: ${tall(k)}"/>`).join("")}<text x="${v}" y="${H - 6}">${tall(s.min)}</text><text x="${B - v}" y="${H - 6}" text-anchor="end">${tall(s.maks)}</text></svg>`;
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${L("Box plot", "Boksplott")}"><line x1="${x(inne[0])}" x2="${x(inne.at(-1))}" y1="40" y2="40" stroke="#1c2a30" stroke-width="2"/><rect x="${x(s.q1)}" y="22" width="${Math.max(2, x(s.q3) - x(s.q1))}" height="36" fill="#9fd0ce" stroke="#008080" data-tips="${L("Lower quartile: ", "Nedre kvartil: ")}${tall(s.q1)}\nMedian: ${tall(s.median)}\n${L("Upper quartile: ", "Øvre kvartil: ")}${tall(s.q3)}"/><line x1="${x(s.median)}" x2="${x(s.median)}" y1="22" y2="58" stroke="#1c2a30" stroke-width="3"/>${vist.map((k) => `<circle cx="${x(k)}" cy="40" r="4" fill="#c0392f" fill-opacity=".7" data-tips="${L("Outlier: ", "Ekstremverdi: ")}${tall(k)}"/>`).join("")}<text x="${v}" y="${H - 6}">${tall(s.min)}</text><text x="${B - v}" y="${H - 6}" text-anchor="end">${tall(s.maks)}</text></svg>`;
 }
 // Liggende søyler fra null. Med avvik = true er positivt rødt (merforbruk) og negativt grønt
 function soyler(rader, avvik = false, format = tall) {
   const B = 640, h = 28, v = 190, r = 90, min = Math.min(0, ...rader.map((x) => x.verdi)), maks = Math.max(0, ...rader.map((x) => x.verdi)), venstre = min < 0 ? v + 80 : v;
   const x = (k) => venstre + ((k - min) / (maks - min || 1)) * (B - venstre - r), H = rader.length * h + 8;
-  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Søylediagram">${rader.map((q, i) => { const a = x(Math.min(0, q.verdi)), b = x(Math.max(0, q.verdi)), y = i * h + 4, n = String(q.navn);
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${L("Bar chart", "Søylediagram")}">${rader.map((q, i) => { const a = x(Math.min(0, q.verdi)), b = x(Math.max(0, q.verdi)), y = i * h + 4, n = String(q.navn);
     return `<text x="0" y="${y + 15}" style="fill:#1c2a30">${esc(n.length > 28 ? `${n.slice(0, 27)}…` : n)}</text><rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="${h - 7}" rx="2" fill="${!avvik ? "#008080" : q.verdi > 0 ? "#c0392f" : "#2f7d3b"}" data-tips="${esc(q.tips || `${n}\n${format(q.verdi)}`)}"/><text class="verdi" x="${q.verdi < 0 ? a - 6 : b + 6}" y="${y + 15}" text-anchor="${q.verdi < 0 ? "end" : "start"}">${avvik && q.verdi > 0 ? "+" : ""}${format(q.verdi)}</text>`; }).join("")}<line x1="${x(0)}" x2="${x(0)}" y1="0" y2="${H}" stroke="#6b6b6b"/></svg>`;
 }
 function spredning(a, b) {
   let p = []; for (let i = 0; i < T.n; i++) if (a.v[i] !== null && b.v[i] !== null) p.push([a.v[i], b.v[i]]);
-  const alle = p.length; if (!alle) return "<p>Ingen rader har begge verdiene.</p>";
+  const alle = p.length; if (!alle) return `<p>${L("No rows have both values.", "Ingen rader har begge verdiene.")}</p>`;
   if (alle > 2000) p = p.filter((_, i) => i % Math.ceil(alle / 2000) === 0);
   const grense = (j) => { let lo = Infinity, hi = -Infinity; for (const q of p) { lo = Math.min(lo, q[j]); hi = Math.max(hi, q[j]); } return lo === hi ? [lo - 1, hi + 1] : [lo, hi]; };
   const B = 640, H = 340, v = 64, u = 44, [x0, x1] = grense(0), [y0, y1] = grense(1), x = (k) => v + ((k - x0) / (x1 - x0)) * (B - v - 16), y = (k) => H - u - ((k - y0) / (y1 - y0)) * (H - u - 24);
-  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Spredningsdiagram">${akse(y1, y0).map((k) => `<line x1="${v}" x2="${B - 16}" y1="${y(k)}" y2="${y(k)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(k) + 4}" text-anchor="end">${kort(k)}</text>`).join("")}${akse(x1, x0).map((k) => `<text x="${x(k)}" y="${H - u + 18}" text-anchor="middle">${kort(k)}</text>`).join("")}<text x="0" y="12">${esc(b.navn)}</text><text x="${B - 16}" y="${H - 6}" text-anchor="end">${esc(a.navn)}</text>${p.map((q) => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="4" fill="#008080" fill-opacity=".5" data-tips="${esc(a.navn)}: ${tall(q[0])}\n${esc(b.navn)}: ${tall(q[1])}"/>`).join("")}</svg>${p.length < alle ? `<p class="dempet">Viser ${tall(p.length)} av ${tall(alle)} punkter, jevnt fordelt i filen.</p>` : ""}`;
+  return `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${L("Scatter plot", "Spredningsdiagram")}">${akse(y1, y0).map((k) => `<line x1="${v}" x2="${B - 16}" y1="${y(k)}" y2="${y(k)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(k) + 4}" text-anchor="end">${kort(k)}</text>`).join("")}${akse(x1, x0).map((k) => `<text x="${x(k)}" y="${H - u + 18}" text-anchor="middle">${kort(k)}</text>`).join("")}<text x="0" y="12">${esc(b.navn)}</text><text x="${B - 16}" y="${H - 6}" text-anchor="end">${esc(a.navn)}</text>${p.map((q) => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="4" fill="#008080" fill-opacity=".5" data-tips="${esc(a.navn)}: ${tall(q[0])}\n${esc(b.navn)}: ${tall(q[1])}"/>`).join("")}</svg>${p.length < alle ? `<p class="dempet">${L(`Showing ${tall(p.length)} of ${tall(alle)} points, spread evenly through the file.`, `Viser ${tall(p.length)} av ${tall(alle)} punkter, jevnt fordelt i filen.`)}</p>` : ""}`;
 }
 
 /* Sider */
-const andelTom = (k) => (k.tomme / T.n) * 100, status = (k) => (!k.tomme ? ["ok", "OK"] : andelTom(k) < 20 ? ["adv", "Har tomme"] : ["feil", "Mange tomme"]);
+const andelTom = (k) => (k.tomme / T.n) * 100, status = (k) => (!k.tomme ? ["ok", "OK"] : andelTom(k) < 20 ? ["adv", L("Some missing", "Har tomme")] : ["feil", L("Many missing", "Mange tomme")]);
 const SIDER = {
-  kvalitet: ["Kvalitet", (s) => {
+  kvalitet: [["Quality", "Kvalitet"], (s) => {
     const tomme = T.kolonner.reduce((a, k) => a + k.tomme, 0);
-    s.innerHTML = `<div class="kort tall">${[["Rader", tall(T.n)], ["Kolonner", T.kolonner.length], ["Utfylt", pst(100 - (tomme / (T.n * T.kolonner.length)) * 100)], ["Dubletter fjernet", tall(T.dubletter)], ["Tall / tekst / dato", ["tall", "tekst", "dato"].map((t) => av(t).length).join(" / ")]].map(([a, b]) => `<div><span>${a}</span><strong>${b}</strong></div>`).join("")}</div>
-      <div class="kort"><div class="rad" style="justify-content:space-between"><h2>Kolonner</h2><button id="rapport" type="button">Last ned kvalitetsrapport</button></div>
-      ${T.ujevne ? `<p class="adv">${tall(T.ujevne)} rader har et annet antall felt enn overskriften. Kontroller skilletegn og anførselstegn i filen.</p>` : ""}
-      <div class="rull"><table><thead><tr><th>Kolonne</th><th class="v">Type</th><th>Tomme</th><th>Tomme %</th><th>Unike</th><th class="v">Status</th></tr></thead><tbody>${T.kolonner.map((k) => { const [c, t] = status(k); return `<tr><td>${esc(k.navn)}</td><td class="v">${k.type}</td><td>${tall(k.tomme)}</td><td>${pst(andelTom(k))}</td><td>${tall(k.unike)}</td><td class="v ${c}">${t}</td></tr>`; }).join("")}</tbody></table></div></div>
-      <div class="kort"><h2>De første radene</h2><div class="rull"><table><thead><tr>${T.kolonner.map((k) => `<th>${esc(k.navn)}</th>`).join("")}</tr></thead><tbody>${Array.from({ length: Math.min(20, T.n) }, (_, i) => `<tr>${T.kolonner.map((k) => `<td>${esc(vis(k, k.v[i]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+    s.innerHTML = `<div class="kort tall">${[[L("Rows", "Rader"), tall(T.n)], [L("Columns", "Kolonner"), T.kolonner.length], [L("Filled in", "Utfylt"), pst(100 - (tomme / (T.n * T.kolonner.length)) * 100)], [L("Duplicates removed", "Dubletter fjernet"), tall(T.dubletter)], [L("Number / text / date", "Tall / tekst / dato"), ["tall", "tekst", "dato"].map((t) => av(t).length).join(" / ")]].map(([a, b]) => `<div><span>${a}</span><strong>${b}</strong></div>`).join("")}</div>
+      <div class="kort"><div class="rad" style="justify-content:space-between"><h2>${L("Columns", "Kolonner")}</h2><button id="rapport" type="button">${L("Download quality report", "Last ned kvalitetsrapport")}</button></div>
+      ${T.ujevne ? `<p class="adv">${tall(T.ujevne)} ${L("rows have a different number of fields from the header. Check the separators and quotation marks in the file.", "rader har et annet antall felt enn overskriften. Kontroller skilletegn og anførselstegn i filen.")}</p>` : ""}
+      <div class="rull"><table><thead><tr><th>${L("Column", "Kolonne")}</th><th class="v">Type</th><th>${L("Missing", "Tomme")}</th><th>${L("Missing %", "Tomme %")}</th><th>${L("Unique", "Unike")}</th><th class="v">Status</th></tr></thead><tbody>${T.kolonner.map((k) => { const [c, t] = status(k); return `<tr><td>${esc(k.navn)}</td><td class="v">${typenavn(k.type)}</td><td>${tall(k.tomme)}</td><td>${pst(andelTom(k))}</td><td>${tall(k.unike)}</td><td class="v ${c}">${t}</td></tr>`; }).join("")}</tbody></table></div></div>
+      <div class="kort"><h2>${L("The first rows", "De første radene")}</h2><div class="rull"><table><thead><tr>${T.kolonner.map((k) => `<th>${esc(k.navn)}</th>`).join("")}</tr></thead><tbody>${Array.from({ length: Math.min(20, T.n) }, (_, i) => `<tr>${T.kolonner.map((k) => `<td>${esc(vis(k, k.v[i]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
     $("rapport").onclick = () => {
-      const l = ["# Datakvalitetsrapport", "", `Fil: ${filnavn}. Rader: ${T.n}. Kolonner: ${T.kolonner.length}.`, "", "## Sjekkliste", "",
-        `- [${tomme ? " " : "x"}] Tomme verdier: ${tomme}`, `- [x] Dubletter fjernet: ${T.dubletter}`, `- [${T.ujevne ? " " : "x"}] Rader med feil antall felt: ${T.ujevne}`, `- [${av("dato").length ? "x" : " "}] Datokolonner funnet: ${av("dato").length}`, "", "## Kolonner", "",
-        "| Kolonne | Type | Tomme | Tomme % | Unike | Status |", "| :--- | :--- | ---: | ---: | ---: | :--- |", ...T.kolonner.map((k) => `| ${k.navn.replaceAll("|", "\\|")} | ${k.type} | ${k.tomme} | ${pst(andelTom(k))} | ${k.unike} | ${status(k)[1]} |`), ""];
+      const l = [L("# Data quality report", "# Datakvalitetsrapport"), "", L(`File: ${filnavn}. Rows: ${T.n}. Columns: ${T.kolonner.length}.`, `Fil: ${filnavn}. Rader: ${T.n}. Kolonner: ${T.kolonner.length}.`), "", L("## Checklist", "## Sjekkliste"), "",
+        `- [${tomme ? " " : "x"}] ${L("Missing values", "Tomme verdier")}: ${tomme}`, `- [x] ${L("Duplicates removed", "Dubletter fjernet")}: ${T.dubletter}`, `- [${T.ujevne ? " " : "x"}] ${L("Rows with the wrong number of fields", "Rader med feil antall felt")}: ${T.ujevne}`, `- [${av("dato").length ? "x" : " "}] ${L("Date columns found", "Datokolonner funnet")}: ${av("dato").length}`, "", L("## Columns", "## Kolonner"), "",
+        L("| Column | Type | Missing | Missing % | Unique | Status |", "| Kolonne | Type | Tomme | Tomme % | Unike | Status |"), "| :--- | :--- | ---: | ---: | ---: | :--- |", ...T.kolonner.map((k) => `| ${k.navn.replaceAll("|", "\\|")} | ${typenavn(k.type)} | ${k.tomme} | ${pst(andelTom(k))} | ${k.unike} | ${status(k)[1]} |`), ""];
       const url = URL.createObjectURL(new Blob([l.join("\n")], { type: "text/markdown;charset=utf-8" }));
-      Object.assign(document.createElement("a"), { href: url, download: `kvalitet_${filnavn.replace(/\.[^.]+$/, "")}.md` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      Object.assign(document.createElement("a"), { href: url, download: `${L("quality", "kvalitet")}_${filnavn.replace(/\.[^.]+$/, "")}.md` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
   }],
-  fordeling: ["Fordeling", (s) => {
-    s.innerHTML = `<div class="rad">${valg("f-k", "Kolonne", T.kolonner.filter((k) => k.type !== "dato").map((k) => k.navn), av("tall")[0]?.navn)}</div><div id="f-ut" style="display:grid;gap:1.25rem"></div>`;
+  fordeling: [["Distribution", "Fordeling"], (s) => {
+    s.innerHTML = `<div class="rad">${valg("f-k", L("Column", "Kolonne"), T.kolonner.filter((k) => k.type !== "dato").map((k) => k.navn), av("tall")[0]?.navn)}</div><div id="f-ut" style="display:grid;gap:1.25rem"></div>`;
     ($("f-k").onchange = () => {
       const k = kol($("f-k").value); if (!k) return;
       if (k.type === "tekst") {
         const g = grupper(k.v, k.v.map(() => 1), "antall"), n = T.n - k.tomme;
-        $("f-ut").innerHTML = `<div class="kort">${hode(g.length ? `${g[0].navn} er vanligst, med ${pst((g[0].verdi / n) * 100)}` : "Kolonnen er tom", `Antall rader per verdi i ${k.navn}. ${g.length > 20 ? `De 20 vanligste av ${tall(g.length)}.` : ""}`)}${g.length ? soyler(g.slice(0, 20)) : ""}</div>`; return;
+        $("f-ut").innerHTML = `<div class="kort">${hode(g.length ? `${g[0].navn} ${L("is the most common, at", "er vanligst, med")} ${pst((g[0].verdi / n) * 100)}` : L("The column is empty", "Kolonnen er tom"), `${L("Number of rows per value in", "Antall rader per verdi i")} ${k.navn}. ${g.length > 20 ? `${L("The 20 most common of", "De 20 vanligste av")} ${tall(g.length)}.` : ""}`)}${g.length ? soyler(g.slice(0, 20)) : ""}</div>`; return;
       }
       const x = statistikk(k.v);
-      if (!x) { $("f-ut").innerHTML = mangler("tall i denne kolonnen"); return; }
+      if (!x) { $("f-ut").innerHTML = mangler(L("any numbers in this column", "tall i denne kolonnen")); return; }
       const skjev = x.std ? (x.snitt - x.median) / x.std : 0;
-      $("f-ut").innerHTML = `<div class="to"><div class="kort">${hode(Math.abs(skjev) < 0.1 ? "Fordelingen er omtrent symmetrisk" : skjev > 0 ? "Noen høye verdier trekker snittet opp" : "Noen lave verdier trekker snittet ned", `Antall rader per intervall av ${k.navn}`)}${histogram(x)}</div>
-        <div class="kort">${hode(x.utenfor ? `${tall(x.utenfor)} ekstremverdier` : "Ingen ekstremverdier", "Verdier mer enn 1,5 kvartilbredder utenfor midterste halvdel. En annen metode enn Isolation Forest i Streamlit-appen")}${boks(x)}
-        <div class="rull"><table><tbody>${[["Antall", tall(x.n)], ["Snitt", tall(x.snitt)], ["Median", tall(x.median)], ["Standardavvik", tall(x.std)], ["Minste", tall(x.min)], ["Nedre kvartil", tall(x.q1)], ["Øvre kvartil", tall(x.q3)], ["Største", tall(x.maks)]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table></div></div></div>`;
+      $("f-ut").innerHTML = `<div class="to"><div class="kort">${hode(Math.abs(skjev) < 0.1 ? L("The distribution is roughly symmetrical", "Fordelingen er omtrent symmetrisk") : skjev > 0 ? L("A few high values pull the average up", "Noen høye verdier trekker snittet opp") : L("A few low values pull the average down", "Noen lave verdier trekker snittet ned"), `${L("Number of rows per interval of", "Antall rader per intervall av")} ${k.navn}`)}${histogram(x)}</div>
+        <div class="kort">${hode(x.utenfor ? `${tall(x.utenfor)} ${x.utenfor === 1 ? L("outlier", "ekstremverdi") : L("outliers", "ekstremverdier")}` : L("No outliers", "Ingen ekstremverdier"), L("Values more than 1.5 interquartile ranges outside the middle half. This is not the Isolation Forest method used in the Streamlit app", "Verdier mer enn 1,5 kvartilbredder utenfor midterste halvdel. En annen metode enn Isolation Forest i Streamlit-appen"))}${boks(x)}
+        <div class="rull"><table><tbody>${[[L("Count", "Antall"), tall(x.n)], [L("Average", "Snitt"), tall(x.snitt)], ["Median", tall(x.median)], [L("Standard deviation", "Standardavvik"), tall(x.std)], [L("Lowest", "Minste"), tall(x.min)], [L("Lower quartile", "Nedre kvartil"), tall(x.q1)], [L("Upper quartile", "Øvre kvartil"), tall(x.q3)], [L("Highest", "Største"), tall(x.maks)]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table></div></div></div>`;
     })();
   }],
-  sammenheng: ["Sammenheng", (s) => {
+  sammenheng: [["Correlation", "Sammenheng"], (s) => {
     const k = av("tall").filter((x) => x.unike > 1).slice(0, 15);
-    if (k.length < 2) { s.innerHTML = mangler("to tallkolonner å sammenligne"); return; }
+    if (k.length < 2) { s.innerHTML = mangler(L("two number columns to compare", "to tallkolonner å sammenligne")); return; }
     const par = []; k.forEach((a, i) => k.slice(0, i).forEach((b) => par.push([a, b, korrelasjon(a.v, b.v)])));
     const [a, b, r] = [...par].sort((p, q) => Math.abs(q[2] ?? 0) - Math.abs(p[2] ?? 0))[0], finn = new Map(par.map((p) => [`${p[0].navn}|${p[1].navn}`, p[2]]));
     const farge = (v) => (v === null ? "" : `background:rgba(${v < 0 ? "192,57,47" : "0,128,128"},${(Math.abs(v) * 0.55).toFixed(2)})`);
-    s.innerHTML = `<div class="kort">${hode(`${a.navn} og ${b.navn} henger tettest sammen (${tall(r, 2)})`, `Pearson-korrelasjon fra −1 til 1. Turkis er positiv, rød er negativ.${av("tall").length > 15 ? " Viser de 15 første tallkolonnene." : ""}`)}<div class="rull"><table class="korr"><thead><tr><th></th>${k.slice(0, -1).map((x) => `<th style="text-align:center">${esc(x.navn)}</th>`).join("")}</tr></thead><tbody>${k.slice(1).map((x, i) => `<tr><td>${esc(x.navn)}</td>${k.slice(0, -1).map((y, j) => { if (j > i) return "<td></td>"; const v = finn.get(`${x.navn}|${y.navn}`); return `<td style="${farge(v)}">${v === null ? "–" : v.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>
-      <div class="kort"><div class="rad">${valg("s-x", "Vannrett", k.map((x) => x.navn), b.navn)}${valg("s-y", "Loddrett", k.map((x) => x.navn), a.navn)}</div><div id="s-ut"></div></div>`;
-    ($("s-x").onchange = $("s-y").onchange = () => { const p = kol($("s-x").value), q = kol($("s-y").value); $("s-ut").innerHTML = `<p class="dempet" style="margin-top:.75rem">Korrelasjon: ${tall(korrelasjon(p.v, q.v), 2)}</p>${spredning(p, q)}`; })();
+    s.innerHTML = `<div class="kort">${hode(L(`${a.navn} and ${b.navn} are the most closely related (${tall(r, 2)})`, `${a.navn} og ${b.navn} henger tettest sammen (${tall(r, 2)})`), `${L("Pearson correlation from −1 to 1. Teal is positive, red is negative.", "Pearson-korrelasjon fra −1 til 1. Turkis er positiv, rød er negativ.")}${av("tall").length > 15 ? L(" Showing the first 15 number columns.", " Viser de 15 første tallkolonnene.") : ""}`)}<div class="rull"><table class="korr"><thead><tr><th></th>${k.slice(0, -1).map((x) => `<th style="text-align:center">${esc(x.navn)}</th>`).join("")}</tr></thead><tbody>${k.slice(1).map((x, i) => `<tr><td>${esc(x.navn)}</td>${k.slice(0, -1).map((y, j) => { if (j > i) return "<td></td>"; const v = finn.get(`${x.navn}|${y.navn}`); return `<td style="${farge(v)}">${v === null ? "–" : v.toLocaleString(L("en-GB", "nb-NO"), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>
+      <div class="kort"><div class="rad">${valg("s-x", L("Horizontal", "Vannrett"), k.map((x) => x.navn), b.navn)}${valg("s-y", L("Vertical", "Loddrett"), k.map((x) => x.navn), a.navn)}</div><div id="s-ut"></div></div>`;
+    ($("s-x").onchange = $("s-y").onchange = () => { const p = kol($("s-x").value), q = kol($("s-y").value); $("s-ut").innerHTML = `<p class="dempet" style="margin-top:.75rem">${L("Correlation", "Korrelasjon")}: ${tall(korrelasjon(p.v, q.v), 2)}</p>${spredning(p, q)}`; })();
   }],
-  gruppering: ["Gruppering", (s) => {
+  gruppering: [["Grouping", "Gruppering"], (s) => {
     const g = av("tekst", "dato", "tall").filter((k) => k.unike > 1 && k.unike < T.n && k.unike <= 1000), m = av("tall");
-    if (!g.length || !m.length) { s.innerHTML = mangler("både en kolonne å gruppere på og en tallkolonne"); return; }
-    s.innerHTML = `<div class="rad">${valg("g-k", "Grupper etter", g.map((k) => k.navn), (g.find((k) => k.type === "tekst") || g[0]).navn)}${valg("g-v", "Verdi", m.map((k) => k.navn))}${valg("g-h", "Beregning", [["sum", "Sum"], ["snitt", "Snitt"], ["median", "Median"], ["antall", "Antall"]])}</div><div class="to" id="g-ut"></div>`;
+    if (!g.length || !m.length) { s.innerHTML = mangler(L("both a column to group by and a number column", "både en kolonne å gruppere på og en tallkolonne")); return; }
+    s.innerHTML = `<div class="rad">${valg("g-k", L("Group by", "Grupper etter"), g.map((k) => k.navn), (g.find((k) => k.type === "tekst") || g[0]).navn)}${valg("g-v", L("Value", "Verdi"), m.map((k) => k.navn))}${valg("g-h", L("Calculation", "Beregning"), [["sum", "Sum"], ["snitt", L("Average", "Snitt")], ["median", "Median"], ["antall", L("Count", "Antall")]])}</div><div class="to" id="g-ut"></div>`;
     ($("g-k").onchange = $("g-v").onchange = $("g-h").onchange = () => {
       const k = kol($("g-k").value), v = kol($("g-v").value), r = grupper(k.v, v.v, $("g-h").value).map((x) => ({ ...x, navn: vis({ type: k.type === "tall" ? "tekst" : k.type }, x.navn) })), h = $("g-h").selectedOptions[0].text;
-      $("g-ut").innerHTML = `<div class="kort">${hode(r.length ? `${r[0].navn} er høyest` : "Ingen rader", `${h} av ${v.navn} per ${k.navn}.${r.length > 20 ? ` De 20 høyeste av ${tall(r.length)}.` : ""}`)}${r.length ? soyler(r.slice(0, 20)) : ""}</div><div class="kort"><h2>Tabell</h2><div class="rull"><table><thead><tr><th>${esc(k.navn)}</th><th>${h}</th><th>Rader</th></tr></thead><tbody>${r.map((x) => `<tr><td>${esc(x.navn)}</td><td>${tall(x.verdi)}</td><td>${tall(x.n)}</td></tr>`).join("")}</tbody></table></div></div>`;
+      $("g-ut").innerHTML = `<div class="kort">${hode(r.length ? `${r[0].navn} ${L("is the highest", "er høyest")}` : L("No rows", "Ingen rader"), `${h} ${L("of", "av")} ${v.navn} per ${k.navn}.${r.length > 20 ? ` ${L("The 20 highest of", "De 20 høyeste av")} ${tall(r.length)}.` : ""}`)}${r.length ? soyler(r.slice(0, 20)) : ""}</div><div class="kort"><h2>${L("Table", "Tabell")}</h2><div class="rull"><table><thead><tr><th>${esc(k.navn)}</th><th>${h}</th><th>${L("Rows", "Rader")}</th></tr></thead><tbody>${r.map((x) => `<tr><td>${esc(x.navn)}</td><td>${tall(x.verdi)}</td><td>${tall(x.n)}</td></tr>`).join("")}</tbody></table></div></div>`;
     })();
   }],
-  avvik: ["Budsjettavvik", (s) => {
+  avvik: [["Budget variance", "Budsjettavvik"], (s) => {
     const m = av("tall"), g = av("tekst").filter((k) => k.unike > 1 && k.unike <= 200);
-    if (m.length < 2) { s.innerHTML = mangler("to tallkolonner for budsjett og regnskap"); return; }
+    if (m.length < 2) { s.innerHTML = mangler(L("two number columns for budget and actual", "to tallkolonner for budsjett og regnskap")); return; }
     const gjett = (re, ikke) => m.find((k) => re.test(k.navn) && k !== ikke), b = gjett(/budg|budsj/i) || m[0], r = gjett(/actual|regnsk|faktisk/i, b) || m.find((k) => k !== b);
-    s.innerHTML = `<div class="rad">${valg("a-b", "Budsjett", m.map((k) => k.navn), b.navn)}${valg("a-r", "Regnskap", m.map((k) => k.navn), r.navn)}${g.length ? valg("a-g", "Grupper etter", g.map((k) => k.navn)) : ""}</div><div id="a-ut" style="display:grid;gap:1.25rem"></div>`;
+    s.innerHTML = `<div class="rad">${valg("a-b", L("Budget", "Budsjett"), m.map((k) => k.navn), b.navn)}${valg("a-r", L("Actual", "Regnskap"), m.map((k) => k.navn), r.navn)}${g.length ? valg("a-g", L("Group by", "Grupper etter"), g.map((k) => k.navn)) : ""}</div><div id="a-ut" style="display:grid;gap:1.25rem"></div>`;
     const tegn = () => {
       const kb = kol($("a-b").value), kr = kol($("a-r").value), gk = g.length ? kol($("a-g").value) : null, alle = budsjettavvik(kb.v, kr.v), l = alle.filter(Boolean);
-      if (!l.length) { $("a-ut").innerHTML = mangler("rader med både budsjett og regnskap"); return; }
+      if (!l.length) { $("a-ut").innerHTML = mangler(L("any rows with both budget and actual", "rader med både budsjett og regnskap")); return; }
       const sb = l.reduce((x, q) => x + q.budsjett, 0), sr = l.reduce((x, q) => x + q.regnskap, 0), sum = sr - sb, flagg = l.filter((q) => q.flagg), per = gk ? grupper(gk.v, alle.map((q) => (q ? q.avvik : null)), "sum") : [];
       const storst = [...flagg].sort((p, q) => Math.abs(q.avvik) - Math.abs(p.avvik)).slice(0, 50), kl = sum > 0 ? "feil" : "ok";
-      $("a-ut").innerHTML = `<div class="kort tall">${[["Budsjett", tall(sb)], ["Regnskap", tall(sr)], ["Avvik", `<span class="${kl}" style="font-size:inherit">${sum > 0 ? "+" : ""}${tall(sum)}</span>`], ["Avvik i prosent", sb ? pst((sum / Math.abs(sb)) * 100) : "–"], ["Linjer over 15 % avvik", `${tall(flagg.length)} av ${tall(l.length)}`]].map(([x, y]) => `<div><span>${x}</span><strong>${y}</strong></div>`).join("")}</div>
-        <div class="to">${gk ? `<div class="kort">${hode(per[0].verdi > 0 ? `${per[0].navn} har størst merforbruk` : "Ingen grupper har merforbruk", `Regnskap minus budsjett per ${gk.navn}. Positivt (rødt) er merforbruk.${per.length > 20 ? " De 20 største i absolutt verdi." : ""}`)}${soyler(per.length > 20 ? [...per].sort((p, q) => Math.abs(q.verdi) - Math.abs(p.verdi)).slice(0, 20).sort((p, q) => q.verdi - p.verdi) : per, true)}</div>` : ""}
-        <div class="kort">${hode("Største linjer over 15 % avvik", storst.length < flagg.length ? `De ${storst.length} største av ${tall(flagg.length)}` : "Sortert etter beløp")}<div class="rull"><table><thead><tr><th>Rad${gk ? ` / ${esc(gk.navn)}` : ""}</th><th>Budsjett</th><th>Regnskap</th><th>Avvik</th><th>%</th></tr></thead><tbody>${storst.map((q) => `<tr><td>${q.i + 1}${gk ? ` ${esc(gk.v[q.i])}` : ""}</td><td>${tall(q.budsjett)}</td><td>${tall(q.regnskap)}</td><td class="${q.avvik > 0 ? "feil" : "ok"}">${q.avvik > 0 ? "+" : ""}${tall(q.avvik)}</td><td>${pst(q.pst)}</td></tr>`).join("")}</tbody></table></div></div></div>`;
+      $("a-ut").innerHTML = `<div class="kort tall">${[[L("Budget", "Budsjett"), tall(sb)], [L("Actual", "Regnskap"), tall(sr)], [L("Variance", "Avvik"), `<span class="${kl}" style="font-size:inherit">${sum > 0 ? "+" : ""}${tall(sum)}</span>`], [L("Variance in per cent", "Avvik i prosent"), sb ? pst((sum / Math.abs(sb)) * 100) : "–"], [L("Rows more than 15% off budget", "Linjer over 15 % avvik"), `${tall(flagg.length)} ${L("of", "av")} ${tall(l.length)}`]].map(([x, y]) => `<div><span>${x}</span><strong>${y}</strong></div>`).join("")}</div>
+        <div class="to">${gk ? `<div class="kort">${hode(per[0].verdi > 0 ? `${per[0].navn} ${L("has the largest overspend", "har størst merforbruk")}` : L("No group has overspent", "Ingen grupper har merforbruk"), `${L("Actual minus budget per", "Regnskap minus budsjett per")} ${gk.navn}. ${L("Positive (red) is an overspend.", "Positivt (rødt) er merforbruk.")}${per.length > 20 ? L(" The 20 largest in absolute terms.", " De 20 største i absolutt verdi.") : ""}`)}${soyler(per.length > 20 ? [...per].sort((p, q) => Math.abs(q.verdi) - Math.abs(p.verdi)).slice(0, 20).sort((p, q) => q.verdi - p.verdi) : per, true)}</div>` : ""}
+        <div class="kort">${hode(L("Largest rows more than 15% off budget", "Største linjer over 15 % avvik"), storst.length < flagg.length ? L(`The ${storst.length} largest of ${tall(flagg.length)}`, `De ${storst.length} største av ${tall(flagg.length)}`) : L("Sorted by amount", "Sortert etter beløp"))}<div class="rull"><table><thead><tr><th>${L("Row", "Rad")}${gk ? ` / ${esc(gk.navn)}` : ""}</th><th>${L("Budget", "Budsjett")}</th><th>${L("Actual", "Regnskap")}</th><th>${L("Variance", "Avvik")}</th><th>%</th></tr></thead><tbody>${storst.map((q) => `<tr><td>${q.i + 1}${gk ? ` ${esc(gk.v[q.i])}` : ""}</td><td>${tall(q.budsjett)}</td><td>${tall(q.regnskap)}</td><td class="${q.avvik > 0 ? "feil" : "ok"}">${q.avvik > 0 ? "+" : ""}${tall(q.avvik)}</td><td>${pst(q.pst)}</td></tr>`).join("")}</tbody></table></div></div></div>`;
     };
     for (const id of ["a-b", "a-r", "a-g"]) if ($(id)) $(id).onchange = tegn;
     tegn();
   }],
-  benford: ["Benford", (s) => {
+  benford: [["Benford", "Benford"], (s) => {
     const m = av("tall");
-    if (!m.length) { s.innerHTML = mangler("en tallkolonne"); return; }
-    s.innerHTML = `<div class="rad">${valg("b-k", "Beløpskolonne", m.map((k) => k.navn), m.find((k) => /spend|bel.p|amount|regnsk/i.test(k.navn))?.navn)}</div><div class="kort" id="b-ut"></div>`;
+    if (!m.length) { s.innerHTML = mangler(L("a number column", "en tallkolonne")); return; }
+    s.innerHTML = `<div class="rad">${valg("b-k", L("Amount column", "Beløpskolonne"), m.map((k) => k.navn), m.find((k) => /spend|bel.p|amount|regnsk/i.test(k.navn))?.navn)}</div><div class="kort" id="b-ut"></div>`;
     ($("b-k").onchange = () => {
       const k = kol($("b-k").value), b = benford(k.v), B = 640, H = 280, v = 48, u = 26, topp = Math.max(...b.andel, ...b.ventet) * 1.1, y = (x) => H - u - (x / topp) * (H - u - 14), w = (B - v - 10) / 9;
-      const nivaa = b.mad < 0.006 ? "Følger Benfords lov tett" : b.mad < 0.012 ? "Følger Benfords lov akseptabelt" : b.mad < 0.015 ? "Følger Benfords lov på grensen" : "Følger ikke Benfords lov";
-      $("b-ut").innerHTML = `${hode(b.n ? nivaa : "Ingen positive beløp", `Første siffer i ${k.navn}, ${tall(b.n)} positive beløp. Gjennomsnittlig avvik (MAD) ${tall(b.mad, 4)}. Grenser etter Nigrini: 0,006, 0,012 og 0,015`)}
-        <svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Andel per første siffer mot forventet">${akse(topp).map((x) => `<line x1="${v}" x2="${B - 10}" y1="${y(x)}" y2="${y(x)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(x) + 4}" text-anchor="end">${pst(x * 100, 0)}</text>`).join("")}${b.andel.map((x, i) => `<rect x="${v + i * w + 8}" y="${y(x)}" width="${w - 16}" height="${H - u - y(x)}" fill="#008080" data-tips="Siffer ${i + 1}\nObservert: ${pst(x * 100)}\nForventet: ${pst(b.ventet[i] * 100)}"/><line x1="${v + i * w + 3}" x2="${v + (i + 1) * w - 3}" y1="${y(b.ventet[i])}" y2="${y(b.ventet[i])}" stroke="#1c2a30" stroke-width="3"/><text x="${v + (i + 0.5) * w}" y="${H - 7}" text-anchor="middle">${i + 1}</text>`).join("")}</svg>
-        <p class="dempet">Søylen er observert andel, den svarte streken er forventet. Testen passer for mange beløp som spenner over flere størrelsesordener. Avvik er et tegn på at noe bør undersøkes, ikke et bevis på feil.${b.n < 300 ? " Med under 300 beløp er resultatet usikkert." : ""}</p>`;
+      const nivaa = b.mad < 0.006 ? L("Follows Benford's law closely", "Følger Benfords lov tett") : b.mad < 0.012 ? L("Follows Benford's law acceptably", "Følger Benfords lov akseptabelt") : b.mad < 0.015 ? L("Follows Benford's law, but only just", "Følger Benfords lov på grensen") : L("Does not follow Benford's law", "Følger ikke Benfords lov");
+      $("b-ut").innerHTML = `${hode(b.n ? nivaa : L("No positive amounts", "Ingen positive beløp"), L(`First digit of ${k.navn}, ${tall(b.n)} positive amounts. Mean absolute deviation (MAD) ${tall(b.mad, 4)}. Limits from Nigrini: 0.006, 0.012 and 0.015`, `Første siffer i ${k.navn}, ${tall(b.n)} positive beløp. Gjennomsnittlig avvik (MAD) ${tall(b.mad, 4)}. Grenser etter Nigrini: 0,006, 0,012 og 0,015`))}
+        <svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${L("Share per first digit against expected", "Andel per første siffer mot forventet")}">${akse(topp).map((x) => `<line x1="${v}" x2="${B - 10}" y1="${y(x)}" y2="${y(x)}" stroke="#e3e8e9"/><text x="${v - 8}" y="${y(x) + 4}" text-anchor="end">${pst(x * 100, 0)}</text>`).join("")}${b.andel.map((x, i) => `<rect x="${v + i * w + 8}" y="${y(x)}" width="${w - 16}" height="${H - u - y(x)}" fill="#008080" data-tips="${L("Digit", "Siffer")} ${i + 1}\n${L("Observed", "Observert")}: ${pst(x * 100)}\n${L("Expected", "Forventet")}: ${pst(b.ventet[i] * 100)}"/><line x1="${v + i * w + 3}" x2="${v + (i + 1) * w - 3}" y1="${y(b.ventet[i])}" y2="${y(b.ventet[i])}" stroke="#1c2a30" stroke-width="3"/><text x="${v + (i + 0.5) * w}" y="${H - 7}" text-anchor="middle">${i + 1}</text>`).join("")}</svg>
+        <p class="dempet">${L("The bar is the observed share, and the black line is the expected one. The test suits a large number of amounts that range from small to very large. A difference is a sign that something should be looked into, not proof of an error.", "Søylen er observert andel, den svarte streken er forventet. Testen passer for mange beløp som spenner over flere størrelsesordener. Avvik er et tegn på at noe bør undersøkes, ikke et bevis på feil.")}${b.n < 300 ? L(" With fewer than 300 amounts, the result is uncertain.", " Med under 300 beløp er resultatet usikkert.") : ""}</p>`;
     })();
   }],
 };
@@ -543,26 +548,47 @@ function visSide(navn, fokus) {
   $("sider").innerHTML = `<div role="tabpanel" id="side" aria-labelledby="fane-${navn}" tabindex="-1"></div>`;
   SIDER[navn][1]($("side"));
 }
-$("faner").innerHTML = Object.entries(SIDER).map(([k, [n]]) => `<button role="tab" type="button" id="fane-${k}" data-side="${k}" aria-controls="side">${n}</button>`).join("");
+function visTekst() {
+  document.documentElement.lang = lang;
+  document.title = L("Data profile: quality, distribution and variance", "Dataprofil: kvalitet, fordeling og avvik");
+  document.querySelectorAll("[data-nb]").forEach((e) => { e.dataset.en ??= e.textContent; e.textContent = L(e.dataset.en, e.dataset.nb); });
+  $("fil").setAttribute("aria-label", L("Choose CSV file", "Velg CSV-fil")); $("faner").setAttribute("aria-label", L("Analyses", "Analyser"));
+  $("sprak").textContent = L("Norsk", "English"); $("sprak").lang = L("nb", "en");
+  $("faner").innerHTML = Object.entries(SIDER).map(([k, [n]]) => `<button role="tab" type="button" id="fane-${k}" data-side="${k}" aria-controls="side">${L(...n)}</button>`).join("");
+  $("filinfo").textContent = filnavn && `${filnavn}${visEksempel ? L(", synthetic sample data", ", syntetiske eksempeldata") : ""}`;
+  feil(melding);
+}
+// Switching keeps the open file, the page and what is chosen on it
+$("sprak").onclick = () => {
+  const valgt = [...document.querySelectorAll("#side select")].map((e) => [e.id, e.value]);
+  lang = L("nb", "en");
+  const u = new URL(location.href); if (lang === "nb") u.searchParams.set("lang", "nb"); else u.searchParams.delete("lang");
+  try { history.replaceState(null, "", u); } catch { /* the address cannot change when the page is opened as a local file */ }
+  visTekst(); if (T) visSide(aktiv);
+  for (const [id, v] of valgt) if ($(id)) $(id).value = v;
+  const siste = valgt.at(-1); if (siste && $(siste[0])) $(siste[0]).dispatchEvent(new Event("change"));
+};
 $("faner").onclick = (e) => { const b = e.target.closest("[data-side]"); if (b) visSide(b.dataset.side); };
 $("faner").onkeydown = (e) => { const n = Object.keys(SIDER), s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (s) visSide(n[(n.indexOf(aktiv) + s + n.length) % n.length], true); };
 
-const feil = (t) => { $("melding").textContent = t; $("melding").hidden = !t; };
-function last(tekst, navn, ekstra = "") {
-  try { const ny = byggTabell(tekst); T = ny; filnavn = navn; feil(""); $("filinfo").textContent = `${navn}${ekstra}`; visSide(aktiv); }
-  catch (e) { feil(`Kunne ikke lese ${navn}. ${e.message}`); }
+// A message is a function, so that it follows the language
+let melding = null;
+function feil(m) { melding = m; $("melding").textContent = m ? m() : ""; $("melding").hidden = !m; }
+function last(tekst, navn, eksempeldata = false) {
+  try { const ny = byggTabell(tekst); T = ny; filnavn = navn; visEksempel = eksempeldata; melding = null; visTekst(); visSide(aktiv); }
+  catch (e) { feil(() => `${L("Could not read", "Kunne ikke lese")} ${navn}. ${L(e.message, e.nb ?? e.message)}`); }
 }
 async function lesFil(fil) {
   if (!fil) return;
-  if (/\.(xlsx?|parquet)$/i.test(fil.name)) return feil("Siden leser bare CSV. Lagre filen som CSV fra Excel, eller bruk Streamlit-appen.");
-  if (fil.size > 60e6) return feil("Filen er over 60 MB. Bruk Streamlit-appen for så store filer.");
-  $("filinfo").textContent = `Leser ${fil.name} …`; await new Promise((r) => setTimeout(r, 30));
+  if (/\.(xlsx?|parquet)$/i.test(fil.name)) return feil(() => L("This page only reads CSV. Save the file as CSV from Excel, or use the Streamlit app.", "Siden leser bare CSV. Lagre filen som CSV fra Excel, eller bruk Streamlit-appen."));
+  if (fil.size > 60e6) return feil(() => L("The file is over 60 MB. Use the Streamlit app for files that large.", "Filen er over 60 MB. Bruk Streamlit-appen for så store filer."));
+  $("filinfo").textContent = `${L("Reading", "Leser")} ${fil.name} …`; await new Promise((r) => setTimeout(r, 30));
   const b = await fil.arrayBuffer(); let tekst;
   try { tekst = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { tekst = new TextDecoder("windows-1252").decode(b); }
   last(tekst, fil.name);
-  if (!$("melding").hidden) $("filinfo").textContent = filnavn;
+  if (melding) visTekst();
 }
-const eksempel = () => last($("eksempeldata").textContent.trim(), "financial_test_data.csv", ", syntetiske eksempeldata");
+const eksempel = () => last($("eksempeldata").textContent.trim(), "financial_test_data.csv", true);
 $("velgfil").onclick = () => $("fil").click();
 $("fil").onchange = (e) => { const f = e.target.files[0]; lesFil(f); e.target.value = ""; };
 $("eksempel").onclick = eksempel;
@@ -573,6 +599,7 @@ document.addEventListener("pointermove", (e) => {
   const m = e.target.closest?.("[data-tips]"), t = $("tips"); t.hidden = !m; if (!m) return;
   t.textContent = m.dataset.tips; t.style.left = `${Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8)}px`; t.style.top = `${Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8)}px`;
 });
+visTekst();
 eksempel();
 </script>
 </body>

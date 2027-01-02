@@ -6,7 +6,7 @@ A Streamlit app that takes a data file from quality check to finished report: ex
 
 [![The data profile with synthetic sample data: key figures and quality per column](docs/dataprofil.png)](https://frank-ellingsen.github.io/EDA-ML/)
 
-The demo is a light version (`app/index.html`, in Norwegian) for CSV files. The file is read in the browser and is not sent anywhere. Machine learning, forecasts and monitoring need the Streamlit app, which runs locally.
+The demo is a light version (`app/index.html`) for CSV files, in English with a button for Norwegian ([open it in Norwegian](https://frank-ellingsen.github.io/EDA-ML/?lang=nb)). The file is read in the browser and is not sent anywhere. Machine learning, forecasts and monitoring need the Streamlit app, which runs locally.
 
 ![Year-end forecast against budget from the Streamlit app, simulated figures](docs/arsprognose.png)
 
