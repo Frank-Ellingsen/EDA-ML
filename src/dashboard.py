@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from src import business as biz
-from src import infer
+from src import demo, infer
 from src import time_profile as tp
 from src.quality import outliers
 
@@ -329,12 +329,14 @@ def _path(home, sign: str) -> Path:
 
 def save(home, sign: str, layout: dict) -> None:
     """Names of columns and choices only. No rows from the file."""
+    demo.no_saving()
     p = _path(home, sign)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(layout, ensure_ascii=False, default=str), encoding="utf-8")
 
 
 def forget(home, sign: str) -> None:
+    demo.no_saving()
     _path(home, sign).unlink(missing_ok=True)
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from src import demo
 from src import optimize as op
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,7 @@ def _clear(con, name: str) -> None:
 
 def save(name: str, page: str, p: op.Problem, scenarios: dict, found: dict, typed: dict | None = None) -> None:
     """Replaces what was saved under the same name. All of it is saved, or nothing. `typed` is the tables and numbers on the page."""
+    demo.no_saving()
     name = name.strip()
     if not name:
         raise ValueError("Give the model a name.")
@@ -109,6 +111,7 @@ def typed(name: str) -> dict:
 
 
 def remove(name: str) -> None:
+    demo.no_saving()
     with _open() as con:
         _clear(con, name)
 

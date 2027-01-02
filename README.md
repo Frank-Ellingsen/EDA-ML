@@ -81,6 +81,16 @@ streamlit run app.py
 
 The app opens at `http://localhost:8501`. Run the tests with `python -m pytest`.
 
+## 🌐 Hosted demo
+
+`demo_app.py` runs the app for visitors on a public server, for example Streamlit Community Cloud (Python 3.12, main file `demo_app.py`). Try it on your own machine first:
+
+```bash
+streamlit run demo_app.py
+```
+
+Visitors share one server, so the demo has sample data only and saves nothing. Uploads, Connect files, Kaggle, Monitoring, Courses, the AI assistant, the YData and Sweetviz reports and all saving are off, and SQL queries stop after 10 seconds. The rules are in `src/demo.py`, and `tests/test_demo.py` checks them on every page. Do not host `app.py` itself: there, visitors could open each other's files.
+
 ## 📡 Models in use
 
 Train and save a model under **Machine learning**, approve it under **Monitoring**, and use it on new files in the app or from the command line:
@@ -130,6 +140,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/optimize.py`, `src/optimize_models.py`, `src/optimize_lessons.py`, `src/optimize_store.py`, `src/optimize_export.py`, `src/optimize_risk.py`, `src/optimize_assign.py`, `src/optimize_curve.py`, `src/optimize_solvers.py` | Optimization: the solver, the models for budgets, projects and portfolios, the lessons, uncertain costs, jobs, curves, how solvers work, saving in DuckDB, and the Excel and Power BI files |
 | `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
 | `src/viz_*.py`, `src/chart_finder.py` | Charts |
+| `demo_app.py` | The app for visitors on a public server: sample data only, nothing is saved |
 | `app/index.html` | The browser demo, published to GitHub Pages on push |
 
 Data goes in `data/` (cache in `data/cache/`), generated reports in `outputs/`.

@@ -5,12 +5,12 @@ import psutil
 import streamlit as st
 
 from src import assistant as ai
-from src import infer, interpret, scan, suited
+from src import demo, infer, interpret, scan, suited
 from src.glossary import tip
 from src.ui import courses_page, facts, suited_box, workflow_page
 from src.ui.cache import cache_data
 from src.ui.interpret_box import show
-from src.ui.navigation import HOME, MENU, go, link
+from src.ui.navigation import HOME, MENU, go, link, shown
 
 _READING = {}         # (model, facts) -> the answer, so that the page can be used while the language model works
 _LOCK = threading.Lock()
@@ -60,6 +60,8 @@ def _start(key: tuple) -> None:
 
 def _in_words(steps: list, df, best: str) -> None:
     """The language model reads the scan. By itself after an upload, otherwise on request. The page can be used meanwhile."""
+    if demo.on():
+        return
     found = ai.models()
     model = ai.suggest_model(found, psutil.virtual_memory().available, ai.loaded()) if found else None
     about = scan.facts(steps, len(df), list(df.columns), best)
@@ -109,7 +111,7 @@ def render(df=None, name: str = "", table: str = "") -> None:
 
     st.subheader("What do you want to do?", help="The same pages as in the menu. Rest the pointer on a term or a ? anywhere in the app for an explanation.")
     for group, pages in MENU.items():
-        rest = [p for p in pages if p != HOME]
+        rest = [p for p in pages if p != HOME and shown(p)]
         if not rest:
             continue
         st.markdown(f"**{group}**")

@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 import pandas as pd
 
 from src import assistant as ai
+from src import demo
 
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = {".pdf": "Slides or text", ".pptx": "Slides or text", ".docx": "Slides or text", ".md": "Slides or text", ".txt": "Slides or text", ".html": "Slides or text",
@@ -47,6 +48,7 @@ def _setting() -> Path:
 
 
 def save_root(path: str) -> None:
+    demo.no_saving()
     _setting().write_text(json.dumps({"folder": path}), encoding="utf-8")
 
 
@@ -148,6 +150,7 @@ def _second_sorting(d: pd.DataFrame) -> str | None:
 
 def copy_to_app(path: str, course: str) -> str:
     """Copies a data file to the app's own folder and returns the new path. The app keeps its cache next to the file it opens."""
+    demo.no_saving()
     source = Path(path)
     if source.stat().st_size > BIG_DATA:
         raise TooBig(f"The file is {source.stat().st_size / 1e6:,.0f} MB. The app opens files up to {BIG_DATA / 1e6:,.0f} MB.")

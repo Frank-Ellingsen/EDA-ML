@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from src.glossary import tip
+from src import demo
 from src import forecasting as fc
 from src import infer
 from src import viz_style as ft
@@ -157,7 +158,7 @@ def render(df: pd.DataFrame, path: str):
         "description": "Method", "error_pct": "Error in %", "origins": "Number of tests"}).style.format({"Error in %": "{:.2f}"}),
         width="stretch", hide_index=True)
     right.caption("The methods were tried on earlier months this year. Few months give an uncertain answer, and season is not included.")
-    if st.button("Save the forecast in the log", key="btn_save_forecast", help=tip("btn_save_forecast")):
+    if not demo.on() and st.button("Save the forecast in the log", key="btn_save_forecast", help=tip("btn_save_forecast")):
         reg = Registry()
         with reg.run("forecast", input_name=Path(path).name, input_hash=sha256_file(path)) as run:
             reg.save_forecast(run["run_id"], forecast["rows"])

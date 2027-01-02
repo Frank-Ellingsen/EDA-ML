@@ -3,6 +3,8 @@ import os
 
 import streamlit as st
 
+from src import demo
+
 HOME = "Home"
 # group -> page -> (icon, what it does and when to use it)
 MENU = {
@@ -63,6 +65,10 @@ CLOSE = """<script>/* %d */ if (window.innerWidth <= 768) {
 const b = document.querySelector('[data-testid="stSidebarCollapseButton"] button'); if (b) b.click(); }</script>"""
 
 
+def shown(page: str) -> bool:
+    return page in ABOUT and not (demo.on() and page in demo.HIDDEN)
+
+
 def touch() -> None:
     st.html(TOUCH)
 
@@ -77,11 +83,11 @@ def from_address(files: list, reopen) -> None:
     """The page and the file from the address, so that a refresh, a bookmark and the back button work. Call before the menu is drawn."""
     page, file, upload = (st.query_params.get(k) for k in ("page", "file", "upload"))
     first = "in_address" not in st.session_state
-    if page in ABOUT and page != st.session_state.get("in_address"):
+    if shown(page) and page != st.session_state.get("in_address"):
         st.session_state["page"] = page
     if first and file in files:
         st.session_state.setdefault("select_dataset_sidebar", file)
-    if first and upload:
+    if first and upload and not demo.on():
         reopen(upload)
 
 
@@ -104,6 +110,8 @@ def open_tab(name: str, label: str) -> None:
 
 def link(page: str, key: str, **options) -> None:
     """A button that opens a page and explains it on hover."""
+    if not shown(page):
+        return
     icon, text = ABOUT[page]
     st.button(page, key=key, icon=f":material/{icon}:", help=text, on_click=go, args=(page,), **options)
 
@@ -111,7 +119,7 @@ def link(page: str, key: str, **options) -> None:
 def menu() -> str:
     """Draws the menu in the sidebar and returns the open page."""
     page = st.session_state.get("page", HOME)
-    if page not in ABOUT:
+    if not shown(page):
         page = HOME
     with st.sidebar.container(gap=None):      # tight, so the whole menu fits on a laptop screen
         for group, pages in MENU.items():

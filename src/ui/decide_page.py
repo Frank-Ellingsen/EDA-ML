@@ -6,6 +6,7 @@ import psutil
 import streamlit as st
 
 from src import assistant as ai
+from src import demo
 from src import decide as de
 from src import decide_store as store
 from src import infer, interpret, scan, story_charts
@@ -139,6 +140,9 @@ def _second_opinion(story, key: str) -> None:
 
 def _decide(story, file: str) -> None:
     st.subheader("6 · Your decision", help=tip("H: Your decision"))
+    if demo.on():
+        st.caption("In the full app you write down what you decide and why, and check later what came of it. The online demo does not save anything.")
+        return
     with st.form("dec_form", clear_on_submit=True):
         a, b = st.columns(2)
         i = a.selectbox("Action", range(len(story.actions)), format_func=lambda n: story.actions[n].name, key="dec_action", help=tip("dec_action"))

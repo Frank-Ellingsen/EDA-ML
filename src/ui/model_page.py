@@ -4,7 +4,7 @@ import os
 import pandas as pd
 import streamlit as st
 
-from src import business, infer
+from src import business, demo, infer
 from src import data_model as dm
 from src.data_pipeline import run_sql
 from src.glossary import tip
@@ -78,6 +78,7 @@ def _edit(tables: dict, links: list, key: str) -> list:
 
 def save_model(df: pd.DataFrame, name: str) -> str:
     """Writes the joined table to data/, where the rest of the app finds it."""
+    demo.no_saving()
     out = df.copy()
     for c in out.columns[out.dtypes == object]:
         if out[c].dropna().map(type).nunique() > 1:         # Parquet needs one type per column

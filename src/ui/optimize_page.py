@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 from matplotlib.ticker import FuncFormatter
 
+from src import demo
 from src import infer
 from src import optimize as op
 from src import optimize_export as ox
@@ -237,6 +238,8 @@ def _more(p, key, s, title, scenarios, found, typed) -> None:
             b.info(clash)
         else:
             b.download_button("Power BI project (zip)", lambda: _power_bi(p, scenarios, title), f"{pb.file_name(title)}_powerbi.zip", mime="application/zip", key=f"btn_opt_pbi_{key}", on_click="ignore", help=tip("btn_opt_pbi"))
+        if demo.on():
+            return
         name = st.text_input("Name of the model", title, key=f"op_{key}_name", help=tip("op_name"))
         everything = typed | {f"table:{key}_sc": st.session_state.get(f"opt_now_{key}_sc", pd.DataFrame(columns=SCENARIOS))}
         st.button("Save the model", key=f"btn_opt_save_{key}", on_click=_save, args=(key, name, title, p, scenarios, found, everything), help=tip("btn_opt_save"))

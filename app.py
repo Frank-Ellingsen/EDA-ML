@@ -45,7 +45,7 @@ from src.time_series import (
     FREQUENCY_LABELS
 )
 from src.model_pipeline import suggest_features
-from src import infer, reader
+from src import demo, infer, reader
 from src import time_profile as tp
 from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, decide_page, excel_page, facts, kaggle_page, model_page, monitoring_page, neural_page, optimize_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, stats_page, text_page,
     ab_page, dashboard_page, recommend_page,
@@ -68,16 +68,20 @@ files = [f for f in os.listdir(DATA_DIR) if f.lower().endswith(('.csv', '.xlsx',
 # -----------------------------------------------------------------------------
 # Sidebar: the dataset and the menu
 # -----------------------------------------------------------------------------
+if demo.on():
+    files = [f for f in demo.SAMPLES if f in files]
 navigation.from_address(files, courses_page.reopen)
 st.sidebar.markdown("**⚡ Data Profiling & EDA Suite**")
+if demo.on():
+    st.sidebar.caption(demo.NOTE)
 selected_file = st.sidebar.selectbox("Dataset", files, key="select_dataset_sidebar", on_change=courses_page.close_file,
     help=tip("select_dataset_sidebar")) if files else None
-uploaded_file = st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "xlsm", "parquet"], key="uploader_sidebar", on_change=home_page.new_upload,
+uploaded_file = None if demo.on() else st.sidebar.expander("Upload a file", icon=":material/upload:").file_uploader("CSV, Excel or Parquet", type=["csv", "xlsx", "xlsm", "parquet"], key="uploader_sidebar", on_change=home_page.new_upload,
     help=tip("uploader_sidebar"))
 file_status = st.sidebar.container()      # filled in when the file has been read
 page = navigation.menu()
-with st.sidebar.expander("More options"):
-    if st.button("Read the files again", icon=":material/refresh:", key="btn_clear_cache",
+with st.sidebar.expander("More options") if not demo.on() else st.sidebar.container():
+    if not demo.on() and st.button("Read the files again", icon=":material/refresh:", key="btn_clear_cache",
                  help="Removes the app's fast copies, so changed files are read from the start. Your own files are not touched."):
         for cache_dir in (os.path.join("data", "cache"), os.path.join("data", "uploads", "cache")):
             if os.path.exists(cache_dir):
@@ -533,7 +537,7 @@ else:
             with tab_auto:
                 st.subheader("2. Interactive PyGWalker & Automated HTML Profiling")
             
-                report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", "YData Profiling Report", "Sweetviz Report"], horizontal=True, key="radio_auto_report_choice",
+                report_choice = st.radio("Select Tool", ["PyGWalker Drag-and-Drop", *([] if demo.on() else ["YData Profiling Report", "Sweetviz Report"])], horizontal=True, key="radio_auto_report_choice",
                     help=tip("radio_auto_report_choice"))
 
                 if report_choice == "PyGWalker Drag-and-Drop":

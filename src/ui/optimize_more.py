@@ -6,7 +6,7 @@ import streamlit as st
 
 from types import SimpleNamespace
 
-from src import decide_store
+from src import decide_store, demo
 from src import optimize as op
 from src import optimize_assign as oa
 from src import optimize_curve as oc
@@ -52,6 +52,8 @@ def _log(key: str, title: str, measure: str, total: float, plan: str) -> None:
 
 def decision(key: str, title: str, measure: str, s: op.Solution) -> None:
     """Write down what was decided about the plan."""
+    if demo.on():
+        return
     done = s.plan[s.plan.abs() > 1e-7]
     plan = ", ".join(str(n) if s.problem.whole and v == 1 else f"{n} {_say(v)}" for n, v in done.head(12).items()) + (f" and {len(done) - 12} more" if len(done) > 12 else "")
     with st.expander("Write down the decision"):

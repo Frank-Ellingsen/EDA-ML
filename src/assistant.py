@@ -16,6 +16,7 @@ import pandas as pd
 import requests
 from sklearn.feature_extraction.text import CountVectorizer
 
+from src import demo
 from src.data_pipeline import run_sql
 from src.glossary import TERMS, find
 from src.infer import budget_columns, date_columns, is_text, measures
@@ -239,6 +240,8 @@ def _installed() -> dict:
 
 def models() -> list:
     """(name, size) of the installed chat models, smallest first."""
+    if demo.on():
+        return []
     return sorted(((n, size) for n, (_, size, talks) in _installed().items() if talks), key=lambda m: m[1])
 
 

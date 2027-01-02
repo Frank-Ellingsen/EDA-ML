@@ -8,6 +8,8 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from src import demo
+
 ROOT = Path(__file__).resolve().parents[1]
 ACCEPTED, CHANGED, REJECTED = "Do it", "Do it, with a change", "Do not do it"
 CHOICES = [ACCEPTED, CHANGED, REJECTED]
@@ -27,6 +29,7 @@ def _open():
 
 
 def save(file: str, story, action, choice: str, reason: str = "", follow_up: date | None = None) -> int:
+    demo.no_saving()
     if choice not in CHOICES:
         raise ValueError(f"Unknown choice: {choice}.")
     reason = reason.strip()
@@ -41,6 +44,7 @@ def save(file: str, story, action, choice: str, reason: str = "", follow_up: dat
 
 def follow_up(number: int, happened: float | None, note: str = "") -> None:
     """What came of it."""
+    demo.no_saving()
     if happened is None and not note.strip():
         raise ValueError("Write what happened, as a number or in words.")
     with _open() as con:

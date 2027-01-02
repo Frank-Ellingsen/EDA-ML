@@ -6,6 +6,7 @@ import psutil
 import streamlit as st
 
 from src import assistant as ai
+from src import demo
 from src import missing
 from src.glossary import TERMS, find, tip
 from src.ui.cache import cache_resource
@@ -39,6 +40,9 @@ def render_glossary():
 def pick_model(place, found: list, key: str, without: str = "you get the sources without a written answer"):
     """Lets the user choose a language model. None when there is none, or none is wanted."""
     names = [m for m, _ in found]
+    if demo.on():
+        place.caption("The AI assistant runs on your own machine, so it only works in the full app.")
+        return None
     if not names:
         place.info(f"Ollama is not running, so {without}. Start Ollama to get answers from a language model.")
         return None

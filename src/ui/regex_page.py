@@ -6,6 +6,7 @@ import zipfile
 import pandas as pd
 import streamlit as st
 
+from src import demo
 from src import reader
 from src import regex_tools as rx
 from src.glossary import tip
@@ -46,7 +47,7 @@ def _cleaned_table(df, columns: list, steps: list) -> tuple:
 
 def _source(df, name: str) -> tuple[dict, dict]:
     """(texts, tables), both as name -> content."""
-    where = st.radio("Where is the text?", [PASTE, UPLOAD, *([OPEN] if df is not None else [])], horizontal=True, key="rx_from", help=tip("rx_from"))
+    where = st.radio("Where is the text?", [PASTE, *([] if demo.on() else [UPLOAD]), *([OPEN] if df is not None else [])], horizontal=True, key="rx_from", help=tip("rx_from"))
     if where == PASTE:
         text = st.text_area("Text", value=EXAMPLE, height=180, key="rx_text", help=tip("rx_text"))
         return ({"text": text} if text else {}), {}
@@ -144,7 +145,7 @@ def _recipes(steps: list) -> None:
             st.info(said)
         a, b = st.columns([3, 1], vertical_alignment="bottom")
         name = a.text_input("Name", key="rx_recipe", placeholder="For example: clean the bank file", help=tip("rx_recipe"))
-        b.button("Save", key="btn_rx_save", disabled=not (steps and name.strip()), on_click=_keep, args=(name,), help=tip("btn_rx_save"))
+        b.button("Save", key="btn_rx_save", disabled=demo.on() or not (steps and name.strip()), on_click=_keep, args=(name,), help=tip("btn_rx_save"))
         if own := rx.saved():
             a, b, c = st.columns([3, 1, 1], vertical_alignment="bottom")
             chosen = a.selectbox("Saved", list(own), key="rx_saved", help=tip("rx_saved"))
@@ -217,7 +218,7 @@ def _downloads(df, name: str, what: str) -> None:
     a, b, c = st.columns(3)
     a.download_button("Download as CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), f"{stem}.csv", "text/csv", key=f"btn_rx_csv_{stem}", on_click="ignore", help=tip("btn_rx_csv"))
     b.download_button("Download as Excel", lambda: rx.excel(df), f"{stem}.xlsx", key=f"btn_rx_excel_{stem}", on_click="ignore", help=tip("btn_rx_excel"))
-    c.button("Use in the whole app", key=f"btn_rx_use_{stem}", on_click=_use, args=(df, stem), disabled=df.empty, help=tip("btn_rx_use"))
+    c.button("Use in the whole app", key=f"btn_rx_use_{stem}", on_click=_use, args=(df, stem), disabled=df.empty or demo.on(), help=tip("btn_rx_use"))
 
 
 def _extract(texts: dict, tables: dict) -> None:
@@ -241,7 +242,7 @@ def _extract(texts: dict, tables: dict) -> None:
 
 
 def render(df, name: str) -> None:
-    st.caption("Find, clean and pull out text with patterns. Works like a regex tester, but on this machine: nothing is sent out.")
+    st.caption("Find, clean and pull out text with patterns. Works like a regex tester" + ("." if demo.on() else ", but on this machine: nothing is sent out."))
     if st.session_state.pop("rx_used", False):
         st.success("The table is selected in the menu on the left, and is now used in the whole app." + (" Remove the uploaded file in the menu first." if st.session_state.get("uploader_sidebar") else ""))
     if problem := st.session_state.pop("rx_problem", None):

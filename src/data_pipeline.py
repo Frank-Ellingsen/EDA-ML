@@ -7,7 +7,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from src import infer, reader
+from src import demo, infer, reader
 
 CLEAN_VERSION = 6   # raise when the cleaning rules change, so old cache files are ignored
 
@@ -19,8 +19,9 @@ def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:
         for name, table in (df if isinstance(df, dict) else {"df_clean": df}).items():
             # Categories go in as text: comparing with a value that is not a category, or joining texts, must work as usual
             con.register(name, table.astype({c: object for c in table.columns if isinstance(table[c].dtype, pd.CategoricalDtype)}))
-        con.execute("SET lock_configuration = true")
-        return con.execute(query).df()
+        with demo.limited(con):
+            con.execute("SET lock_configuration = true")
+            return con.execute(query).df()
     finally:
         con.close()
 

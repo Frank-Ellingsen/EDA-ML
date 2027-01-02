@@ -15,6 +15,8 @@ from pathlib import Path
 import pandas as pd
 import regex
 
+from src import demo
+
 ROOT = Path(__file__).resolve().parents[1]
 SECONDS, MOST_BYTES, SHOWN, MOST_MATCHES = 5, 50_000_000, 20_000, 200_000
 TEXT_TYPES, TABLE_TYPES = ("txt", "log", "md", "json", "xml", "html", "htm", "sql", "py", "pdf"), ("csv", "tsv", "xlsx", "xlsm", "parquet")
@@ -303,6 +305,7 @@ def remove(name: str) -> None:
 
 
 def _write(everything: dict) -> None:
+    demo.no_saving()
     path = _store()
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")

@@ -4,6 +4,7 @@ import os
 import pandas as pd
 import streamlit as st
 from src.glossary import tip
+from src import demo
 from src import monitoring as mon
 from src import service
 from src import viz_style as ft
@@ -22,6 +23,7 @@ STATUS = {"candidate": "Candidate", "approved": "Approved", "retired": "Retired"
 
 def save_upload(file) -> str:
     """Uploads get their own folder, so they never overwrite the datasets in data/."""
+    demo.no_saving()
     os.makedirs(UPLOADS, exist_ok=True)
     path = os.path.join(UPLOADS, os.path.basename(file.name))
     with open(path, "wb") as f:
@@ -40,7 +42,7 @@ def _models(reg):
 def save_model(key: str):
     """Shown below a trained model: saves the one last trained in this tab."""
     t = st.session_state.get(f"trained_{key}")
-    if not t:
+    if not t or demo.on():
         return
     st.divider()
     st.write(f"#### 💾 Save the model ({t['algorithm']}, target: {t['target']})")
@@ -57,6 +59,9 @@ def save_model(key: str):
 def scoring_tab():
     st.subheader("4. Predict on new data", help=tip("H: 4. Prediction"))
     st.markdown("The file must have the same columns the model was trained on. All rows are kept, and the run is logged.")
+    if demo.on():
+        st.info("This needs a saved model and a new file, so it only works in the full app.")
+        return
     reg = Registry()
     models = _models(reg).query("status != 'retired'")
     if models.empty:

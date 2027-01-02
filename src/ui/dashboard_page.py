@@ -7,6 +7,7 @@ import streamlit as st
 
 from src import business as biz
 from src import dashboard as db
+from src import demo
 from src import viz_dashboard as viz
 from src.glossary import tip
 from src.registry import ROOT
@@ -94,7 +95,8 @@ def _save(s: dict, sign: str) -> None:
 
 
 def _start_over(table, sign: str) -> None:
-    db.forget(_home(), sign)
+    if not demo.on():
+        db.forget(_home(), sign)
     st.session_state["dash"].pop(table, None)
 
 
@@ -275,7 +277,7 @@ def _tools(df, r, how, s, table, sign, name, chosen, figures, figs) -> None:
         if full:
             st.caption(f"The dashboard holds {db.MOST_CARDS} charts. Remove one to add another.")
     a, b, c = st.columns(3)
-    a.button("Save the layout", icon=":material/save:", key="btn_dash_save", on_click=_save, args=(s, sign), width="stretch", help=tip("btn_dash_save"))
+    a.button("Save the layout", icon=":material/save:", key="btn_dash_save", disabled=demo.on(), on_click=_save, args=(s, sign), width="stretch", help=tip("btn_dash_save"))
     b.button("Start over", icon=":material/restart_alt:", key="btn_dash_reset", on_click=_start_over, args=(table, sign), width="stretch", help=tip("btn_dash_reset"))
     c.download_button("Download as HTML", lambda: viz.to_html(f"Dashboard: {name}", chosen, figures, figs).encode("utf-8"), file_name=f"dashboard_{os.path.splitext(name)[0]}.html", mime="text/html", key="btn_dl_dash", on_click="ignore", width="stretch", help=tip("btn_dl_dash"))
     if s["saved"]:

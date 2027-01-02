@@ -26,6 +26,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from src import demo
 from src.log_setup import get_logger
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +102,7 @@ def _commit() -> str | None:
 
 class Registry:
     def __init__(self, home=None):
+        demo.no_saving()
         self.home = Path(home or os.environ.get("EDA_ML_HOME") or ROOT / "mlops")
         self.models = self.home / "models"
         self.models.mkdir(parents=True, exist_ok=True)
