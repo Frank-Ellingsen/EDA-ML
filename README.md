@@ -136,15 +136,17 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/optimize.py`, `src/optimize_models.py`, `src/optimize_lessons.py`, `src/optimize_store.py`, `src/optimize_export.py`, `src/optimize_risk.py`, `src/optimize_assign.py`, `src/optimize_curve.py`, `src/optimize_solvers.py`, `src/optimize_cases.py`, `src/optimize_uncertain.py`, `src/simulate.py`, `src/viz_optimize.py` | Optimization: the solver, the models for budgets, projects and portfolios, the lessons, uncertain costs, jobs, curves, how solvers work, ready use cases, uncertain numbers, simulation, charts with hover, saving in DuckDB, and the Excel and Power BI files |
 | `src/finmodel.py`, `src/finmodel_excel.py`, `src/finmodel_read.py`, `src/finmodel_review.py`, `src/finmodel_store.py`, `src/viz_finmodel.py` | Financial modeling: the three statements and what-if, the Excel file with formulas, reading assumptions and company statements, the review of a workbook, saving in SQLite, and the charts |
 | `src/chat.py`, `src/keys.py` | The chat with Claude and Gemini, what is sent, and keys from the environment or `.env` |
+| `src/eda_creditcard.py` | First analysis of a file with a rare outcome, such as fraud: quality, amounts, time, tests for every column and a fixed split, as one HTML report. Run `python -m src.eda_creditcard` |
 | `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
 | `src/viz_*.py`, `src/chart_finder.py` | Charts |
 | `app/index.html` | The browser demo, published to GitHub Pages on push |
 
-Data goes in `data/` (cache in `data/cache/`), generated reports in `outputs/`.
+Data goes in `data/` (cache in `data/cache/`), generated reports in `outputs/` and `reports/`.
 
 ## 🗂️ Data sources
 
 - `simulated_erp_oppvekst_2026.csv`: simulated ERP extract for a children and education department.
+- `creditcard.csv`: not in the repository (150 MB). Download [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (ULB Machine Learning Group) and put it in `data/`. Used by `src/eda_creditcard.py`.
 - `credit_train_clean.csv`: prepared from the Kaggle dataset [Credit score classification](https://www.kaggle.com/datasets/parisrohan/credit-score-classification) (parisrohan). The columns `Name` and `SSN` are removed.
 
 ## 📐 Chart standard (FT Visual Vocabulary)
