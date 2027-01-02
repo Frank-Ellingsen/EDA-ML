@@ -18,6 +18,8 @@ NUMBER, WHOLE, YES_NO = "Any number", "Whole number", "Yes or no"
 BEST, STOPPED, IMPOSSIBLE, UNLIMITED = "best", "stopped", "impossible", "unlimited"
 AT_MOST, AT_LEAST, EXACTLY = "at most", "at least", "exactly"
 TOLERANCE = 1e-6
+AUTO, SIMPLEX, INTERIOR = "Choose for me", "Simplex", "Interior point"
+ENGINES = {AUTO: "highs", SIMPLEX: "highs-ds", INTERIOR: "highs-ipm"}      # for models without whole numbers; the others are split in branches
 
 
 @dataclass(frozen=True)
@@ -118,7 +120,7 @@ def _bounds(d: Decision) -> tuple:
     return (max(0.0, d.low), min(1.0, 1.0 if d.high is None else d.high)) if d.kind == YES_NO else (d.low, np.inf if d.high is None else d.high)
 
 
-def _run(p: Problem, seconds: float, gap: float) -> tuple:
+def _run(p: Problem, seconds: float, gap: float, engine: str = AUTO) -> tuple:
     """(status, plan, marginals per limit, reduced costs, gap). Marginals are changes in the total per unit more of the limit."""
     sign = -1.0 if p.goal == MAX else 1.0
     c, A = sign * np.array([d.worth for d in p.decisions], float), _matrix(p)
@@ -137,7 +139,7 @@ def _run(p: Problem, seconds: float, gap: float) -> tuple:
     flip = np.where(sense == AT_LEAST, -1.0, 1.0)
     loose, tight = np.flatnonzero(sense != EXACTLY), np.flatnonzero(sense == EXACTLY)
     r = linprog(c, A_ub=sparse.diags(flip[loose]) @ A[loose] if len(loose) else None, b_ub=flip[loose] * b[loose] if len(loose) else None, A_eq=A[tight] if len(tight) else None, b_eq=b[tight] if len(tight) else None,
-                bounds=np.column_stack([low, high]), method="highs", options={"time_limit": seconds})
+                bounds=np.column_stack([low, high]), method=ENGINES[engine], options={"time_limit": seconds})
     status = {0: BEST, 1: STOPPED, 2: IMPOSSIBLE, 3: UNLIMITED}.get(r.status, None)
     if status is None:
         status = _which(p, seconds)
@@ -168,10 +170,10 @@ def _run_plain(p: Problem, seconds: float) -> bool:
     return r.x is not None
 
 
-def solve(p: Problem, seconds: float = 20, gap: float = 1e-6, value_of_limits: bool = True) -> Solution:
+def solve(p: Problem, seconds: float = 20, gap: float = 1e-6, value_of_limits: bool = True, engine: str = AUTO) -> Solution:
     """The best plan. For whole numbers the value of a limit is found by solving again with one unit more."""
     check(p)
-    status, x, worth, change, left = _run(p, seconds, gap)
+    status, x, worth, change, left = _run(p, seconds, gap, engine)
     if x is None:
         return Solution(status, p, conflict=_conflict(p, seconds) if status == IMPOSSIBLE else None)
     x = np.where(np.abs(x) < 1e-9, 0.0, x)
@@ -371,3 +373,67 @@ def code(p: Problem) -> str:
             + f"bounds = Bounds([{', '.join(map(inf, low))}], [{', '.join(map(inf, high))}])\nwhole = {[int(d.kind != NUMBER) for d in p.decisions]!r}        # 1 = whole numbers only\n\n"
             f"# milp finds the lowest value{', so the sign is turned to find the highest' if p.goal == MAX else ''}\nanswer = milp({'-' if p.goal == MAX else ''}worth, constraints=limits, bounds=bounds, integrality=whole)\n"
             "if answer.x is None:\n    raise SystemExit(answer.message)\nplan = dict(zip(decisions, answer.x.round(6).tolist()))\ntotal = float(worth @ answer.x)\nprint(plan)\nprint('Total:', round(total, 2))\n")
+
+
+# ---- Special cases --------------------------------------------------------------
+def another(s: Solution, seconds: float = 3) -> pd.Series | None:
+    """A different plan with the same total, or None. Only for models without whole numbers."""
+    p = s.problem
+    if not s.solved or p.whole or s.status != BEST or len(p.decisions) > 60:
+        return None
+    worth = {d.name: d.worth for d in p.decisions if d.worth}
+    keep = (Limit("\0total", worth, EXACTLY, sum(v * s.plan[n] for n, v in worth.items())),) if worth else ()
+    way, far = np.random.default_rng(7).uniform(0.5, 1.5, len(p.decisions)), None
+    for goal in (MAX, MIN):                            # if two plans are equally good, a random direction leads to different ones
+        trial = Problem(goal, tuple(replace(d, worth=float(w)) for d, w in zip(p.decisions, way)), (*p.limits, *keep))
+        _, x, *_ = _run(trial, seconds, 1e-9)
+        if x is None:
+            continue
+        gap = float(np.max(np.abs(x - s.plan.to_numpy()) / np.maximum(1.0, np.abs(s.plan.to_numpy()))))
+        if gap > 1e-4 and (far is None or gap > far[0]):
+            far = gap, pd.Series(np.round(x, 9) + 0.0, index=s.plan.index)
+    return far[1] if far else None
+
+
+def idle(p: Problem, seconds: float = 2) -> list:
+    """Limits that can never stop anything, since the other limits stop it first."""
+    if len(p.limits) > 20 or len(p.decisions) > 60:
+        return []
+    out = []
+    for x in p.limits:
+        if x.firm or x.sense == EXACTLY:
+            continue
+        rest = tuple(y for y in p.limits if y is not x and y.name not in out)
+        trial = Problem(MAX if x.sense == AT_MOST else MIN, tuple(replace(d, worth=float(x.terms.get(d.name, 0.0)), kind=NUMBER if d.kind == WHOLE else d.kind) for d in p.decisions), rest)
+        _, v, *_ = _run(trial, seconds, 1e-9)
+        if v is None:
+            continue
+        far = float(np.dot([d.worth for d in trial.decisions], v))
+        if far <= x.amount + 1e-7 * max(1, abs(x.amount)) if x.sense == AT_MOST else far >= x.amount - 1e-7 * max(1, abs(x.amount)):
+            out.append(x.name)
+    return out
+
+
+def notes(s: Solution) -> list:
+    """What is worth knowing about the model itself."""
+    out = []
+    if (other := another(s)) is not None:
+        out.append("Several plans are equally good. Another one: " + ", ".join(f"{n} {_n(v)}" for n, v in other[other.abs() > 1e-7].head(8).items()) + ". Choose the one that is easiest to carry out.")
+    if s.solved and (never := idle(s.problem)):
+        out.append(f"{', '.join(never)} can never stop anything as long as the other limits are as they are now.")
+    return out
+
+
+def weigh(s: Solution, share: float = 0.1, most: int = 12) -> pd.DataFrame:
+    """How much the total moves when each number is `share` lower and higher, one at a time. The ones that matter most come first."""
+    p, rows = s.problem, []
+    if not s.solved:
+        return pd.DataFrame(columns=["Number", "Now", "Lower", "Higher", "Swing"])
+    numbers = [("Worth of " + d.name, d.worth, lambda v, i=i: replace(p, decisions=tuple(replace(e, worth=v) if i == j else e for j, e in enumerate(p.decisions)))) for i, d in enumerate(p.decisions) if d.worth and abs(s.plan[d.name]) > 1e-9]
+    numbers += [(x.name, x.amount, lambda v, n=x.name: p.with_amounts({n: v})) for x in p.limits if not x.firm and x.amount]
+    for name, now, change in numbers[:40]:
+        got = [solve(change(now * (1 + way * share)), seconds=2, value_of_limits=False) for way in (-1, 1)]
+        low, high = (g.total - s.total if g.solved else np.nan for g in got)
+        rows.append((name, now, low, high, np.nanmax([abs(low), abs(high), 0.0]) if not (np.isnan(low) and np.isnan(high)) else np.inf))
+    t = pd.DataFrame(rows, columns=["Number", "Now", "Lower", "Higher", "Swing"])
+    return t.sort_values("Swing", ascending=False, kind="stable").head(most).reset_index(drop=True)

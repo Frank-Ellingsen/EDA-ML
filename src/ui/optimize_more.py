@@ -1,5 +1,6 @@
 """More on the Optimization page: uncertain costs, jobs to days and people, curves, and how solvers work."""
-import matplotlib.pyplot as plt
+from html import escape
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -14,6 +15,7 @@ from src import optimize_lessons as ol
 from src import optimize_models as om
 from src import optimize_risk as ri
 from src import optimize_solvers as so
+from src import viz_optimize as vo
 from src import viz_style as ft
 from src.glossary import tip
 from src.ui.cache import cache_data
@@ -64,9 +66,8 @@ def decision(key: str, title: str, measure: str, s: op.Solution) -> None:
             (st.success if said[0] else st.error)(said[1])
 
 
-def _draw(fig) -> None:
-    st.pyplot(fig)
-    plt.close(fig)
+def _show(fig, key: str) -> None:
+    st.plotly_chart(fig, theme=None, key=f"opt_fig_{key}", config=vo.CONFIG)
 
 
 def _say(v: float) -> str:
@@ -103,16 +104,9 @@ def uncertain(p: op.Problem, s: op.Solution, table: pd.DataFrame, key: str) -> N
         if not proven:
             st.caption("The search stopped before it was proven that no safer plan is better.")
     always = often[often >= 0.9].index.tolist()
-    order = often.sort_values(ascending=True)
-    fig, ax = plt.subplots(figsize=(9.6, 0.4 * len(order) + 1.6))
-    ax.barh(order.index, order * 100, height=0.62, color=[ft.TEAL if v >= 0.9 else "#c3c9ce" for v in order])
-    for i, v in enumerate(order):
-        ax.text(v * 100 + 1, i, f"{v:.0%}", va="center", fontsize=9, color=ft.INK)
-    ax.set(xlim=(0, 110), xticks=[])
-    ft.style_axes(ax, f"{' and '.join(always) if len(always) < 3 else ', '.join(always[:4])}{' …' if len(always) > 4 else ''} {'is' if len(always) == 1 else 'are'} right in nearly every future" if always else "No project is right in every future", "How often each project is in the best plan, if the costs had been known beforehand", grid_axis=None)
-    ax.spines["bottom"].set_visible(False)
-    fig.tight_layout()
-    _draw(fig)
+    title = f"{' and '.join(always) if len(always) < 3 else ', '.join(always[:4])}{' …' if len(always) > 4 else ''} {'is' if len(always) == 1 else 'are'} right in nearly every future" if always else "No project is right in every future"
+    told = [f"In the best plan in {v:.0%} of the futures<br>Chosen now: {'yes' if now.plan[n] else 'no'}" + ("" if safe is None else f"<br>In the safe plan: {'yes' if safe.plan[n] else 'no'}") for n, v in often.items()]
+    _show(vo.bars(often * 100, title, "How often each project is in the best plan, if the costs had been known beforehand", told, [ft.TEAL if v >= 0.9 else vo.GREY for v in often], [f"{v:.0%}" for v in often]), f"{key}_often")
     with st.expander("Each limit"):
         st.dataframe(pd.concat([now.limits.assign(Plan="Best"), *([safe.limits.assign(Plan="Safe")] if safe else [])])[["Plan", *now.limits.columns]].style.format({"Chance over": "{:.0%}", **{c: _say for c in ("Available", "Estimate", "Expected", "In a bad case")}}), hide_index=True, width="stretch")
         st.caption("In a bad case: only one future in twenty is more expensive. Each cost is drawn from a triangle from low to high, with your estimate as the most likely.")
@@ -166,22 +160,16 @@ def jobs() -> None:
     x.metric("Value", f"{_say(s.total)}", help=tip("op_total"))
     y.metric("Jobs that are done", f"{done} of {len(t)}", help=tip("op_j_done"))
     z.metric("Furthest from the best possible", f"{s.gap:.1%}", help=tip("op_gap"))
-    fig, ax = plt.subplots(figsize=(9.6, 0.5 * len(load) + 1.7))
+    rows = []
     for i, place in enumerate(load.Place):
         at = 0.0
         for r in t[t.Place == place].itertuples():
             h = float(r.Hours or 0)
-            ax.barh(i, h, left=at, height=0.6, color=ft.TEAL, edgecolor="white", lw=2)
-            if h > 0.07 * max(load.Used + load.Free):
-                ax.text(at + h / 2, i, str(r.Job)[:14], ha="center", va="center", fontsize=9, color="white")
+            rows.append((i, at, h, str(r.Job), f"<b>{escape(str(r.Job))}</b><br>{escape(str(place))}<br>{_say(h)} hours", False))
             at += h
-        ax.barh(i, load.Free[i], left=at, height=0.6, color="#e3e6e8", edgecolor="white", lw=2)
-    ax.set_yticks(range(len(load)), load.Place)
-    ax.invert_yaxis()
+        rows.append((i, at, float(load.Free[i]), "free", f"<b>{escape(str(place))}</b><br>{_say(load.Free[i])} hours free of {_say(load.Free[i] + load.Used[i])}", True))
     free = load.Free.sum()
-    ft.style_axes(ax, f"{done} of {len(t)} jobs fit, and {_say(free)} {'hour is' if free == 1 else 'hours are'} free", "Hours per day or person · grey: not used", grid_axis=None)
-    fig.tight_layout()
-    _draw(fig)
+    _show(vo.places(rows, load.Place.astype(str).tolist(), f"{done} of {len(t)} jobs fit, and {_say(free)} {'hour is' if free == 1 else 'hours are'} free", "Hours per day or person · grey: not used"), f"{key}_places")
     out = t[t.Place.isna()]
     if len(out):
         st.markdown(f"**Left out:** {', '.join(out.Job.astype(str).head(20))}{' …' if len(out) > 20 else ''}. One more hour on a full day could make room for one of them; try it in the table.")
@@ -212,17 +200,11 @@ The curve is highest where it is flat, which is where its **derivative** is zero
     x, top = r["volume"], r["profit"]
     end = max(2 * r["free"], x, 1.0) * 1.1
     grid = np.linspace(0, end, 300)
-    fig, ax = plt.subplots(figsize=(9.6, 4))
-    ax.plot(grid, [r["function"](v) for v in grid], color="#8a9299", lw=2)
-    ax.plot([x], [top], "o", color=ft.TEAL, ms=11, mec="white", mew=2)
-    ax.annotate(f"{_say(x)} units: {_say(top)}", (x, top), xytext=(0, 10), textcoords="offset points", ha="center", fontweight="bold", color=ft.INK)
-    ax.axhline(0, color=ft.INK, lw=0.8)
+    fig = vo.lines(grid, {"Profit": [r["function"](v) for v in grid]}, f"Make {_say(x)}. More than that costs more than it gives" if x and not r["worth"] else f"Make {_say(x)}: the limit stops you before the top" if x else "Make nothing: the first unit costs more than it gives", "Profit for each volume", "Units", marks=[(x, top, f"{_say(x)} units: {_say(top)}", ft.NEGATIVE)])
+    fig.add_hline(y=0, line=dict(color=ft.INK, width=1))
     if most is not None and most < end:
-        ax.axvline(most, color=ft.REFERENCE, ls="--", lw=1.2)
-    ax.margins(y=0.15)
-    ft.style_axes(ax, f"Make {_say(x)}. More than that costs more than it gives" if x and not r["worth"] else f"Make {_say(x)}: the limit stops you before the top" if x else "Make nothing: the first unit costs more than it gives", "Profit for each volume", xlabel="Units", grid_axis="y")
-    fig.tight_layout()
-    _draw(fig)
+        fig.add_vline(x=most, line=dict(color=ft.REFERENCE, dash="dash", width=1.2), annotation_text="room")
+    _show(fig, "l_volume")
     if r["worth"] > 0:
         st.markdown(f"**One more unit of room is worth {_say(r['worth'])}.** This is the slope of the curve at the limit. It is called a **Lagrange multiplier**, and is the same idea as “worth of one more” in a linear model.")
     if x and top < 0:
@@ -254,16 +236,10 @@ def _price(df) -> None:
     y.metric("Most likely between", f"{_say(r.low)} and {_say(r.high)}", help=tip("op_l_p_range"))
     z.metric("Expected profit", f"{_say(r.profit)}", help=tip("op_l_p_profit"))
     grid = np.linspace(min(t.Price.min(), r.price) * 0.9, max(t.Price.max(), r.price) * 1.1, 200)
-    fig, ax = plt.subplots(figsize=(9.6, 4))
-    ax.axvspan(r.low, r.high, color=ft.TEAL, alpha=0.12, lw=0)
-    ax.plot(grid, (grid - cost) * np.maximum(0, r.start - r.slope * grid), color="#8a9299", lw=2)
-    ax.plot(t.Price, (t.Price - cost) * t.Sold, "o", color="#6b747b", ms=6, mec="white")
-    ax.plot([r.price], [r.profit], "o", color=ft.TEAL, ms=11, mec="white", mew=2)
-    ax.annotate(f"{_say(r.price)}", (r.price, r.profit), xytext=(0, 10), textcoords="offset points", ha="center", fontweight="bold", color=ft.INK)
-    ax.margins(y=0.15)
-    ft.style_axes(ax, f"The best price is about {_say(r.price)}", "Profit at each price · dots: what has been tried · shaded: where the best price most likely is", xlabel="Price", grid_axis="y")
-    fig.tight_layout()
-    _draw(fig)
+    fig = vo.lines(grid, {"Expected profit": (grid - cost) * np.maximum(0, r.start - r.slope * grid)}, f"The best price is about {_say(r.price)}", "Profit at each price · dots: what has been tried · shaded: where the best price most likely is", "Price", marks=[(r.price, r.profit, _say(r.price), ft.NEGATIVE)])
+    fig.add_scatter(x=t.Price, y=(t.Price - cost) * t.Sold, mode="markers", marker=dict(color=ft.NAVY, size=8, line=dict(color="white", width=1.5)), customdata=t.Sold, hovertemplate="Tried at %{x:,.4~g}<br>Sold: %{customdata:,.4~g}<br>Profit: %{y:,.4~g}<extra></extra>", showlegend=False)
+    fig.add_vrect(x0=r.low, x1=r.high, fillcolor=ft.TEAL, opacity=0.12, line_width=0, layer="below")
+    _show(fig, "l_price")
     if r.outside:
         st.warning("The best price lies outside the prices that have been tried. The line may not hold there. Move a step in that direction and measure again.")
     st.caption(f"The price explains {r.share:.0%} of the variation in what is sold. Season, campaigns and competitors can have moved it too. An A/B test on the price tells more than old sales.")
@@ -281,14 +257,9 @@ def how() -> None:
     middle = t[names].mean()
     ring = t.iloc[np.argsort(np.arctan2(t[names[1]] - middle.iloc[1], t[names[0]] - middle.iloc[0]))]
     st.markdown("#### 1 · Two ways to the same corner\n**Simplex** starts in a corner and walks along the edge to a better neighbour, until no neighbour is better. **Interior point** goes through the middle: coming close to a limit costs something, and that cost is made smaller step by step. Simplex gives exact corners and is quick to solve again after a small change. Interior point is often quicker on very large models.")
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
-    for ax, way, title in ((axes[0], edge, f"Simplex: {len(edge) - 1} steps along the edge"), (axes[1], inner, "Interior point: through the middle")):
-        ax.fill(ring[names[0]], ring[names[1]], color="#e3e6e8")
-        ax.plot(way[names[0]], way[names[1]], "-o", color=ft.TEAL, lw=2, ms=6, mec="white")
-        ax.plot([edge[names[0]].iloc[-1]], [edge[names[1]].iloc[-1]], "o", color=ft.NEGATIVE, ms=9, mec="white", mew=1.5)
-        ft.style_axes(ax, title, "Grey: plans that are possible · red: the best", xlabel=names[0], ylabel=names[1] if ax is axes[0] else "", grid_axis=None)
-    fig.tight_layout()
-    _draw(fig)
+    for place, way, title, key in zip(st.columns(2), (edge, inner), (f"Simplex: {len(edge) - 1} steps along the edge", "Interior point: through the middle"), ("simplex", "interior")):
+        with place:
+            _show(vo.path(ring, way, p.measure, title), f"l_{key}")
     st.markdown("#### 2 · Whole numbers: split and drop\nWhen decisions must be whole, the solver first ignores that. If the answer has a part of a job in it, it splits in two: at most the number below, or at least the number above. Each branch is solved in the same way. A branch that cannot beat the best whole plan so far is dropped, and that is what saves the time. The method is called **branch and bound**.")
     tree = so.branches(ol.rounding())
     st.graphviz_chart(so.as_graph(tree), width="stretch")

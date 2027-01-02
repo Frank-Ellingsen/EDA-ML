@@ -1,10 +1,10 @@
 """Optimization: linear programming from the beginning, and the best plan for budgets, projects and portfolios."""
 
-import matplotlib.pyplot as plt
+from html import escape
+
 import numpy as np
 import pandas as pd
 import streamlit as st
-from matplotlib.ticker import FuncFormatter
 
 from src import infer
 from src import optimize as op
@@ -15,12 +15,14 @@ from src import optimize_risk as ri
 from src import optimize_store as store
 from src import powerbi_project as pb
 from src import viz_style as ft
-from src import viz_time as vt
+from src import viz_optimize as vo
 from src.glossary import tip
 from src.ui import optimize_more as more
+from src.ui import optimize_learn, optimize_sim, optimize_solver
 from src.ui.cache import cache_data
 from src.ui.lazy_tabs import lazy_tabs
 
+SOLVER, SIM = "🧮 Solver", "🎲 Simulation"
 LP, FIN, PRO, POR = "📐 Linear programming", "💰 Financial", "🛠️ Project", "📊 Portfolio"
 LEARN, OWN = "Learn", "Make my own model"
 SHARE, COVER, MARGIN = "Share a budget", "Cover a need at the lowest cost", "Use scarce resources for the best margin"
@@ -106,9 +108,9 @@ def _money(v) -> str:
     return "–" if v is None or pd.isna(v) else f"{v:,.0f}" if abs(v) >= 1000 or float(v).is_integer() else f"{v:,.2f}"
 
 
-def _draw(fig) -> None:
-    st.pyplot(fig)
-    plt.close(fig)
+def _show(fig, key: str) -> None:
+    """A chart that answers when the pointer rests on it."""
+    st.plotly_chart(fig, theme=None, key=f"opt_fig_{key}", config=vo.CONFIG)
 
 
 def _default(s: op.Solution) -> pd.DataFrame:
@@ -119,6 +121,17 @@ def _default(s: op.Solution) -> pd.DataFrame:
     r = t.loc[(t["Worth of one more"].fillna(0).abs() * t.Available.abs()).idxmax()]
     move = 0.1 * abs(r.Available) if not s.problem.whole else max(1.0, round(0.1 * abs(r.Available)))
     return pd.DataFrame({"Scenario": [f"More {r.Limit}", f"Less {r.Limit}"], "Limit": [r.Limit] * 2, "New amount": [r.Available + move, r.Available - move]})
+
+
+def _read_scenarios(t: pd.DataFrame | None, names: list) -> tuple:
+    """(name -> {limit: amount}, the rows that are left out)."""
+    out, skipped = {}, []
+    for r in (t.dropna(how="all").to_dict("records") if t is not None else ()):
+        if any(pd.isna(r[c]) for c in SCENARIOS) or r["Limit"] not in names or str(r["Scenario"]).strip() == "As it is":
+            skipped.append(str(r["Scenario"]))
+        else:
+            out.setdefault(str(r["Scenario"]).strip(), {})[r["Limit"]] = float(r["New amount"])
+    return out, skipped
 
 
 def _scenarios(key: str, s: op.Solution) -> dict:
@@ -133,12 +146,7 @@ def _scenarios(key: str, s: op.Solution) -> dict:
         _set(f"{key}_sc", start)                       # nobody has changed it, so it follows the model
     st.session_state[mark] = start
     t = _table(f"{key}_sc", start, {"Scenario": _text("Scenario", "Give several rows the same name to change several limits at once."), "Limit": st.column_config.SelectboxColumn("Limit", options=names, help="The limit that changes."), "New amount": _number("New amount", "What the limit is in this scenario.")})
-    out, skipped = {}, []
-    for r in t.dropna(how="all").to_dict("records"):
-        if any(pd.isna(r[c]) for c in SCENARIOS) or r["Limit"] not in names or str(r["Scenario"]).strip() == "As it is":
-            skipped.append(str(r["Scenario"]))
-        else:
-            out.setdefault(str(r["Scenario"]).strip(), {})[r["Limit"]] = float(r["New amount"])
+    out, skipped = _read_scenarios(t, names)
     if skipped:
         st.caption(f"Left out until the row is complete and the limit exists: {', '.join(skipped)}. “As it is” is taken.")
     return out
@@ -159,29 +167,53 @@ def _result(p: op.Problem, key: str, title: str, typed: dict, show=None) -> None
     b.metric("Bottlenecks", int(limits.Bottleneck.sum()), help=tip("op_bottlenecks"))
     c.metric("Furthest from the best possible", f"{s.gap:.1%}", help=tip("op_gap"))
     st.markdown("\n".join(f"- {t}" for t in op.words(s)[1:] if show is None or not t.startswith(("Do: ", "Leave out: "))))
+    for t in optimize_solver.notes(p):
+        st.markdown(f"- {t}")
     if show:
         show(s)
     elif (s.plan.abs() > 1e-7).any():
-        done = s.plan[s.plan.abs() > 1e-7].sort_values(ascending=False).head(25)
-        _draw(ft.ranked_barh(done, f"{done.index[0]} is the largest part of the plan", "The amount of each decision" + (" · the 25 largest" if len(done) == 25 else "")))
+        _show(vo.plan(s), f"{key}_plan")
     if len(limits):
-        st.markdown("**The limits**")
-        st.dataframe(limits.style.format({c: "{:,.4g}" if limits[c].abs().max() < 1000 else "{:,.1f}" for c in ("Available", "Used", "Left", "Worth of one more")}, na_rep="–"), hide_index=True, width="stretch")
-        st.caption("Worth of one more: how much the total changes with one more unit of the limit." + (" The plan has whole numbers, so it is found by solving again with one unit more." if p.whole else " It holds for small changes; see how far under Ranges."))
+        if (fig := vo.limits(limits)) is not None:
+            _show(fig, f"{key}_limits")
+        _limit_table(s)
+    if len(p.decisions) <= 60:
+        with st.expander("Pull the numbers"):
+            if st.toggle("Show sliders for the numbers that matter most", key=f"op_{key}_pulls", help=tip("op_pulls")):
+                optimize_solver.sliders(p, s, key)
+    scenarios, found = _what_if_table(p, key, s)
+    _step_by_step(p, key, limits)
+    _more(p, key, s, title, scenarios, found, typed)
+
+
+def _limit_table(s: op.Solution) -> None:
+    limits = op.open_limits(s)
+    if limits.empty:
+        return
+    st.markdown("**The limits**")
+    st.dataframe(limits.style.format({c: "{:,.4g}" if limits[c].abs().max() < 1000 else "{:,.1f}" for c in ("Available", "Used", "Left", "Worth of one more")}, na_rep="–"), hide_index=True, width="stretch")
+    st.caption("Worth of one more: how much the total changes with one more unit of the limit." + (" The plan has whole numbers, so it is found by solving again with one unit more." if s.problem.whole else " It holds for small changes; see how far under Ranges."))
+
+
+def _what_if_table(p: op.Problem, key: str, s: op.Solution) -> tuple:
+    """Scenarios that are typed, and what each does to the total."""
     scenarios = _scenarios(key, s)
     table, found = _compared(p, scenarios)
     if scenarios:
         st.dataframe(table.style.format({c: "{:,.4g}" if table[c].abs().max() < 1000 else "{:,.0f}" for c in table.columns if pd.api.types.is_numeric_dtype(table[c])}, na_rep="–"), hide_index=True, width="stretch")
         changes = table.set_index("Scenario").Change.iloc[1:].dropna().astype(float)
         if len(changes) and changes.abs().max() > 1e-9:
-            _draw(_changes(changes, p))
-    _step_by_step(p, key, limits)
-    _more(p, key, s, title, scenarios, found, typed)
+            _show(_changes(changes, p, {n: x for n, x in found.items() if x.solved}), f"{key}_changes")
+    return scenarios, found
 
 
-def _changes(changes: pd.Series, p: op.Problem):
+def _changes(changes: pd.Series, p: op.Problem, found: dict | None = None):
     """More is red when the total is a cost, since overspend is always positive and red."""
-    return ft.diverging_barh(changes, f"{changes.abs().idxmax()} changes the result most", f"{p.measure}: the scenario minus the model as it is", fmt="{:+,.0f}" if changes.abs().max() >= 1000 else "{:+,.2f}", positive_is_good=p.goal == op.MAX)
+    told = []
+    for n, v in changes.items():
+        plan = found[n].plan if found and n in found else pd.Series(dtype=float)
+        told.append(f"{v:+,.4g}" + "".join(f"<br>{escape(str(k))}: {vo.say(a)}" for k, a in plan[plan.abs() > 1e-7].head(8).items()))
+    return vo.changes(changes, f"{changes.abs().idxmax()} changes the result most", f"{p.measure}: the scenario minus the model as it is · rest on a bar to see the plan", p.goal == op.MAX, told)
 
 
 def _step_by_step(p: op.Problem, key: str, limits: pd.DataFrame) -> None:
@@ -194,55 +226,69 @@ def _step_by_step(p: op.Problem, key: str, limits: pd.DataFrame) -> None:
         a, b = st.columns([2, 3])
         name = a.selectbox("Limit", names, key=f"op_{key}_move", help=tip("op_move"))
         reach = b.slider("How far", 10, 100, 50, 10, format="%d%%", key=f"op_{key}_reach", help=tip("op_reach")) / 100
-        now = float(limits.set_index("Limit").Available[name])
-        size = reach * (abs(now) or 10)
-        amounts = np.linspace(now - size, now + size, 21)
-        if p.whole and size >= 10:
-            amounts = np.unique(np.round(amounts))
-        t = _steps(p, name, tuple(map(float, amounts)))
-        good = t.dropna()
-        if good.empty:
-            st.info("No plan is possible anywhere in this stretch.")
-            return
-        fig, ax = plt.subplots(figsize=(10, 3.8))
-        ax.plot(good.Amount, good.Total, "-o", color=ft.TEAL, ms=4)
-        ax.axvline(now, color=ft.REFERENCE, ls="--", lw=1)
-        ax.annotate("now", (now, 1), xycoords=("data", "axes fraction"), xytext=(4, -10), textcoords="offset points", color=ft.MUTED, fontsize=9)
-        flat = abs(good.Total.iloc[-1] - good.Total.iloc[-2]) < 1e-9 * max(1, abs(good.Total.iloc[-1])) if len(good) > 1 else False
-        ft.style_axes(ax, f"Beyond a point, more {name} changes nothing" if flat else f"How {p.measure.lower()} follows {name}", f"{p.measure} of the best plan for each amount" + (" · no plan is possible where the line is missing" if len(good) < len(t) else ""), xlabel=name, grid_axis="y")
-        ax.yaxis.set_major_formatter(FuncFormatter(vt.compact))
-        fig.tight_layout()
-        _draw(fig)
+        _step_by_step_chart(p, name, float(limits.set_index("Limit").Available[name]), reach, key)
+
+
+def _step_by_step_chart(p: op.Problem, name: str, now: float, reach: float, key: str) -> None:
+    size = reach * (abs(now) or 10)
+    amounts = np.linspace(now - size, now + size, 21)
+    if p.whole and size >= 10:
+        amounts = np.unique(np.round(amounts))
+    t = _steps(p, name, tuple(map(float, amounts)))
+    if t.dropna().empty:
+        st.info("No plan is possible anywhere in this stretch.")
+    else:
+        _show(vo.sweep(t, name, p.measure, now), f"{key}_sweep")
+
+
+def _range_charts(p: op.Problem, key: str) -> None:
+    worth, amount = _ranges(p)
+    left, right = st.columns(2)
+    with left:
+        _show(vo.room(worth, "Decision", "Worth now", "The plan stays the same", "While what one unit is worth is within the bar"), f"{key}_room_worth")
+    if len(amount):
+        with right:
+            _show(vo.room(amount, "Limit", "Available", "One more is worth the same", "While the limit is within the bar"), f"{key}_room_amount")
+    st.caption("One number is moved at a time, with the others as they are. A short bar means: check that number before you act. An arrow means: further than the chart shows. A number that is 0 now is only in the table.")
+    with st.expander("The ranges as tables"):
+        word = lambda v: "no limit" if np.isinf(v) else f"{v:,.4g}" if abs(v) < 1000 else f"{v:,.0f}"
+        for t in (worth, amount):
+            if len(t):
+                st.dataframe(t.assign(From=t.From.map(word), To=t.To.map(word)), hide_index=True, width="stretch")
 
 
 def _more(p, key, s, title, scenarios, found, typed) -> None:
     if len(p.decisions) <= 30 and not p.whole:
         with st.expander("Ranges: how wrong can the numbers be?"):
             if st.toggle("Calculate the ranges", key=f"op_{key}_ranges", help=tip("op_ranges")):
-                worth, amount = _ranges(p)
-                word = lambda v: "no limit" if np.isinf(v) else f"{v:,.4g}" if abs(v) < 1000 else f"{v:,.0f}"
-                st.markdown("**The plan stays the same while** the worth of one decision is between:")
-                st.dataframe(worth.assign(From=worth.From.map(word), To=worth.To.map(word)), hide_index=True, width="stretch")
-                if len(amount):
-                    st.markdown("**One more unit is worth the same while** the limit is between:")
-                    st.dataframe(amount.assign(From=amount.From.map(word), To=amount.To.map(word)), hide_index=True, width="stretch")
-                st.caption("One number is moved at a time, with the others as they are.")
+                _range_charts(p, key)
     if len(p.decisions) <= 60:
         with st.expander("The model as Python code"):
             st.code(op.code(p), language="python")
     with st.expander("Save and download", expanded=True):
-        a, b, c = st.columns(3)
-        a.download_button("Excel workbook", lambda: _excel(p, scenarios, title), f"{pb.file_name(title)}.xlsx", key=f"btn_opt_xl_{key}", on_click="ignore", help=tip("btn_opt_xl"))
-        if clash := ox.clash(found):
-            b.info(clash)
-        else:
-            b.download_button("Power BI project (zip)", lambda: _power_bi(p, scenarios, title), f"{pb.file_name(title)}_powerbi.zip", mime="application/zip", key=f"btn_opt_pbi_{key}", on_click="ignore", help=tip("btn_opt_pbi"))
-        name = st.text_input("Name of the model", title, key=f"op_{key}_name", help=tip("op_name"))
-        everything = typed | {f"table:{key}_sc": st.session_state.get(f"opt_now_{key}_sc", pd.DataFrame(columns=SCENARIOS))}
-        st.button("Save the model", key=f"btn_opt_save_{key}", on_click=_save, args=(key, name, title, p, scenarios, found, everything), help=tip("btn_opt_save"))
-        if said := st.session_state.pop(f"opt_saved_{key}", None):
-            (st.success if said[0] else st.error)(said[1])
+        _save_box(p, key, title, scenarios, found, typed)
     more.decision(key, title, p.measure, s)
+
+
+def _keep(p, key, s, title, typed) -> None:
+    """Save and download, with the scenarios that were typed in another report."""
+    scenarios, _ = _read_scenarios(st.session_state.get(f"opt_now_{key}_sc"), [x.name for x in p.limits if not x.firm])
+    _save_box(p, key, title, scenarios, _compared(p, scenarios)[1], typed)
+    more.decision(key, title, p.measure, s)
+
+
+def _save_box(p, key, title, scenarios, found, typed) -> None:
+    a, b, c = st.columns(3)
+    a.download_button("Excel workbook", lambda: _excel(p, scenarios, title), f"{pb.file_name(title)}.xlsx", key=f"btn_opt_xl_{key}", on_click="ignore", help=tip("btn_opt_xl"))
+    if clash := ox.clash(found):
+        b.info(clash)
+    else:
+        b.download_button("Power BI project (zip)", lambda: _power_bi(p, scenarios, title), f"{pb.file_name(title)}_powerbi.zip", mime="application/zip", key=f"btn_opt_pbi_{key}", on_click="ignore", help=tip("btn_opt_pbi"))
+    name = st.text_input("Name of the model", title, key=f"op_{key}_name", help=tip("op_name"))
+    everything = typed | {f"table:{key}_sc": st.session_state.get(f"opt_now_{key}_sc", pd.DataFrame(columns=SCENARIOS))}
+    st.button("Save the model", key=f"btn_opt_save_{key}", on_click=_save, args=(key, name, title, p, scenarios, found, everything), help=tip("btn_opt_save"))
+    if said := st.session_state.pop(f"opt_saved_{key}", None):
+        (st.success if said[0] else st.error)(said[1])
 
 
 def _save(key: str, name: str, *what) -> None:
@@ -290,88 +336,20 @@ def _try(make):
 
 
 # ---- 1. Linear programming ------------------------------------------------------
-def _area(p: op.Problem, s: op.Solution) -> None:
-    """The feasible area for two decisions, with the best corner."""
-    a, b = (d.name for d in p.decisions)
-    far = max([1.0, *(abs(x.amount / v) for x in p.limits for v in x.terms.values() if v), *s.plan.abs()]) * 1.15
-    t = ol.corners(p)
-    never = len(t) < 3 or s.status == op.UNLIMITED
-    if never:
-        t = ol.corners(p, far)
-    fig, ax = plt.subplots(figsize=(8, 5.2))
-    if len(t) > 2:
-        ax.fill(t[a], t[b], color=ft.TEAL, alpha=0.15)
-    ax.plot(t[a], t[b], "o", color=ft.TEAL, ms=5)
-    right, top = max(t[a].max(), 1e-9) * 1.3, max(t[b].max(), 1e-9) * 1.3
-    grid = np.linspace(0, right, 200)
-    for x in p.limits:
-        u, v = x.terms.get(a, 0.0), x.terms.get(b, 0.0)
-        if v:
-            y = (x.amount - u * grid) / v
-            keep = (y >= 0) & (y <= top)
-            if keep.any():
-                ax.plot(grid[keep], y[keep], color=ft.NAVY, lw=1.3)
-                ax.annotate(x.name, (grid[keep][len(grid[keep]) // 6], y[keep][len(grid[keep]) // 6]), xytext=(5, 5), textcoords="offset points", fontsize=9, color=ft.NAVY)
-        elif u and 0 <= x.amount / u <= right:
-            ax.axvline(x.amount / u, color=ft.NAVY, lw=1.3)
-            ax.annotate(x.name, (x.amount / u, top * 0.93), xytext=(5, 0), textcoords="offset points", fontsize=9, color=ft.NAVY)
-    wa, wb = (d.worth for d in p.decisions)
-    for share in (0.5, 0.75, 1.0):
-        if wb:
-            y = (s.total * share - wa * grid) / wb
-            keep = (y >= 0) & (y <= top)
-            ax.plot(grid[keep], y[keep], ls="--", lw=1, color=ft.WARNING)
-    x, y = s.plan[a], s.plan[b]
-    ax.plot([x], [y], "o", color=ft.NEGATIVE, ms=10)
-    ax.annotate(f"Best: {x:g} and {y:g}", (x, y), xytext=(10, 8), textcoords="offset points", fontweight="bold", color=ft.INK)
-    ax.set(xlim=(0, right), ylim=(0, top))
-    ft.style_axes(ax, f"The best plan is {x:g} {a} and {y:g} {b}", f"Coloured: plans that keep all the limits · dashed: the same {p.measure.lower()}", xlabel=a, ylabel=b, grid_axis="both")
-    fig.tight_layout()
-    _draw(fig)
+def _choices(key: str, start: pd.DataFrame, say: str) -> pd.DataFrame:
+    return _table(f"{key}_o", start, {"Name": _text("Name", "Each choice needs its own name."), "Worth": _number(say, "What one unit adds to the total."), "Lowest": _number("Lowest", "Empty means 0."), "Highest": _number("Highest", "Empty means no limit."), "Kind": st.column_config.SelectboxColumn("Kind", options=[op.NUMBER, op.WHOLE, op.YES_NO], help="Whole number for people and machines. Yes or no for choices.")})
 
 
-def _learn() -> None:
-    titles = [t for t, _, _ in ol.LESSONS]
-    n = titles.index(st.selectbox("Lesson", titles, key="op_l_lesson", help=tip("op_l_lesson")))
-    _, text, make = ol.LESSONS[n]
-    st.markdown(text)
-    p = make()
-    if n in (0, 2):
-        a, b, c = st.columns(3)
-        p = ol.workshop(a.slider("Saw hours", 1, 10, 4, key="op_l_saw", help=tip("op_l_hours")), b.slider("Lathe hours", 2, 24, 12, key="op_l_lathe", help=tip("op_l_hours")), c.slider("Paint hours", 4, 36, 18, key="op_l_paint", help=tip("op_l_hours")))
-    if n == 6:
-        a, b = st.columns(2)
-        price = a.slider("Price of one hour of overtime", 0, 400, 50, 10, key="op_l_price", help=tip("op_l_price"))
-        share = b.slider("Share of the best margin to keep", 80, 100, 95, 1, format="%d%%", key="op_l_share", help=tip("op_l_share")) / 100
-        p = ol.two_goals(price)
-    s = _compared(p, {})[1]["As it is"]
-    if n != 6:
-        st.markdown("**The answer**\n" + "\n".join(f"- {t}" for t in op.words(s)))
-    if n in (0, 7) and s.solved:
-        _area(p, s)
-    elif n == 1:
-        st.dataframe(ol.corners(p), hide_index=True, width="stretch")
-        st.caption("All the corners. The best plan is the one with the highest margin.")
-    elif n == 2:
-        st.dataframe(s.limits, hide_index=True, width="stretch")
-        st.caption("Move a slider one step, and see the total change by what the table says.")
-    elif n == 3:
-        worth, amount = _ranges(p)
-        st.dataframe(worth, hide_index=True, width="stretch")
-        st.dataframe(amount, hide_index=True, width="stretch")
-    elif n == 4:
-        loose = op.solve(op.Problem(p.goal, tuple(op.Decision(d.name, d.worth, d.low, d.high) for d in p.decisions), p.limits, p.measure))
-        rows = [("Without whole numbers", *loose.plan, loose.total, "Yes"), ("Rounded to the nearest", *loose.plan.round(), None, "No, 46 hours and only 45"), ("The best whole numbers", *s.plan, s.total, "Yes")]
-        st.dataframe(pd.DataFrame(rows, columns=["Plan", *loose.plan.index, p.measure, "Possible?"]), hide_index=True, width="stretch")
-    elif n == 5:
-        st.dataframe(s.conflict, hide_index=True, width="stretch")
-    elif n == 6:
-        first, second = ol.one_at_a_time(share)
-        margin = lambda plan: 300 * plan["Chairs"] + 500 * plan["Tables"]
-        rows = [("Highest margin alone", *first.plan, margin(first.plan)), (f"Overtime priced at {price}", *s.plan, margin(s.plan)), (f"At least {share:.0%} of the margin", *second.plan, margin(second.plan))]
-        st.dataframe(pd.DataFrame(rows, columns=["Way", "Chairs", "Tables", "Overtime", "Margin"]).round(2), hide_index=True, width="stretch")
-    with st.expander("The same in Python"):
-        st.code(op.code(p), language="python")
+def _uses(key: str, start: pd.DataFrame, options: pd.DataFrame) -> pd.DataFrame:
+    """The limits, with one column for each choice."""
+    names = list(dict.fromkeys(str(n).strip() for n in options.Name.dropna() if str(n).strip() and str(n).strip() not in om.LIMITS))
+    now = st.session_state.get(f"opt_now_{key}_l", st.session_state.get(f"opt_base_{key}_l", start))
+    if list(now.columns) != [*om.LIMITS, *names]:
+        _set(f"{key}_l", om.fit(now, names))
+    t = _table(f"{key}_l", start, {"Limit": _text("Limit", "Such as hours, money, or a need that must be covered."), "Rule": st.column_config.SelectboxColumn("Rule", options=[op.AT_MOST, op.AT_LEAST, op.EXACTLY], help="At most for what you have. At least for what you need."), "Amount": _number("Amount", "How much there is, or how much is needed."),
+                                   **{n: _number(n, f"How much one unit of {n} uses or gives. Empty means nothing.") for n in names}})
+    st.caption("An empty cell under a choice means that it does not use that limit. An empty amount stops the calculation.")
+    return t
 
 
 def _own(key: str, title: str, goal: str | None, measure: str, options: pd.DataFrame, limits: pd.DataFrame, df, say: str) -> None:
@@ -385,14 +363,9 @@ def _own(key: str, title: str, goal: str | None, measure: str, options: pd.DataF
         measure = b.text_input("What is the total called?", "Margin", key=f"op_{key}_measure", help=tip("op_measure")).strip() or "Total"
         values = [f"op_{key}_goal", f"op_{key}_measure"]
     st.markdown("**What you can choose**")
-    options = _table(f"{key}_o", options, {"Name": _text("Name", "Each choice needs its own name."), "Worth": _number(say, "What one unit adds to the total."), "Lowest": _number("Lowest", "Empty means 0."), "Highest": _number("Highest", "Empty means no limit."), "Kind": st.column_config.SelectboxColumn("Kind", options=[op.NUMBER, op.WHOLE, op.YES_NO], help="Whole number for people and machines. Yes or no for choices.")})
-    names = list(dict.fromkeys(str(n).strip() for n in options.Name.dropna() if str(n).strip() and str(n).strip() not in om.LIMITS))
-    now = st.session_state.get(f"opt_now_{key}_l", st.session_state.get(f"opt_base_{key}_l", limits))
-    if list(now.columns) != [*om.LIMITS, *names]:
-        _set(f"{key}_l", om.fit(now, names))
+    options = _choices(key, options, say)
     st.markdown("**The limits, and how much one unit of each choice uses**")
-    limits = _table(f"{key}_l", limits, {"Limit": _text("Limit", "Such as hours, money, or a need that must be covered."), "Rule": st.column_config.SelectboxColumn("Rule", options=[op.AT_MOST, op.AT_LEAST, op.EXACTLY], help="At most for what you have. At least for what you need."), "Amount": _number("Amount", "How much there is, or how much is needed.")})
-    st.caption("An empty cell under a choice means that it does not use that limit. An empty amount stops the calculation.")
+    limits = _uses(key, limits, options)
     p = _try(lambda: om.from_tables(goal, measure, options, limits))
     if p:
         _result(p, key, title, _typed([f"{key}_o", f"{key}_l"], values))
@@ -426,7 +399,7 @@ def _fill(key: str, df) -> None:
 def _linear(df) -> None:
     what = st.radio("What do you want to do?", [LEARN, OWN, more.CURVE, more.HOW], horizontal=True, key="op_l_what", help=tip("op_l_what"))
     if what != OWN:
-        {LEARN: _learn, more.CURVE: lambda: more.curves(df), more.HOW: more.how}[what]()
+        {LEARN: optimize_learn.learn, more.CURVE: lambda: more.curves(df), more.HOW: more.how}[what]()
         return
     p = ol.workshop()
     _own("l_own", OWN, None, "Margin", _options(p), _limits(p), df, "Worth per unit")
@@ -495,7 +468,8 @@ def _share(df) -> None:
         st.dataframe(t.style.format({c: "{:,.0f}" for c in ("Now", "Plan", "Change")}, na_rep="–"), hide_index=True, width="stretch")
         change = t.set_index("Unit").Change.dropna()
         if len(change) and change.abs().max() > 1e-6:
-            _draw(ft.diverging_barh(change, f"{change.idxmax()} gets more" if change.max() > 1e-6 else f"{change.idxmin()} gets less", "The plan minus what each unit has now"))
+            got = t.set_index("Unit")
+            _show(vo.bars(change.sort_values(ascending=False), f"{change.idxmax()} gets more" if change.max() > 1e-6 else f"{change.idxmin()} gets less", "The plan minus what each unit has now", [f"Now: {vo.say(got.Now[n])}<br>Plan: {vo.say(got.Plan[n])}" for n in change.sort_values(ascending=False).index], [ft.TEAL if v >= 0 else vo.GREY for v in change.sort_values(ascending=False)], [f"{v:+,.0f}" for v in change.sort_values(ascending=False)]), f"{key}_change")
     _result(p, key, SHARE, _typed([key], [f"op_{key}_total", f"op_{key}_all"]), show)
 
 
@@ -527,17 +501,8 @@ def _staffing() -> None:
         st.dataframe(t.style.format({c: "{:,.0f}" if c in ("Hire", "Let go") or whole and c == "Staff" else "{:,.1f}" for c in t.columns[1:]}), hide_index=True, width="stretch")
         need = {str(r["Period"]).strip(): float(r["Hours"]) for r in needs.dropna().to_dict("records")}
         parts = [("Own people", t.Staff * v["hours"], ft.TEAL), ("Overtime", t["Overtime hours"], ft.WARNING)] + ([("Hired help", t["Hired help hours"], ft.NAVY)] if help_ and t["Hired help hours"].sum() > 0 else [])
-        fig, ax = plt.subplots(figsize=(10, 4))
-        floor = np.zeros(len(t))
-        for name, hours, color in parts:
-            ax.bar(t.Period, hours, bottom=floor, color=color, label=name, width=0.6)
-            floor += hours.to_numpy()
-        ax.plot(t.Period, [need[x] for x in t.Period], "D", color=ft.INK, ms=6, label="Work to be done", ls="none")
-        ax.legend(frameon=False, ncols=4, loc="upper left", bbox_to_anchor=(0, -0.1), fontsize=9)
         low, high = t.Staff.min(), t.Staff.max()
-        ft.style_axes(ax, f"The staff is between {low:,.0f} and {high:,.0f}" if high > low else f"The staff stays at {high:,.0f}", "Hours per period · work above the bar waits, and a bar above the mark has room to spare", grid_axis="y")
-        fig.tight_layout()
-        _draw(fig)
+        _show(vo.stacked(t.Period.astype(str).tolist(), parts, f"The staff is between {low:,.0f} and {high:,.0f}" if high > low else f"The staff stays at {high:,.0f}", "Hours per period · work above the bar waits, and a bar above the mark has room to spare", ("Work to be done", [need[x] for x in t.Period]), " hours"), f"{key}_hours")
     _result(p, key, STAFF, _typed([key], [f"op_{key}_{k}" for k in [*(f[0] for f in fields), "help", "wait", "whole"]]), show)
 
 
@@ -562,13 +527,7 @@ def _schedule() -> None:
         x.metric("Days", f"{now:g}", f"{now - was:+g} days", delta_color="inverse", help=tip("op_p_days"))
         y.metric("Cost of saving days", _money(s.total - daily * s.plan["Project days"]), help=tip("op_p_saving"))
         z.metric("Cost without saving days", _money(was * daily), f"{s.total - was * daily:+,.0f} with the plan", delta_color="inverse", help=tip("op_p_before"))
-        fig, ax = plt.subplots(figsize=(10, max(2.5, 0.42 * len(after) + 1.2)))
-        ax.barh(after.Activity, after.End - after.Start, left=after.Start, color=np.where(after.Critical, ft.NEGATIVE, ft.TEAL), height=0.55)
-        ax.barh(after.Activity, after.Slack, left=after.End, color=ft.REFERENCE, alpha=0.25, height=0.55)
-        ax.invert_yaxis()
-        ft.style_axes(ax, f"{int(after.Critical.sum())} of {len(after)} activities decide when the project ends", "Red: critical, any delay moves the end · grey: how long it can slip", xlabel="Day", grid_axis="x")
-        fig.tight_layout()
-        _draw(fig)
+        _show(vo.gantt(after, f"{int(after.Critical.sum())} of {len(after)} activities decide when the project ends", "Red: critical, any delay moves the end · grey: how long it can slip"), f"{key}_gantt")
         st.dataframe(after.assign(Critical=after.Critical.map({True: "Yes", False: "No"})).round(2), hide_index=True, width="stretch")
     _result(p, key, TIME, _typed([key], [f"op_{key}_{k}" for k in ("daily", "due", "last")]), show)
 
@@ -678,15 +637,9 @@ def _spread(df) -> None:
     y.metric("Average loss in the worst periods", f"{loss:.2f}%", f"{loss - other:+.2f} against equal parts", delta_color="inverse", help=tip("op_i_cvar"))
     z.metric("Loss passed only in the worst periods", f"{edge:.2f}%", help=tip("op_i_var"))
     shown = (w[w > 5e-4] * 100).sort_values(ascending=False)
-    _draw(ft.ranked_barh(shown, f"{shown.index[0]} gets the largest part", "Percent of the money"))
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(front.Risk, front.Return, "-o", color=ft.TEAL, ms=4)
-    for px, py, text, color in ((loss, float(returns.mean() @ w), "Chosen", ft.NEGATIVE), (other, float(returns.mean().mean()), "Equal parts", ft.REFERENCE)):
-        ax.plot([px], [py], "o", color=color, ms=9)
-        ax.annotate(text, (px, py), xytext=(8, -12), textcoords="offset points", fontsize=9.5, color=ft.INK)
-    ft.style_axes(ax, "More return costs more risk", "Each point has the lowest risk for its return · percent per period", xlabel="Average loss in the worst periods (%)", ylabel="Average return (%)", grid_axis="both")
-    fig.tight_layout()
-    _draw(fig)
+    told = [f"{v:.1f}% of the money<br>Average return {returns[n].mean():.3g}% per period<br>Worst period {returns[n].min():.3g}%" for n, v in shown.items()]
+    _show(vo.bars(shown, f"{shown.index[0]} gets the largest part", "Percent of the money", told, text=[f"{v:.1f}%" for v in shown]), "i_spread_shares")
+    _show(vo.frontier(front, [(loss, float(returns.mean() @ w), "Chosen", ft.NEGATIVE), (other, float(returns.mean().mean()), "Equal parts", ft.REFERENCE)]), "i_spread_front")
     st.caption("Calculated from what has happened. Past returns do not promise future returns. Costs, tax and currency are not included.")
     more.variance(returns, w, most, level)
     with st.expander("All the portfolios on the line"):
@@ -702,10 +655,10 @@ def _spread(df) -> None:
 
 def render(df, path: str) -> None:
     st.caption("The best plan for the numbers you give. It is support for a decision, not advice, and a person decides.")
-    for k in [k for k in st.session_state if str(k).startswith(("op_l_", "op_f_", "op_p_", "op_i_")) and not str(k).endswith(("_saved", "_move"))]:
+    for k in [k for k in st.session_state if str(k).startswith(("op_v_", "op_l_", "op_f_", "op_p_", "op_i_", "op_s_")) and not str(k).endswith(("_saved", "_move"))]:
         st.session_state[k] = st.session_state[k]      # Streamlit forgets what is not drawn, such as the numbers of the other task on the tab
-    tabs = lazy_tabs("op_tabs", {LP: ("op_l_",), FIN: ("op_f_",), PRO: ("op_p_",), POR: ("op_i_",)}, path)
-    for tab, draw in zip(tabs, (lambda: _linear(df), lambda: _financial(df), lambda: _project(df), lambda: _portfolios(df))):
+    tabs = lazy_tabs("op_tabs", {SOLVER: ("op_v_",), LP: ("op_l_",), FIN: ("op_f_",), PRO: ("op_p_",), POR: ("op_i_",), SIM: ("op_s_",)}, path)
+    for tab, draw in zip(tabs, (lambda: optimize_solver.solver(df), lambda: _linear(df), lambda: _financial(df), lambda: _project(df), lambda: _portfolios(df), lambda: optimize_sim.render(df))):
         if tab.open:
             with tab:
                 draw()

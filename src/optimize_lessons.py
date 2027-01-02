@@ -1,4 +1,4 @@
-"""Linear programming from the beginning: seven lessons with the mathematics and a model that can be solved."""
+"""Linear programming from the beginning: eight lessons with the mathematics and a model that can be solved."""
 from __future__ import annotations
 
 import itertools
@@ -45,19 +45,17 @@ def one_at_a_time(share: float) -> tuple[op.Solution, op.Solution]:
 LESSONS = [
     ("1 · Decisions, goal and limits", r"""
 A linear program has three parts:
-- **Decisions**: what you can choose, here the number of chairs $x$ and tables $y$.
-- **Goal**: what should be as high or low as possible. Each chair gives 300 and each table 500.
-- **Limits**: what you have to keep to. Here the hours on three machines.
+- **Decisions**: what you can choose, such as the number of chairs and tables.
+- **Goal**: what should be as high or low as possible, and what each unit gives.
+- **Limits**: what you have to keep to, such as the hours on each machine.
 
-$$\max\ 300x + 500y \quad\text{subject to}\quad x \le 4,\quad 2y \le 12,\quad 3x + 2y \le 18,\quad x, y \ge 0$$
+Type your own in the fields below. The mathematics, the answer and the chart follow what you type.
 
 *Linear* means that twice as much uses twice as much and gives twice as much. No discount and no start-up cost.
 
 The coloured area below holds every plan that keeps all the limits. Each dashed line joins plans with the same margin. Push it outwards until it only touches the area: that is the best plan, and it is in a **corner**.""", workshop),
     ("2 · Standard form, slack and corners", r"""
-A solver writes every limit as an equation by adding **slack**, what is left of each resource:
-
-$$x + s_1 = 4,\qquad 2y + s_2 = 12,\qquad 3x + 2y + s_3 = 18,\qquad x, y, s_i \ge 0$$
+A solver writes every limit as an equation by adding **slack** $s$, what is left of each resource. The equations for your model are below the fields.
 
 In general: $\max c^\top x$ with $Ax \le b$ and $x \ge 0$.
 
@@ -65,9 +63,7 @@ In general: $\max c^\top x$ with $Ax \le b$ and $x \ge 0$.
 
 With $n$ decisions, a corner is where $n$ limits hold at the same time. The **simplex method** walks from corner to corner as long as the goal improves. The table shows every corner of the example.""", workshop),
     ("3 · What one more unit is worth", r"""
-Every linear program has a twin, the **dual**. It asks what the resources are worth:
-
-$$\min\ 4w_1 + 12w_2 + 18w_3 \quad\text{subject to}\quad w_1 + 3w_3 \ge 300,\quad 2w_2 + 2w_3 \ge 500,\quad w \ge 0$$
+Every linear program has a twin, the **dual**. It asks what the resources are worth, with one number $w$ per limit. The twin of your model is below the fields.
 
 Both have the same best value. The answer $w$ is the **shadow price**: how much the total changes with one more unit of a limit.
 
@@ -122,6 +118,87 @@ Ask three questions, in this order:
 
 **The usual mistakes:** a limit that everybody knows but nobody writes down, hours in one place and minutes in another, and a cost counted as income.""", two_services),
 ]
+
+
+# ---- Models to start from -----------------------------------------------------------
+def _two(goal: str, measure: str, a: tuple, b: tuple, *limits: tuple) -> op.Problem:
+    return op.Problem(goal, (op.Decision(*a), op.Decision(*b)), tuple(op.Limit(n, {k: float(v) for k, v in ((a[0], u), (b[0], w)) if v}, rule, amount) for n, u, w, rule, amount in limits), measure)
+
+
+STARTS = {
+    "Chairs and tables": workshop,
+    "Lowest cost: two kinds of advertising": lambda: _two(op.MIN, "Cost", ("Radio", 60), ("Online", 100), ("New customers", 3, 2, op.AT_LEAST, 12), ("Young people", 1, 4, op.AT_LEAST, 8), ("Older people", 2, 1, op.AT_LEAST, 6)),
+    "Several plans are equally good": lambda: _two(op.MAX, "Margin", ("Cakes", 30), ("Breads", 20), ("Oven hours", 3, 2, op.AT_MOST, 18), ("Cream", 1, 0, op.AT_MOST, 4), ("Forms", 0, 1, op.AT_MOST, 6)),
+    "A limit that never matters": lambda: _two(op.MAX, "Margin", ("Shirts", 40), ("Jackets", 90), ("Sewing hours", 1, 3, op.AT_MOST, 60), ("Cutting hours", 1, 1, op.AT_MOST, 30), ("Room in the store", 1, 1, op.AT_MOST, 200)),
+    "A limit is missing": lambda: _two(op.MAX, "Margin", ("Courses", 50), ("Books", 20), ("More books than courses", 1, -1, op.AT_MOST, 10), ("Courses promised", 1, 0, op.AT_LEAST, 2)),
+    "No plan is possible": lambda: _two(op.MAX, "Margin", ("Tents", 80), ("Chairs", 30), ("Working hours", 4, 1, op.AT_MOST, 40), ("Tents promised", 1, 0, op.AT_LEAST, 12)),
+}
+
+
+# ---- The model as mathematics --------------------------------------------------------
+def _tex(text: str) -> str:
+    return r"\text{" + "".join({"\\": "/", "{": "(", "}": ")", "$": r"\$", "%": r"\%", "&": r"\&", "#": r"\#", "_": r"\_", "^": " ", "~": " "}.get(c, c) for c in str(text)) + "}"
+
+
+def _num(v: float) -> str:
+    return f"{v:,.6g}".replace(",", "{,}")
+
+
+def _sum(terms: list) -> str:
+    """3x - 2y from [(3, x), (-2, y)]."""
+    out = ""
+    for v, name in terms:
+        if v:
+            size = "" if abs(v) == 1 else _num(abs(v)) + r"\,"
+            out += ("-" if v < 0 else "") + size + name if not out else (" - " if v < 0 else " + ") + size + name
+    return out or "0"
+
+
+SIGN = {op.AT_MOST: r"\le", op.AT_LEAST: r"\ge", op.EXACTLY: "="}
+
+
+def _symbols(p: op.Problem) -> list:
+    return ["x", "y"] if len(p.decisions) == 2 else [f"x_{{{i}}}" for i in range(1, len(p.decisions) + 1)]
+
+
+def _bounds(p: op.Problem, x: list) -> str:
+    plain = [s for s, d in zip(x, p.decisions) if d.low == 0 and d.high is None and d.kind != op.YES_NO]
+    rest = [rf"{s} \in \{{0, 1\}}" if d.kind == op.YES_NO else rf"{_num(d.low)} \le {s}" + (rf" \le {_num(d.high)}" if d.high is not None else "") for s, d in zip(x, p.decisions) if s not in plain]
+    whole = [s for s, d in zip(x, p.decisions) if d.kind == op.WHOLE]
+    return r",\quad ".join([*([", ".join(plain) + r" \ge 0"] if plain else []), *rest, *([", ".join(whole) + r"\ \text{whole}"] if whole else [])])
+
+
+def as_math(p: op.Problem) -> str:
+    x = _symbols(p)
+    rows = [rf"\{'max' if p.goal == op.MAX else 'min'}\quad & {_sum([(d.worth, s) for d, s in zip(p.decisions, x)])} && {_tex(p.measure)}"]
+    for i, k in enumerate(p.limits):
+        rows.append((r"\text{subject to}\quad & " if not i else " & ") + f"{_sum([(k.terms.get(d.name, 0.0), s) for d, s in zip(p.decisions, x)])} {SIGN[k.sense]} {_num(k.amount)} && {_tex(k.name)}")
+    rows.append(f" & {_bounds(p, x)} && " + r",\ ".join(f"{s} = {_tex(d.name)}" for s, d in zip(x, p.decisions)))
+    return r"\begin{aligned}" + r" \\ ".join(rows) + r"\end{aligned}"
+
+
+def standard(p: op.Problem) -> str:
+    """Every limit as an equation with slack."""
+    x, rows, n = _symbols(p), [], 0
+    for k in p.limits:
+        left = _sum([(k.terms.get(d.name, 0.0), s) for d, s in zip(p.decisions, x)])
+        if k.sense != op.EXACTLY:
+            n += 1
+            left += (" + " if k.sense == op.AT_MOST else " - ") + f"s_{{{n}}}"
+        rows.append(f"& {left} = {_num(k.amount)} && {_tex(k.name)}")
+    return r"\begin{aligned}" + r" \\ ".join([*rows, rf"& {', '.join(x)}{', s_i' if n else ''} \ge 0 &&"]) + r"\end{aligned}"
+
+
+def dual(p: op.Problem) -> str:
+    """The twin of a model where every decision is zero or more."""
+    w, most = [f"w_{{{i}}}" for i in range(1, len(p.limits) + 1)], p.goal == op.MAX
+    rows = [rf"\{'min' if most else 'max'}\quad & {_sum([(k.amount, s) for k, s in zip(p.limits, w)])} &&"]
+    for i, d in enumerate(p.decisions):
+        rows.append((r"\text{subject to}\quad & " if not i else " & ") + f"{_sum([(k.terms.get(d.name, 0.0), s) for k, s in zip(p.limits, w)])} {SIGN[op.AT_LEAST if most else op.AT_MOST]} {_num(d.worth)} && {_tex(d.name)}")
+    natural = op.AT_MOST if most else op.AT_LEAST
+    up, down, free = ([s for s, k in zip(w, p.limits) if t(k.sense)] for t in (lambda s: s == natural, lambda s: s not in (natural, op.EXACTLY), lambda s: s == op.EXACTLY))
+    rows.append(" & " + r",\quad ".join([*([", ".join(up) + r" \ge 0"] if up else []), *([", ".join(down) + r" \le 0"] if down else []), *([", ".join(free) + r"\ \text{any number}"] if free else [])]) + " &&")
+    return r"\begin{aligned}" + r" \\ ".join(rows) + r"\end{aligned}"
 
 
 def corners(p: op.Problem, room: float | None = None) -> pd.DataFrame:

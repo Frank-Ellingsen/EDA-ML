@@ -7,6 +7,7 @@ from streamlit.testing.v1 import AppTest
 from src import optimize_store as store
 from test_app import clean, open_app
 
+SOLVER, SIM = "🧮 Solver", "🎲 Simulation"
 LP, FIN, PRO, POR = "📐 Linear programming", "💰 Financial", "🛠️ Project", "📊 Portfolio"
 TASKS = [(FIN, "op_f_what", "Share a budget", "f_share"), (FIN, "op_f_what", "Cover a need at the lowest cost", "f_cover"), (FIN, "op_f_what", "Use scarce resources for the best margin", "f_margin"), (PRO, "op_p_what", "Staff each period", "p_staff"), (PRO, "op_p_what", "Finish earlier", "p_time"), (PRO, "op_p_what", "Assign jobs", "p_jobs"), (POR, "op_i_what", "Choose projects", "i_pick")]
 
@@ -31,12 +32,11 @@ def page(tab, monkeypatch, home, dataset=None):
 
 
 def test_more_cost_is_red_and_more_margin_is_green():
-    from matplotlib.colors import to_hex
     from src import optimize as op, viz_style as ft
     from src.ui import optimize_page
     for goal, color in ((op.MIN, ft.NEGATIVE), (op.MAX, ft.POSITIVE)):
         fig = optimize_page._changes(pd.Series({"a": 5.0}), op.Problem(goal, (op.Decision("x", 1),), ()))
-        assert to_hex(fig.axes[0].patches[0].get_facecolor()) == color
+        assert list(fig.data[0].marker.color) == [color]
 
 
 def text(at):
@@ -74,7 +74,8 @@ def test_own_model_and_the_extra_parts(monkeypatch, tmp_path):
     at = clean(at.toggle(key="op_l_own_ranges").set_value(True).run())
     at = clean(at.toggle(key="op_l_own_steps").set_value(True).run())
     at = clean(at.slider(key="op_l_own_reach").set_value(100).run())
-    assert "The plan stays the same while" in text(at)
+    assert any("The plan stays the same" in c.proto.spec for c in at.get("plotly_chart"))
+    assert "One number is moved at a time" in text(at)
     at = clean(at.radio(key="op_l_own_goal").set_value("Lowest").run())
     assert at.metric[0].value == "0"
 
@@ -139,7 +140,7 @@ def test_filling_in_from_a_file(monkeypatch, tmp_path, task, key, renamed):
 
 @pytest.mark.parametrize("dataset", ["financial_test_data.csv", "simulated_erp_oppvekst_2026.csv"])
 def test_all_tabs_in_the_app(monkeypatch, tmp_path, dataset):
-    for tab in (LP, FIN, PRO, POR):
+    for tab in (SOLVER, LP, FIN, PRO, POR, SIM):
         clean(page(tab, monkeypatch, tmp_path, dataset))
 
 
@@ -187,3 +188,115 @@ def test_curves_and_how_it_works(monkeypatch, tmp_path):
     assert abs(float(at.metric[0].value) - (900 / 4 + 20) / 2) < 4
     at = clean(at.radio(key="op_l_what").set_value("How solvers work").run())
     assert "branch and bound" in text(at)
+
+
+# ---- Lessons with input fields
+def metrics(at):
+    return {m.label: m.value for m in at.metric}
+
+
+def test_the_first_lesson_follows_what_is_typed(monkeypatch, tmp_path):
+    at = clean(page(LP, monkeypatch, tmp_path).run())
+    assert "The highest margin is 3,600." in text(at)
+    at = clean(at.text_input(key="op_l_m_n0").set_value("Boats").run())
+    at = clean(at.number_input(key="op_l_m_w0").set_value(900.0).run())
+    at = clean(at.number_input(key="op_l_m_a0").set_value(5.0).run())
+    assert "The highest margin is 5,250." in text(at) and "Boats 5" in text(at) and "Boats" in at.latex[0].value
+    at = clean(at.number_input(key="op_l_m_rows").set_value(4).run())
+    at = clean(at.text_input(key="op_l_m_n1").set_value("Boats").run())
+    assert "their own name" in text(at)
+    at = clean(at.button(key="btn_opt_learn_again").click().run())
+    assert "The highest margin is 3,600." in text(at)
+    at = clean(at.number_input(key="op_l_try_typed_0").set_value(9.0).run())
+    assert "Not possible" in text(at) and "Saw hours" in text(at)
+
+
+@pytest.mark.parametrize("start", ["Lowest cost: two kinds of advertising", "Several plans are equally good", "A limit that never matters", "A limit is missing", "No plan is possible"])
+def test_the_special_cases_work_in_the_four_first_lessons(monkeypatch, tmp_path, start):
+    at = clean(page(LP, monkeypatch, tmp_path).run())
+    at = clean(at.selectbox(key="op_l_m_start").select(start).run())
+    for o in at.selectbox(key="op_l_lesson").options[:4]:
+        at = clean(at.selectbox(key="op_l_lesson").select(o).run())
+        assert at.code
+
+
+def test_the_shadow_price_is_tested_until_it_breaks(monkeypatch, tmp_path):
+    at = clean(page(LP, monkeypatch, tmp_path).run())
+    at = clean(at.selectbox(key="op_l_lesson").select(at.selectbox(key="op_l_lesson").options[2]).run())
+    at = clean(at.selectbox(key="op_l_more_limit").select("Paint hours").run())
+    slide = lambda: next(s for s in at.slider if s.key.startswith("op_l_more_Paint"))
+    at = clean(slide().set_value(6.0).run())
+    assert metrics(at)["What happens"] == "+600" and "still holds" in text(at)
+    at = clean(slide().set_value(12.0).run())
+    assert metrics(at)["The shadow price says"] == "+1,200" and metrics(at)["What happens"] == "+600" and "Too far" in text(at)
+
+
+# ---- Solver
+@pytest.mark.parametrize("case", range(10))
+def test_every_start_gives_every_report(monkeypatch, tmp_path, case):
+    at = clean(page(SOLVER, monkeypatch, tmp_path).run())
+    at = clean(at.selectbox(key="op_v_case").select_index(case).run())
+    assert "Results" in text(at) and not at.info and not at.warning
+    for report in at.segmented_control(key="op_v_report").options:
+        at = clean(at.segmented_control(key="op_v_report").set_value(report).run())
+        shown = [w for k in ("metric", "slider", "selectbox", "number_input", "radio", "text_input", "toggle") for w in at.get(k)]
+        assert all(w.proto.help for w in shown)
+
+
+def test_the_solver_is_pulled_made_safe_and_saved(monkeypatch, tmp_path):
+    at = clean(page(SOLVER, monkeypatch, tmp_path).run())
+    total = at.metric[0].value
+    report = lambda name: clean(at.segmented_control(key="op_v_report").set_value(name).run())
+    at = report("What-if")
+    pull = next(s for s in at.slider if "_pull_l_" in s.key)
+    at = clean(pull.set_value(-50).run())
+    assert at.metric[4].value != total and "The plan is different" in text(at)
+    at = report("Simulation")
+    got = metrics(at)
+    at = clean(at.slider(key="op_v_sure").set_value(99).run())
+    first, safe = ((float(m[k].strip("%"))) for m, k in ((metrics(at), "Chance that the best plan breaks a limit"), (metrics(at), "The same for the safe plan")))
+    assert first > 20 and safe <= 2 and len(got) == len(metrics(at))
+    at = report("Save and export")
+    at = clean(at.button(key="btn_opt_save_v_0").click().run())
+    assert store.names("Solver: Production planning") == ["Solver: Production planning"]
+    at = clean(at.radio(key="op_v_0_goal").set_value("Lowest").run())
+    at = clean(at.button(key="btn_opt_open_v_0").click().run())
+    assert at.metric[0].value == total
+
+
+# ---- Simulation
+def test_the_working_day(monkeypatch, tmp_path):
+    at = clean(page(SIM, monkeypatch, tmp_path).run())
+    got = metrics(at)
+    assert got["Average profit per day"] != got["With only averages"]
+    at = clean(at.number_input(key="op_s_fixed").set_value(9000.0).run())
+    assert float(at.metric[1].value.strip("%")) > float(got["Chance of a loss"].strip("%"))
+    for k in ("came", "spend", "cost"):
+        for shape in at.selectbox(key=f"op_s_{k}_kind").options:
+            at = clean(at.selectbox(key=f"op_s_{k}_kind").select(shape).run())
+    at = clean(at.number_input(key="op_s_came_low").set_value(900.0).run())
+    assert at.info
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_waiting_lines_shapes_and_dice(monkeypatch, tmp_path, renamed):
+    r = np.random.default_rng(2)
+    d = pd.DataFrame({"minutes": r.exponential(5, 400), "score": r.normal(50, 5, 400)})
+    at = page(SIM, monkeypatch, tmp_path)
+    at.session_state["frame"] = d.set_axis(["q1", "q2"], axis=1) if renamed else d
+    at = clean(at.run())
+    at = clean(at.radio(key="op_s_what").set_value("Waiting lines").run())
+    assert abs(float(metrics(at)["Average wait"].split()[0]) - float(metrics(at)["The formula says"].split()[0])) < 1
+    for kind in at.selectbox(key="op_s_q_kind").options:
+        at = clean(at.selectbox(key="op_s_q_kind").select(kind).run())
+    at = clean(at.button(key="btn_opt_day").click().run())
+    at = clean(at.slider(key="op_s_q_rate").set_value(120).run())
+    assert "line grows all day" in text(at)
+    at = clean(at.radio(key="op_s_what").set_value("The shape of the numbers").run())
+    at = clean(at.toggle(key="op_s_f_file").set_value(True).run())
+    for column, shape in (("minutes", "Long tail"), ("score", "Bell curve")):
+        column = {"minutes": "q1", "score": "q2"}[column] if renamed else column
+        at = clean(at.selectbox(key="op_s_f_column").select(column).run())
+        assert at.selectbox(key=f"op_s_f_kind_{column}").value == shape
+    at = clean(at.radio(key="op_s_what").set_value("Dice and chance").run())
+    assert metrics(at)["When it does not"] == "120"
