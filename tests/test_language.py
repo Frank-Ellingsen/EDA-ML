@@ -11,7 +11,7 @@ WORDS = re.compile(r"[æøå«»]|\b(og|ikke|eller|som|til|av|på|er|ingen|velg|
                    r"siste|første|forrige|skal|ulike?|noen|hele|lagre|kjør|vis|modellen|modeller|verdier?|beløp|avvik|budsjett|regnskap|prognose|kunder|kjøp|trener|"
                    r"tegner|mangler|finnes|endring|merforbruk|mindreforbruk|nedgang|gjennomsnitt|utvalg|usikkerhet)\b", re.I)
 # Patterns that recognise Norwegian column names, values and questions, and the search aliases
-MATCHERS = ("src/infer.py", "src/finmodel_read.py", "src/glossary.py", "src/create_test_data.py")
+MATCHERS = ("src/infer.py", "src/finmodel_read.py", "src/geo.py", "src/glossary.py", "src/create_test_data.py")
 ALLOWED = ("|", "\\w*", "[a-z", "hva hvordan", "merforbruk, mindreforbruk", '"). largest merforbruk', "hittil i år", "a-zæøå", "[a-zæøå]", "a-zæøå]+", "a-zæøå]{3}")
 
 

@@ -18,6 +18,7 @@ MENU = {
     "Explore": {
         "Dashboard": ("dashboard", "Key figures and charts that build themselves from the open file. Click a bar to filter the rest. Needs a numeric column."),
         "Explore data": ("bar_chart", "Group and sum the rows, draw charts, ask with SQL, and prepare columns for models."),
+        "Maps": ("map", "Puts the open file on a map: points, countries, or areas from a map file such as municipalities. Needs coordinates, countries or area codes."),
         "Business analysis": ("insights", "What changed, what moved it and who buys. Needs a date and an amount."),
         "Statistics": ("functions", "Tells real differences from chance: averages, intervals, tests and sample size."),
         "A/B testing": ("science", "Did the new version work? Plan a test, check that it can be trusted, and read the result. Needs a column that says who got what."),
@@ -49,7 +50,7 @@ MENU = {
 }
 PAGES = [p for pages in MENU.values() for p in pages]
 ABOUT = {p: about for pages in MENU.values() for p, about in pages.items()}
-NO_DATA_NEEDED = {HOME, "Courses", "Documents", "Regex tools", "Optimization", "Financial modeling", "Connect files", "Monitoring", "AI assistant", "Glossary"}
+NO_DATA_NEEDED = {HOME, "Courses", "Documents", "Regex tools", "Maps", "Optimization", "Financial modeling", "Connect files", "Monitoring", "AI assistant", "Glossary"}
 
 
 # Fingers need larger targets than a mouse pointer. Only on narrow screens, so a laptop keeps its compact menu
