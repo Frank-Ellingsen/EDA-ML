@@ -84,14 +84,14 @@ def _set(key: str, df: pd.DataFrame) -> None:
     st.session_state.pop(f"opt_now_{key}", None)
 
 
-def _table(key: str, start: pd.DataFrame, config: dict) -> pd.DataFrame:
+def _table(key: str, start: pd.DataFrame, config: dict, rows: str = "dynamic") -> pd.DataFrame:
     """A table to type in. What was typed is also there when the tab has been closed."""
     base, now = f"opt_base_{key}", f"opt_now_{key}"
     if base not in st.session_state:
         _set(key, start)
     elif f"opt_ed_{key}_{st.session_state[f'opt_round_{key}']}" not in st.session_state and now in st.session_state:
         _set(key, st.session_state[now])
-    st.session_state[now] = st.data_editor(st.session_state[base], key=f"opt_ed_{key}_{st.session_state[f'opt_round_{key}']}", num_rows="dynamic", hide_index=True, width="stretch", column_config=config)
+    st.session_state[now] = st.data_editor(st.session_state[base], key=f"opt_ed_{key}_{st.session_state[f'opt_round_{key}']}", num_rows=rows, hide_index=True, width="stretch", column_config=config)
     return st.session_state[now]
 
 

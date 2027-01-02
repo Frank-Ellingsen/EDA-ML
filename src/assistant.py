@@ -17,6 +17,7 @@ import requests
 from sklearn.feature_extraction.text import CountVectorizer
 
 from src.data_pipeline import run_sql
+from src.docview import PDFIUM
 from src.glossary import TERMS, find
 from src.infer import budget_columns, date_columns, is_text, measures
 
@@ -41,16 +42,19 @@ def _pages(path: Path):
     """(page number, text) for each page."""
     if path.suffix.lower() == ".pdf":
         import pypdfium2
-        pdf = pypdfium2.PdfDocument(path)
-        try:
-            for i in range(len(pdf)):
-                page = pdf[i]
-                text = page.get_textpage()
-                yield i + 1, text.get_text_range()
-                text.close()
-                page.close()
-        finally:
-            pdf.close()
+        with PDFIUM:
+            pdf = pypdfium2.PdfDocument(path)
+            pages = []
+            try:
+                for i in range(len(pdf)):
+                    page = pdf[i]
+                    text = page.get_textpage()
+                    pages.append(text.get_text_range())
+                    text.close()
+                    page.close()
+            finally:
+                pdf.close()
+        yield from enumerate(pages, 1)
     else:
         yield 1, path.read_text(encoding="utf-8", errors="replace")
 
@@ -63,11 +67,12 @@ def page_image(document: str, page: int):
 
 def pdf_page(path, page: int):
     import pypdfium2
-    pdf = pypdfium2.PdfDocument(path)
-    try:
-        return pdf[page - 1].render(scale=1.3).to_pil()
-    finally:
-        pdf.close()
+    with PDFIUM:
+        pdf = pypdfium2.PdfDocument(path)
+        try:
+            return pdf[page - 1].render(scale=1.3).to_pil().copy()
+        finally:
+            pdf.close()
 
 
 def _split(text: str) -> list:
