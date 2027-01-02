@@ -57,4 +57,4 @@ def render(df):
     except Exception as e:
         st.error(f"PyGWalker could not open this table: {e}")
     else:
-        st.components.v1.html(html, height=950, scrolling=True)
+        st.iframe(html, height=950, alt="Interactive PyGWalker chart builder")

@@ -38,13 +38,18 @@ class Layout:
     plain: bool = True                   # names on the first line and nothing odd
     tables: list = field(default_factory=list)        # several tables on the sheet, the largest first
     table: int | None = None             # which of them is read. None: the whole sheet
+    repeated: int = 0                    # rows that only repeat the column names, as on a printed report
+    blank: int = 0                       # empty rows inside a worksheet table
+    packed: str | None = None            # the separator, when each row of a worksheet is one cell of text like "a,b,c"
 
     def notes(self) -> list:
         """What is worth telling about how the file was read. Empty for an ordinary file."""
         out = [f"sheet “{self.sheet}” of {len(self.sheets)}"] if len(self.sheets) > 1 else []
         if self.table is not None:
             out.append(f"table {self.table + 1} of {len(self.tables)} on the sheet, with {self.tables[self.table].label}" if len(self.tables) > 1 else "the table alone, without the notes beside it")
-            return out
+            return out + self._left_out()
+        if self.packed:
+            out.append(f"text in one column split at each {NAMES[self.packed]}")
         if self.header == 0:
             out.append("no column names in the file, so they are called Column 1, Column 2 and so on")
         elif self.header > 1:
@@ -52,7 +57,10 @@ class Layout:
         if self.skipped:
             n = len(self.skipped)
             out.append(f"{n:,} {'line' if n == 1 else 'lines'} with too many fields left out (line {', '.join(map(str, self.skipped[:5]))}{' …' if n > 5 else ''})")
-        return out
+        return out + self._left_out()
+
+    def _left_out(self) -> list:
+        return [f"{n:,} {what if n == 1 else many} left out" for n, what, many in ((self.repeated, "row that repeats the column names", "rows that repeat the column names"), (self.blank, "empty row", "empty rows")) if n]
 
 
 # ---- Rows and headers -------------------------------------------------------
@@ -112,8 +120,38 @@ def _has_names(first: list, below: list) -> bool:
     return False
 
 
+def _filters(rows: list) -> int:
+    """
+    How many rows to pass over when the sheet starts with filters: a few lines of a name and a value, such as “Country | Canada”, then an
+    empty row and the table. A pivot table in Excel is saved like this. 0 when there are none.
+    """
+    at = [[i for i, v in enumerate(r) if not _empty(v)] for r in rows]
+    first = next((i for i, a in enumerate(at) if a), None)
+    if first is None:
+        return 0
+    end = next((i for i in range(first, len(at)) if not at[i]), len(at))
+    start = next((i for i in range(end, len(at)) if at[i]), None)
+    block = range(first, end)
+    if start is None or len(block) > 10 or len(at) - start < 4 or any(a != at[first] for a in at[first:end]) or len(at[first]) != 2 or at[first][1] != at[first][0] + 1:
+        return 0
+    name, value = at[first]
+    if any(_sort(rows[i][name]) != "text" for i in block) or len(block) > 2 and _sort(rows[first][value]) == "text" and all(_sort(rows[i][value]) == "number" for i in block[1:]):
+        return 0                         # a small table with its own names
+    if len(at[start]) < 2 or any(_sort(rows[start][i]) != "text" for i in at[start]):
+        return 0
+    return start if any(_sort(r[i]) != "text" for r in rows[start + 1:start + 6] for i in at[start] if i < len(r) and not _empty(r[i])) else 0
+
+
+def _same(row: list, names: list) -> bool:
+    """The row holds the column names once more."""
+    cells = [(str(v).strip(), str(n).strip()) for v, n in zip(row, names) if not _empty(v)]
+    return len(cells) >= max(2, FILLED * sum(not _empty(n) for n in names)) and all(v == n for v, n in cells)
+
+
 def _find_header(rows: list) -> int:
-    """Row number of the names, counted from 1, or 0 when there are none. Title lines above the table are passed over."""
+    """Row number of the names, counted from 1, or 0 when there are none. Title lines and filters above the table are passed over."""
+    if (skip := _filters(rows)) and (found := _find_header(rows[skip:])):
+        return skip + found
     filled = [sum(not _empty(v) for v in r) for r in rows]
     some = [n for n in filled if n]
     if not some:
@@ -121,6 +159,9 @@ def _find_header(rows: list) -> int:
     usual = Counter(some[len(some) // 4:]).most_common(1)[0][0]        # the first rows can be titles
     # A table saved with its row numbers has names for all columns but the first
     at = next(i for i, n in enumerate(filled) if n and (n >= FILLED * usual or n == usual - 1 and _empty(rows[i][0])))
+    # The names come back after an empty row: the first ones belong to a place for filter criteria above the table
+    if filled[at] >= 3:
+        at = next((i for i in range(at + 2, min(at + 12, len(rows) - 1)) if not filled[i - 1] and _same(rows[i], rows[at])), at)
     return at + 1 if _has_names(rows[at], [r for r, n in zip(rows[at + 1:], filled[at + 1:]) if n]) else 0
 
 
@@ -135,7 +176,8 @@ def _named(names: list, width: int) -> list:
     """`width` different names as text. An empty one is called after its position."""
     out, used = [], set()
     for i in range(max(width, len(names))):
-        base = str(names[i]).strip() if i < len(names) and not _empty(names[i]) else f"Column {i + 1}"
+        given = names[i] if i < len(names) and not _empty(names[i]) else f"Column {i + 1}"
+        base = str(int(given) if isinstance(given, float) and given % 1 == 0 else given).strip()      # the year 2012 and not 2012.0
         name, k = base, 1
         while name in used:
             name, k = f"{base}.{k}", k + 1
@@ -204,6 +246,17 @@ def _pick(out: Layout, rows: list, table: int | None) -> None:
     if out.tables and table != -1:
         out.table = table if table is not None and table < len(out.tables) else 0
         out.header, out.plain = out.tables[out.table].header, False
+    if out.header:
+        part = out.tables[out.table] if out.table is not None else None
+        columns = part.columns if part else range(len(rows[out.header - 1]))
+        names = _named([rows[out.header - 1][c] for c in columns], len(columns))
+        body = rows[part.first:part.last + 1] if part else rows[out.header:]
+        likely = [(c, n) for c, n in zip(columns, names)][:3]
+        out.repeated = sum(_same([r[c] if c < len(r) else None for c in columns], names) for r in body if any(c < len(r) and str(r[c]).strip() == n for c, n in likely))
+        if out.sheet is not None and part is None:
+            full = [any(not _empty(v) for v in r) for r in body]
+            last = max((i for i, f in enumerate(full) if f), default=-1)
+            out.blank = full[:last + 1].count(False)
 
 
 def _csv_grid(path, plan: Layout) -> list:
@@ -302,6 +355,10 @@ def _excel_layout(book, sheet, header, table=None) -> Layout:
     out.header = _find_header(rows) if header is None else min(int(header), len(rows))
     out.width = max(map(len, rows))
     out.plain = out.header == 1
+    out.packed = _packed(rows)
+    if out.packed:
+        out.header = next(i for i, r in enumerate(rows, 1) if any(not _empty(v) for v in r)) if header is None else out.header
+        return out
     size = (book.book[out.sheet].max_row or 0) * (book.book[out.sheet].max_column or 0) if hasattr(book.book, "sheetnames") else 0
     if header is None and size <= sheet_tables.MOST_CELLS:
         _pick(out, _excel_grid(book, out.sheet), table)
@@ -329,7 +386,37 @@ def _amount(book, sheet) -> int:
     return found[0].cells if found else sum(not _empty(v) for r in rows for v in r)
 
 
+def _packed(rows: list) -> str | None:
+    """The separator when a worksheet holds a CSV file pasted into one column: the same number of fields, three or more, in nearly every row."""
+    lines = [[v for v in r if not _empty(v)] for r in rows]
+    lines = [r for r in lines if r]
+    if len(lines) < 4 or any(len(r) > 1 or not isinstance(r[0], str) for r in lines):
+        return None
+    text = "\n".join(r[0] for r in lines)
+    separator = _separator(text)
+    try:
+        widths = Counter(map(len, _rows(io.StringIO(text, newline=""), separator)))
+    except csv.Error:
+        return None
+    width, n = widths.most_common(1)[0]
+    first = len(next(iter(_rows(io.StringIO(lines[0][0], newline=""), separator)), []))
+    return separator if width >= 3 and first == width and n >= 0.9 * sum(widths.values()) else None
+
+
+def _read_packed(book, plan: Layout) -> pd.DataFrame:
+    lines = [str(next(v for v in r if not _empty(v))) for r in _excel_grid(book, plan.sheet)[max(plan.header - 1, 0):] if any(not _empty(v) for v in r)]
+    rows = _rows(io.StringIO("\n".join(lines), newline=""), plan.packed)
+    names, body = (rows[0], rows[1:]) if plan.header else ([], rows)
+    width = max(map(len, rows))          # a longer row gives a column without a name, so that nothing is lost
+    clean = io.StringIO(newline="")
+    csv.writer(clean).writerows([_named(names, width)] + [r + [""] * (width - len(r)) for r in body])
+    clean.seek(0)
+    return pd.read_csv(clean, skipinitialspace=True, low_memory=False, float_precision="round_trip", skip_blank_lines=False)
+
+
 def _read_excel(book, plan: Layout) -> pd.DataFrame:
+    if plan.packed:
+        return _read_packed(book, plan)
     if plan.table is not None:
         return sheet_tables.cut(_excel_grid(book, plan.sheet), plan.tables[plan.table]).infer_objects()
     if plan.plain:
@@ -392,6 +479,16 @@ def read(path, plan: Layout | None = None) -> pd.DataFrame:
             df = df.reset_index(allow_duplicates=True)
     names = [str(c).strip() for c in df.columns]
     df.columns = names if len(set(names)) == len(names) else _named(names, len(names))
+    if plan.repeated:
+        again = pd.Series(False, index=df.index)
+        likely = df.iloc[:, :3].apply(lambda c: c.astype(str).str.strip() == c.name).any(axis=1)
+        again[likely] = [_same(list(r), list(df.columns)) for r in df[likely].itertuples(index=False)]
+        df = df[~again].reset_index(drop=True).infer_objects()
+    if plan.blank:
+        df = df[~df.isna().all(axis=1)].reset_index(drop=True).infer_objects()
+        for c in df.select_dtypes("float"):          # the gaps had turned whole numbers into decimals
+            if df[c].notna().all() and (df[c] % 1 == 0).all() and df[c].abs().max() < 2 ** 53:
+                df[c] = df[c].astype("int64")
     return df
 
 

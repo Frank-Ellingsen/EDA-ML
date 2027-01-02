@@ -8,6 +8,7 @@ import streamlit as st
 from src import assistant as ai
 from src import missing
 from src.glossary import TERMS, find, tip
+from src.ui import local_ai
 from src.ui.cache import cache_resource
 
 AUTO, KNOWLEDGE, DATA = "Automatic", "Knowledge base", "My data"
@@ -42,7 +43,7 @@ def pick_model(place, found: list, key: str, without: str = "you get the sources
     if not names:
         place.info(f"Ollama is not running, so {without}. Start Ollama to get answers from a language model.")
         return None
-    best = ai.suggest_model(found, psutil.virtual_memory().available, ai.loaded())
+    best = ai.suggest_model(found, psutil.virtual_memory().available, local_ai.loaded())
     model = place.selectbox("Language model", [None, *names], index=names.index(best) + 1 if best else 0, key=key,
                             format_func=lambda m: "None" if m is None else f"{m} ({dict(found)[m] / 1e9:.1f} GB)" + (" – too small to answer correctly" if dict(found)[m] < ai.SMALLEST else " – thinks out loud, very slow" if ai.thinks_aloud(m) else ""),
                             help="The suggestion is a model that is already in memory, or else the largest that fits in free memory now. Larger models answer better, but slower.")
@@ -55,7 +56,7 @@ def render(df, name):
     """`df` is None when no dataset is open. Questions then go to the documents."""
     st.caption("Everything runs locally on this machine. The documents, the data and your questions are not sent anywhere.")
     search, index = _open()
-    found = ai.models()
+    found = local_ai.models()
     a, b = st.columns([3, 2])
     where = a.radio("Where should the answer come from?", [AUTO, KNOWLEDGE, DATA] if df is not None else [KNOWLEDGE], horizontal=True, key="ai_where",
                     help=f"Automatic uses the data when the question mentions a column or value in {name or 'the open file'}, otherwise the knowledge base.")
@@ -99,6 +100,7 @@ def _knowledge(search, question, model) -> dict:
             if "[" not in turn["answer"]:
                 turn["note"] = "The answer does not refer to any source. Check it against the pages below."
         except Exception as e:
+            local_ai.failed()
             turn["note"] = f"The language model did not answer ({e}). Here are the sources."
     return turn
 

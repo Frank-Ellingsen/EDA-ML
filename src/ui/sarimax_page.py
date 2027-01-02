@@ -81,6 +81,10 @@ def render(df: pd.DataFrame, num_cols: list, with_exog: bool):
 
     a, b, c, d = st.columns(4)
     date_col = a.selectbox("Date column", dates, key=f"ts_{k}_date", help=tip("ts_date"))
+    num_cols = [n for n in num_cols if n != date_col]       # a date stored as the number 20260131 is no value to forecast
+    if not num_cols:
+        st.info("Found no numeric column besides the date, so there is nothing to forecast.")
+        return
     target = b.selectbox("Target (y)", num_cols, key=f"ts_{k}_target_select", help=tip("ts_target_select_2"))
     freqs, best = frequency_choices(facts.parsed(df[date_col]))
     if st.session_state.get(f"ts_{k}_freq_best") != (date_col, best):       # new dates: start from the suggestion
@@ -141,7 +145,7 @@ def render(df: pd.DataFrame, num_cols: list, with_exog: bool):
         with st.expander("More options: Prophet"):
             prophet = _prophet_settings(k, FREQUENCIES[freq])
     left, mid, right = st.columns([2, 1, 2], vertical_alignment="bottom")
-    train = left.button("🚀 Train model and make forecast", key=f"btn_run_{k}_sarimax", help=tip("btn_run_forecast"))
+    train = left.button("🚀 Train model and make forecast", key=f"btn_run_{k}_sarimax", type="primary", help=tip("btn_run_forecast"))
     tests = int(mid.number_input("Number of tests", 2, 20, 5, key=f"ts_{k}_tests",
                                  help="Each test trains the model again from an earlier date. More tests give a surer answer, but take longer."))
     test = right.button("🔁 Run backtesting", key=f"btn_run_{k}_backtest",

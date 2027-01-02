@@ -9,3 +9,13 @@ def headings(table) -> dict:
     names = getattr(table, "data", table).columns
     known = {c: HEADINGS.get(c, c) for c in names if isinstance(c, str)}
     return {c: st.column_config.Column(help=tip(t)) for c, t in known.items() if t in TERMS}
+
+
+def dates(df) -> dict:
+    """column_config that shows a date without 00:00:00 when no row in the column has a time of day."""
+    out = {}
+    for c in df.select_dtypes(["datetime", "datetimetz"]):
+        v = df[c].dropna()
+        if len(v) and (v == v.dt.normalize()).all():
+            out[c] = st.column_config.DateColumn(format="YYYY-MM-DD")
+    return out

@@ -12,6 +12,7 @@ from src import infer, interpret, scan, story_charts
 from src import viz_style as ft
 from src.glossary import tip
 from src.interpret import num as _n
+from src.ui import local_ai
 from src.ui import facts
 from src.ui.assistant_page import pick_model
 from src.ui.cache import cache_data
@@ -125,13 +126,14 @@ def _second_opinion(story, key: str) -> None:
     with st.expander("✨ Ask the AI assistant to argue for and against"):
         st.caption("It gets the calculated results, never rows. It may explain and question the actions, but it cannot add any.")
         a, b = st.columns([3, 2], vertical_alignment="bottom")
-        model = pick_model(a, ai.models(), "dec_model", "you get the actions without a second opinion")
+        model = pick_model(a, local_ai.models(), "dec_model", "you get the actions without a second opinion")
         kept = st.session_state.setdefault("dec_said", {})
         if b.button("✨ Argue for and against", key="btn_decide_ai", disabled=model is None, help=tip("btn_decide_ai")):
             try:
                 with st.spinner(f"{model} is reading the results. It can take a minute or two on this machine."):
                     kept[key] = (about, *interpret.read("".join(ai.chat(model, RULES, about, 340)), about, False), model)
             except Exception as e:
+                local_ai.failed()
                 st.warning(f"The language model did not answer ({e}). The actions hold without it.")
         if key in kept and kept[key][0] == about:
             show(*kept[key][1:])

@@ -52,7 +52,11 @@ def test_every_purpose_in_the_app(monkeypatch, tmp_path, dataset):
     clean(at.run())
     for purpose in cf.PURPOSES:
         clean(at.radio(key="cf_purpose").set_value(purpose).run())
-        assert at.get("image") or at.get("plotly_chart"), purpose
+        # A file without a date column has no chart over time: the page must say so instead of staying empty
+        explained = any(i.value.startswith("None of the charts for this purpose fit") for i in at.info)
+        drawn = bool(at.get("image") or at.get("plotly_chart"))
+        assert drawn != explained, purpose
+        assert explained == (dataset == "Social_Network_Ads.csv" and purpose == "Change over time"), purpose
 
 
 def test_overspend_is_red_and_only_reported_months_are_compared(monkeypatch, tmp_path):

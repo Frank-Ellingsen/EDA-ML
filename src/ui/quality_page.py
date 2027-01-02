@@ -8,6 +8,7 @@ from src.glossary import tip
 from src.prepare import kind
 from src.ui import missing_page
 from src.ui.cache import cache_data
+from src.ui.tables import dates
 from src.viz_style import INK, TEAL
 
 
@@ -106,7 +107,7 @@ def render_details(df, name):
     shown = df.head(PREVIEW)
     if not df.columns.is_unique:         # the table on screen needs different names
         shown = shown.set_axis([f"{c} ({i})" if twice else str(c) for i, (c, twice) in enumerate(zip(df.columns, df.columns.duplicated(keep=False)), 1)], axis=1)
-    st.dataframe(shown, width="stretch", height=min(320, 38 + 35 * len(df)))
+    st.dataframe(shown, width="stretch", column_config=dates(shown), height=min(320, 38 + 35 * len(df)))
     if len(df) > PREVIEW:
         st.caption(f"Shows the first {PREVIEW:,} of {len(df):,} rows.")
     st.markdown("### 🔬 One Column in Detail", help="All the statistics that fit the values in the column you pick.")

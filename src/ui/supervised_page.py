@@ -351,7 +351,7 @@ def _classification(df, targets: list, path, source, table) -> None:
     settings = {"model_name": cls_algo, **grid_search, "threshold": threshold_val,
                 "classification_mode": "Soft Classification" if "Soft" in cls_mode else "Hard Classification", "ensemble_models": selected_ensemble_models,
                 "C": C_val, "max_depth": max_depth_val, "n_estimators": n_est_val, "n_neighbors": n_neighbors_val, "balanced": balance, "reduce": reduce, "positive": positive}
-    if st.button("🚀 Train & Evaluate Model", key="btn_run_cls", disabled=not ready, help=tip("btn_run_cls")):
+    if st.button("🚀 Train & Evaluate Model", key="btn_run_cls", type="primary", disabled=not ready, help=tip("btn_run_cls")):
         if not features:
             st.error("Choose at least 1 feature column.")
         else:
@@ -483,7 +483,7 @@ def _classes(run) -> None:
         if res['fig_feat'] is not None:
             st.pyplot(res['fig_feat'])
         elif res.get('feature_importance') is not None:
-            st.dataframe(res['feature_importance'], use_container_width=True, column_config=headings(res['feature_importance']))
+            st.dataframe(res['feature_importance'], column_config=headings(res['feature_importance']))
         else:
             st.info("This model has no feature importances or coefficients to show.")
 
@@ -524,7 +524,7 @@ def _regression(df, targets: list, path, source, table) -> None:
 
     ready = _ready(df, reg_target, features, "reg", False, reg_group, source)
     settings = {"model_name": reg_algo, "alpha": alpha_val, "l1_ratio": l1_ratio_val, "reduce": reduce, **grid_search}
-    if st.button("🚀 Train Regression Model", key="btn_run_reg", disabled=not ready, help=tip("btn_run_reg")):
+    if st.button("🚀 Train Regression Model", key="btn_run_reg", type="primary", disabled=not ready, help=tip("btn_run_reg")):
         if not features:
             st.error("Choose at least 1 feature column.")
         else:

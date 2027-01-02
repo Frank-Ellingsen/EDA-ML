@@ -222,7 +222,8 @@ def two_shares(k1: int, n1: int, k2: int, n2: int, names=("A", "B"), tail="two",
         raise ValueError("All rows in both groups have the same answer, so there is no difference to test.")
     alpha = (1 - level) * (1 if tail == "two" else 2)
     try:
-        low, high = confint_proportions_2indep(k1, n1, k2, n2, method="score", compare="diff", alpha=alpha, correction=False)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            low, high = confint_proportions_2indep(k1, n1, k2, n2, method="score", compare="diff", alpha=alpha, correction=False)
     except (ValueError, RuntimeError):
         low, high = np.nan, np.nan
     if not (np.isfinite(low) and np.isfinite(high)):
@@ -352,6 +353,8 @@ def power_curve(difference: float, sd: float, rows, level=0.95, groups: int = 2)
 def regression(df: pd.DataFrame, y, xs: list, level: float = 0.95) -> dict:
     """Least squares with intercept. Text columns become 0/1 columns against their most common value."""
     d = df[[y, *xs]].replace([np.inf, -np.inf], np.nan).dropna()
+    if d.empty:
+        raise ValueError("No row has a value in all the chosen columns, so there is nothing to fit a line to.")
     parts, base = [], {}
     for x in xs:
         s = d[x]
