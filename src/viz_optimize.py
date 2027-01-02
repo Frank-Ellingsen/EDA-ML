@@ -204,7 +204,7 @@ def tornado(t: pd.DataFrame, share: float, measure: str, low: str = "Lower", hig
         tell = [f"<b>{escape(str(r[what]))}</b><br>Now {say(r['Now'])}. {label}: " + ("no plan is possible" if pd.isna(r[column]) else f"{r[column]:+,.4g}") for r in t.to_dict("records")]
         fig.add_trace(go.Bar(y=list(range(len(t))), x=t[column], orientation="h", name=label, marker=dict(color=color, cornerradius=3), customdata=tell, hovertemplate="%{customdata}<extra></extra>"))
     first = t[what].iloc[0]
-    _done(fig, f"{first} matters most", f"Change in {measure.lower()} when one number is {share:.0%} lower or higher", 40 * len(t) + 140, grid="x", legend=True)
+    _done(fig, f"{first} matters most", f"Change in {measure.lower()} if one number moves {share:.0%}", 40 * len(t) + 140, grid="x", legend=True)
     fig.update_layout(barmode="overlay")
     fig.update_yaxes(tickvals=list(range(len(t))), ticktext=[_short(n) for n in t[what]], autorange="reversed")
     return fig.add_vline(x=0, line=dict(color=INK, width=1))

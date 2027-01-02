@@ -246,14 +246,17 @@ def text_of(name: str, data: bytes) -> str:
         raise ValueError(f"{name} is larger than {MOST_BYTES // 1_000_000} MB. Split it first.")
     if name.lower().endswith(".pdf"):
         import pypdfium2
-        try:
-            pdf = pypdfium2.PdfDocument(data)
-        except pypdfium2.PdfiumError as e:
-            raise ValueError(f"{name} could not be read as a PDF. It may be damaged or locked with a password.") from e
-        try:
-            text = "\n".join(pdf[i].get_textpage().get_text_bounded() for i in range(len(pdf))).replace("\r\n", "\n")
-        finally:
-            pdf.close()
+
+        from src.docview import PDFIUM
+        with PDFIUM:
+            try:
+                pdf = pypdfium2.PdfDocument(data)
+            except pypdfium2.PdfiumError as e:
+                raise ValueError(f"{name} could not be read as a PDF. It may be damaged or locked with a password.") from e
+            try:
+                text = "\n".join(pdf[i].get_textpage().get_text_bounded() for i in range(len(pdf))).replace("\r\n", "\n")
+            finally:
+                pdf.close()
         if not text.strip():
             raise ValueError(f"{name} has no text. It is probably scanned pictures, which need OCR first.")
         return text

@@ -47,7 +47,7 @@ from src.time_series import (
 from src.model_pipeline import suggest_features
 from src import infer, reader
 from src import time_profile as tp
-from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, decide_page, excel_page, facts, kaggle_page, model_page, monitoring_page, neural_page, optimize_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, stats_page, text_page,
+from src.ui import (assistant_page, budget_page, business_page, chart_finder_page, decide_page, documents_page, excel_page, facts, finmodel_page, kaggle_page, maps_page, model_page, monitoring_page, neural_page, optimize_page, powerbi_page, prepare_page, quality_page, reading, regex_page, report_page, sarimax_page, seaborn_page, stats_page, text_page,
     ab_page, dashboard_page, recommend_page,
                     time_charts)
 from src.ui import courses_page, home_page, navigation, supervised_page, unsupervised_page, walker_page, workflow_page
@@ -157,6 +157,10 @@ elif page == "Monitoring":
     monitoring_page.render()
 elif page == "Courses":
     courses_page.render()
+elif page == "Documents":
+    documents_page.render()
+elif page == "Financial modeling":
+    finmodel_page.render(active_file_path or "")
 elif not active_file_path:
     if page == navigation.HOME:
         st.title("What do you want to find out?")
@@ -165,6 +169,8 @@ elif not active_file_path:
         assistant_page.render(None, "")
     elif page == "Regex tools":
         regex_page.render(None, "")
+    elif page == "Maps":
+        maps_page.render(None)
     elif page == "Optimization":
         optimize_page.render(None, "")
     else:
@@ -490,17 +496,22 @@ else:
     # (Based on DataScienceinPythonDataPrepEDA-230717-120846.pdf)
     # =========================================================================
     elif page == "Explore data":
-        tab_slice, tab_auto, tab_prep, tab_duck, tab_finder = lazy_tabs("part2_tab", {
+        tab_slice, tab_auto, tab_prep, tab_duck, tab_finder, tab_sns = lazy_tabs("part2_tab", {
             "📊 Data Grouping & Aggregations": (),
             "🧩 Interactive & Automated Reports": ("radio_auto_",),
             "🛠️ Modeling Preparation & Feature Engineering": (),
             "🦆 DuckDB SQL Workspace": (),
-            "📐 Chart Finder": ("cf_",)
+            "📐 Chart Finder": ("cf_",),
+            "🌊 Seaborn charts": ("sb_",)
         }, table_key)
 
         if tab_finder.open:
             with tab_finder:
                 chart_finder_page.render(df_clean)
+
+        if tab_sns.open:
+            with tab_sns:
+                seaborn_page.render(df_clean)
 
         # ---------------------------------------------------------------------
         # 1. Grouping & Aggregations
@@ -1743,6 +1754,9 @@ else:
 
     elif page == "Regex tools":
         regex_page.render(df_clean, os.path.basename(active_file_path))
+
+    elif page == "Maps":
+        maps_page.render(df_clean)
 
     elif page == "Decide":
         decide_page.render(df_clean, table_key, os.path.basename(active_file_path))

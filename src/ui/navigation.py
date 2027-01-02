@@ -12,11 +12,13 @@ MENU = {
     "Prepare": {
         "Connect files": ("hub", "Joins several files, such as sales, products and customers, into one table. Skip it when you only have one file."),
         "Data quality": ("fact_check", "Finds missing values, outliers and odd spellings, and describes each column. Do this first with a new file."),
+        "Documents": ("picture_as_pdf", "Shows PDF pages and images as pictures, with the text beside them. Find a word and see it marked on the page. Works without a file."),
         "Regex tools": ("regular_expression", "Finds, cleans and pulls out text with patterns, from pasted text, uploaded files or the open file. Runs on this machine."),
     },
     "Explore": {
         "Dashboard": ("dashboard", "Key figures and charts that build themselves from the open file. Click a bar to filter the rest. Needs a numeric column."),
         "Explore data": ("bar_chart", "Group and sum the rows, draw charts, ask with SQL, and prepare columns for models."),
+        "Maps": ("map", "Puts the open file on a map: points, countries, or areas from a map file such as municipalities. Needs coordinates, countries or area codes."),
         "Business analysis": ("insights", "What changed, what moved it and who buys. Needs a date and an amount."),
         "Statistics": ("functions", "Tells real differences from chance: averages, intervals, tests and sample size."),
         "A/B testing": ("science", "Did the new version work? Plan a test, check that it can be trusted, and read the result. Needs a column that says who got what."),
@@ -28,6 +30,7 @@ MENU = {
         "Text analysis": ("article", "Finds common words, mood, topics and similar texts. Needs a column with sentences."),
         "Recommenders": ("recommend", "Suggests what each person may like, and finds items that are alike. Needs ratings, purchases or a list of items."),
         "Optimization": ("tune", "Finds the best plan within your limits: budgets, costs, staffing, schedules and investments. Shows what holds you back. Works without a file."),
+        "Financial modeling": ("account_balance", "Profit, cash and balance sheet from your own assumptions. Also reads company statements and finds mistakes in workbooks. Works without a file."),
         "Kaggle": ("emoji_events", "From a competition's train and test files to a file ready to submit. You can also practise on your own file."),
     },
     "Deliver": {
@@ -47,7 +50,7 @@ MENU = {
 }
 PAGES = [p for pages in MENU.values() for p in pages]
 ABOUT = {p: about for pages in MENU.values() for p, about in pages.items()}
-NO_DATA_NEEDED = {HOME, "Courses", "Regex tools", "Optimization", "Connect files", "Monitoring", "AI assistant", "Glossary"}
+NO_DATA_NEEDED = {HOME, "Courses", "Documents", "Regex tools", "Maps", "Optimization", "Financial modeling", "Connect files", "Monitoring", "AI assistant", "Glossary"}
 
 
 # Fingers need larger targets than a mouse pointer. Only on narrow screens, so a laptop keeps its compact menu
