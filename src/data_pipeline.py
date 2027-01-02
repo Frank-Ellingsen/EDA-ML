@@ -9,7 +9,7 @@ import pandas as pd
 
 from src import infer, reader
 
-CLEAN_VERSION = 6   # raise when the cleaning rules change, so old cache files are ignored
+CLEAN_VERSION = 7   # raise when the cleaning rules change, so old cache files are ignored
 
 
 def run_sql(df: pd.DataFrame | dict, query: str) -> pd.DataFrame:

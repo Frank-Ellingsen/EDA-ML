@@ -13,7 +13,6 @@ from src.data_pipeline import read_and_clean
 from src.model_pipeline import InputError
 from src.registry import Registry
 from src.ui.lazy_tabs import intro_tabs
-from src.ui.lazy_tabs import intro_tabs
 
 UPLOADS = os.path.join("data", "uploads")
 LEVEL = {"ok": "🟢 OK", "watch": "🟡 Watch", "alert": "🔴 Alert", "unreliable": "⚪ Too few rows"}

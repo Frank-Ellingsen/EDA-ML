@@ -184,6 +184,9 @@ def _share_column(df, box, key):
 
 
 def _two_groups(df, box, key, options):
+    options = [c for c in options if df[c].nunique() > 1]
+    if not options:                      # the only column with groups can be the one that is measured
+        raise ValueError("Needs another column that splits the rows into groups. Choose a different column to measure, or another question.")
     by = box[0].selectbox("Group by", options, key=f"stat_{key}_by", help=tip("stat_t_by"))
     names = list(df[by].dropna().value_counts().index)
     a = box[1].selectbox("Group A", names, key=f"stat_{key}_a_{by}", help=tip("stat_t_a"))

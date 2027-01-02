@@ -9,6 +9,7 @@ import streamlit as st
 from src import assistant as ai
 from src import courses as co
 from src.glossary import tip
+from src.ui import local_ai
 from src.ui.assistant_page import pick_model
 from src.ui.cache import cache_data, cache_resource
 from src.ui.lazy_tabs import lazy_tabs
@@ -258,7 +259,7 @@ def _practise(files, exercises: list, where: str) -> None:
         _solution_file(e, key)
         return
 
-    model = pick_model(st, ai.models(), "course_model", "the hints and checks are made by rules only")
+    model = pick_model(st, local_ai.models(), "course_model", "the hints and checks are made by rules only")
     _hints(files, task, solution, language, key, model)
     _comments(task, solution, language, key, model)
     if solution is None:
@@ -330,6 +331,7 @@ def _hint(kind: str, files, task, solution, code: str, language: str, model) -> 
             text = co.without_spoilers("".join(ai.chat(model, co.HINT_RULES, co.hint_prompt(task, solution), 160)), code)
         return _plain(text) or "Start with the smallest part of the task that you can check on its own."
     except Exception as e:
+        local_ai.failed()
         return f"The language model did not answer ({e}). Press again for the next hint."
 
 
@@ -344,6 +346,7 @@ def _comments(task, solution, language: str, key: str, model) -> None:
                 with st.spinner("Reading your code. This can take a minute …"):
                     text = co.without_spoilers("".join(ai.chat(model, co.COMMENT_RULES, co.comment_prompt(task, code, solution, notes), 260)), answer, code)
             except Exception as e:
+                local_ai.failed()
                 text = f"The language model did not answer ({e})."
         store[key] = (code, notes, text)
     if key in store:
@@ -364,7 +367,7 @@ def _ask(files, solutions: set, where: str) -> None:
     spoil = a.toggle("Include the solutions", key=f"course_a_solutions_{where}", help=tip("course_include"))
     use = files if spoil else files[~files.path.isin(solutions)]
     use = use[use.kind != "Power BI"].reset_index(drop=True)
-    model = pick_model(b, ai.models(), "course_model")
+    model = pick_model(b, local_ai.models(), "course_model")
     search, failed = _search(use)
     if failed:
         st.caption(f"Could not be read: {', '.join(failed)}.")
@@ -382,6 +385,7 @@ def _ask(files, solutions: set, where: str) -> None:
                     answer = ai.clean_sources("".join(ai.chat(model, ai.KNOWLEDGE_RULES, ai.knowledge_prompt(question, found.head(4)))), min(4, len(found)))
                 note = f"Written by {model}. Small models can be wrong: the sources below are what counts."
             except Exception as e:
+                local_ai.failed()
                 note = f"The language model did not answer ({e}). Here are the sources."
         log.append((question, answer, note, found))
         del log[:-6]

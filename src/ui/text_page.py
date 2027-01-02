@@ -139,7 +139,7 @@ def render_sentiment(df, text_cols, path: str) -> None:
         return
     _said()
     text = st.selectbox("Choose text column for sentiment analysis", text_cols, key="nlp_sent_text_col", help=tip("Sentiment"))
-    pressed = st.button("🚀 Run sentiment analysis", key="btn_run_sentiment", help=tip("btn_run_sentiment"))
+    pressed = st.button("🚀 Run sentiment analysis", key="btn_run_sentiment", type="primary", help=tip("btn_run_sentiment"))
     got = _run("nlp_sent_kept", (path, text, table_key(df[[text]])), pressed, lambda: nlp.analyze_lexicon_sentiment(df[text]))
     if got is None:
         _mood(df, text, path, False)
@@ -170,7 +170,7 @@ def render_topics(df, text_cols, path: str) -> None:
     a, b = st.columns(2)
     text = a.selectbox("Choose text column for finding topics", text_cols, key="nlp_topic_text_col", help=tip("Topic model"))
     n = b.slider("Number of topics", 2, 10, 3, key="nlp_n_topics", help=tip("nlp_n_topics"))
-    pressed = st.button("🚀 Run topic modeling (NMF)", key="btn_run_topic", help=tip("btn_run_topic"))
+    pressed = st.button("🚀 Run topic modeling (NMF)", key="btn_run_topic", type="primary", help=tip("btn_run_topic"))
     got = _run("nlp_topic_kept", (path, text, n, table_key(df[[text]])), pressed, lambda: nlp.run_nmf_topic_modeling(df[text], n_topics=n)[:2])
     if got is None:
         return
@@ -199,7 +199,7 @@ def render_classify(df, text_cols):
     label = b.selectbox("Class to predict", labels, key="nlp_cls_label", help=tip("Target column"))
     model = c.selectbox("Model", list(tm.MODELS), key="nlp_cls_model", help=f"Naive Bayes: {tip('Naive Bayes')}\n\nLogistic regression: "
                         f"{tip('Logistic regression')} Rare classes get more weight.")
-    if st.button("🚀 Train text model", key="btn_run_text_cls", help=tip("btn_run_text_cls")):
+    if st.button("🚀 Train text model", key="btn_run_text_cls", type="primary", help=tip("btn_run_text_cls")):
         try:
             with st.spinner("Training ..."):
                 r = tm.classify(df, text, label, model)

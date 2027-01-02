@@ -169,8 +169,9 @@ def _figures(now, r, how, s, freq) -> list:
     for i in range(0, len(out), 5):
         for place, f in zip(st.columns(min(5, max(3, len(out)))), out[i:i + 5]):
             with place.container(border=True, height="stretch"):
-                st.metric(f["kind"], f["value"], help=tip("dash_figure"))
-                if about := " · ".join(x for x in (f["of"], f["note"]) if x):
+                plain = f["of"] and not f["note"]            # a sum or an average: the column says more than the word "Sum"
+                st.metric(f["of"] if plain else f["kind"], f["value"], help=tip("dash_figure"))
+                if about := f["kind"] if plain else " · ".join(x for x in (f["of"], f["note"]) if x):
                     st.caption(about)
     return out
 

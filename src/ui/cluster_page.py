@@ -10,6 +10,7 @@ from src import interpret
 from src.cluster_choice import DENSITY, KMEANS, TREE
 from src.glossary import tip
 from src.machine_learning import run_dbscan_clustering, run_hierarchical_clustering, run_kmeans_clustering
+from src.ui import local_ai
 from src.ui import group_tools
 from src.ui.assistant_page import pick_model
 from src.ui.interpret_box import explain
@@ -83,12 +84,13 @@ def _names(kept) -> dict:
     key = lambda g: f"cluster_name_{kept['run']}_{g}"
     st.markdown("#### 🏷️ Name the groups", help=tip("H: 🏷️ Name the groups"))
     a, b = st.columns([3, 2], vertical_alignment="bottom")
-    model = pick_model(a, ai.models(), "cluster_model", "the names are made from the numbers only")
+    model = pick_model(a, local_ai.models(), "cluster_model", "the names are made from the numbers only")
     if b.button("✨ Let the AI assistant suggest names", key="btn_name_clusters", disabled=model is None, help=tip("btn_name_clusters")):
         try:
             with st.spinner(f"{model} is thinking of names. It can take half a minute on this machine."):
                 got = cn.read("".join(ai.chat(model, cn.RULES, cn.question(p), 40 * len(groups) + 60)), p)
         except Exception as e:
+            local_ai.failed()
             st.warning(f"The language model did not answer ({e}). The names are as before.")
         else:
             taken = {n.casefold() for g, n in kept["names"].items() if g not in got}

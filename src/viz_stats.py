@@ -33,7 +33,7 @@ def spread_chart(s: pd.Series, d: dict, bins: int):
     lean = "skewed to the right" if d["skew"] > 0.5 else "skewed to the left" if d["skew"] < -0.5 else "roughly symmetric"
     hidden = int(((v < low) | (v > high)).sum())
     ft.style_axes(top, f"{s.name} is {lean}", f"Skewness {d['skew']:+.2f}" + (f" · {hidden:,} extreme rows are outside the picture" if hidden else ""), ylabel="Rows")
-    box.boxplot(v, vert=False, widths=0.6, patch_artist=True, showfliers=len(v) < 5000, boxprops={"facecolor": ft.TEAL, "alpha": 0.4},
+    box.boxplot(v, orientation="horizontal", widths=0.6, patch_artist=True, showfliers=len(v) < 5000, boxprops={"facecolor": ft.TEAL, "alpha": 0.4},
                 medianprops={"color": ft.INK, "lw": 1.8}, flierprops={"marker": ".", "alpha": 0.4})
     box.set_yticks([])
     if hidden:

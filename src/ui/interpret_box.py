@@ -4,6 +4,7 @@ import streamlit as st
 from src import assistant as ai
 from src import interpret
 from src.glossary import tip
+from src.ui import local_ai
 from src.ui.assistant_page import pick_model
 
 
@@ -11,13 +12,14 @@ def explain(key: str, facts: str, all_well: bool) -> None:
     """The interpretation stays until the result changes."""
     st.markdown("#### ✨ What does this mean?", help=tip("H: ✨ What does"))
     a, b = st.columns([3, 2], vertical_alignment="bottom")
-    model = pick_model(a, ai.models(), f"{key}_eval_model", "you get the calculated results without an interpretation")
+    model = pick_model(a, local_ai.models(), f"{key}_eval_model", "you get the calculated results without an interpretation")
     kept = st.session_state.setdefault("interpreted", {})
     if b.button("✨ Let the AI assistant interpret", key=f"btn_explain_{key}", disabled=model is None, help=tip("btn_explain")):
         try:
             with st.spinner(f"{model} is reading the results. It can take a minute on this machine."):
                 kept[key] = (facts, *interpret.read("".join(ai.chat(model, interpret.RULES, facts, 340)), facts, all_well), model)
         except Exception as e:
+            local_ai.failed()
             st.warning(f"The language model did not answer ({e}). The calculated results hold without it.")
     if key in kept and kept[key][0] == facts:
         show(*kept[key][1:])

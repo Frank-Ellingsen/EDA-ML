@@ -118,7 +118,7 @@ def menu() -> str:
             if group:
                 st.caption(group.upper())
             for p in pages:
-                link(p, f"menu_{p}", type="primary" if p == page else "tertiary", width="stretch" if p == page else "content")
+                link(p, f"menu_{p}", type="primary" if p == page else "tertiary")      # as wide as the text, so the open page stays in line with the others
     if times := st.session_state.pop("page_chosen", 0):
         st.session_state["pages_opened"] = st.session_state.get("pages_opened", 0) + times
         st.html(CLOSE % st.session_state["pages_opened"], unsafe_allow_javascript=True)      # on a phone the menu covers the page

@@ -52,5 +52,5 @@ def render(df, table: str, steps: list) -> suited.Advice:
     if rest:
         st.caption("**Also:** " + ", ".join(f"{f.kind.lower() if f.kind != suited.AB else f.kind} ({f.level})" for f in rest) + ".")
     if got.unsuited:
-        st.caption("**Not suited:** " + "; ".join(f"{k.lower() if k != suited.AB else k} ({why})" for k, why in got.unsuited.items()) + ".")
+        st.expander("Why not the other kinds of analysis?", icon=":material/help_center:").caption("**Not suited:** " + "; ".join(f"{k.lower() if k != suited.AB else k} ({why})" for k, why in got.unsuited.items()) + ".")
     return got

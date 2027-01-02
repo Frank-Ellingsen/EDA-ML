@@ -32,6 +32,11 @@ def _reset(path):
     st.session_state["read_as"].pop(path, None)
 
 
+def chosen(path) -> bool:
+    """Someone has picked the sheet, the header row or the table."""
+    return any(v is not None for v in _choices(path).values())
+
+
 def choose(path: str, place) -> tuple:
     """(layout, name of this table). The name is the path, with the sheet and header row added when someone has chosen them."""
     c, about = _choices(path), os.stat(path)
