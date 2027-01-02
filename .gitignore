@@ -14,7 +14,11 @@ data/modell_*
 data/model_*
 mlops/
 outputs/
+reports/
 *.log
+
+# Credit Card Fraud dataset (150 MB): download it from Kaggle, see README
+/data/creditcard.csv
 
 # ERP extracts: never publish
 data/vk_erp_*
