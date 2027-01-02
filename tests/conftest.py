@@ -29,6 +29,8 @@ ScriptCache.get_bytecode = _bytecode
 @pytest.fixture(autouse=True)
 def _own_settings_do_not_matter(monkeypatch):
     """Tests give the same answer, and do not index someone's own documents, whatever is set on the machine."""
-    monkeypatch.delenv("EDA_ML_KNOWLEDGE", raising=False)
+    for name in ("EDA_ML_KNOWLEDGE", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "KAGGLE_API_TOKEN", "KAGGLE_API_KEY", "KAGGLE_KEY", "KAGGLE_USERNAME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("EDA_ML_ENV", os.devnull + "-none")      # the keys in someone's own .env are never read by a test
     from src.ui import local_ai
     local_ai.forget()              # the language models one test pretends to have are not there in the next

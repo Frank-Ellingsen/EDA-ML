@@ -44,7 +44,7 @@ MENU = {
         "Courses": ("school", "Your course folder: read the lessons, practise with hints, ask questions, and open the course data in the app."),
     },
     "Help": {
-        "AI assistant": ("forum", "Ask about methods or about your own numbers. Runs on this machine, and shows its sources."),
+        "AI assistant": ("forum", "Ask about methods or about your own numbers. Runs on this machine, or fast on the internet when you choose Claude or Gemini."),
         "Glossary": ("menu_book", "Short explanations of the terms in the app, in alphabetical order."),
     },
 }

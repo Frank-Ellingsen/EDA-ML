@@ -7,8 +7,9 @@ import streamlit as st
 
 from src import assistant as ai
 from src import missing
+from src.chat import safe
 from src.glossary import TERMS, find, tip
-from src.ui import local_ai
+from src.ui import chat_page, local_ai
 from src.ui.cache import cache_resource
 
 AUTO, KNOWLEDGE, DATA = "Automatic", "Knowledge base", "My data"
@@ -37,36 +38,49 @@ def render_glossary():
                  column_config={"Explanation": st.column_config.TextColumn(width="large")})
 
 
-def pick_model(place, found: list, key: str, without: str = "you get the sources without a written answer"):
-    """Lets the user choose a language model. None when there is none, or none is wanted."""
-    names = [m for m, _ in found]
-    if not names:
+def pick_model(place, found: list, key: str, without: str = "you get the sources without a written answer", online: dict | None = None):
+    """Lets the user choose a language model. None when there is none, or none is wanted. `online` holds models on the internet, which are never suggested."""
+    names, online = [m for m, _ in found], online or {}
+    if not names and not online:
         place.info(f"Ollama is not running, so {without}. Start Ollama to get answers from a language model.")
         return None
     best = ai.suggest_model(found, psutil.virtual_memory().available, local_ai.loaded())
-    model = place.selectbox("Language model", [None, *names], index=names.index(best) + 1 if best else 0, key=key,
-                            format_func=lambda m: "None" if m is None else f"{m} ({dict(found)[m] / 1e9:.1f} GB)" + (" – too small to answer correctly" if dict(found)[m] < ai.SMALLEST else " – thinks out loud, very slow" if ai.thinks_aloud(m) else ""),
-                            help="The suggestion is a model that is already in memory, or else the largest that fits in free memory now. Larger models answer better, but slower.")
-    if best is None and model is None:
+    model = place.selectbox("Language model", [None, *names, *online], index=names.index(best) + 1 if best else 0, key=key,
+                            format_func=lambda m: "None" if m is None else online[m] if m in online else f"{m} ({dict(found)[m] / 1e9:.1f} GB)" + (" – too small to answer correctly" if dict(found)[m] < ai.SMALLEST else " – thinks out loud, very slow" if ai.thinks_aloud(m) else ""),
+                            help="The suggestion is a model that is already in memory, or else the largest that fits in free memory now. Larger models answer better, but slower."
+                                 + (" The models on the internet answer fast on any machine, but need a key and get what is listed when you choose one." if online else ""))
+    if not names and model is None:
+        place.caption(f"Ollama is not running, so {without}. Start Ollama, or choose a model on the internet.")
+    elif best is None and model is None:
         place.caption("Too little free memory for a good enough model. Close other programs to get written answers.")
     return model
 
 
 def render(df, name):
     """`df` is None when no dataset is open. Questions then go to the documents."""
-    st.caption("Everything runs locally on this machine. The documents, the data and your questions are not sent anywhere.")
     search, index = _open()
+    top = st.empty()
     found = local_ai.models()
     a, b = st.columns([3, 2])
-    where = a.radio("Where should the answer come from?", [AUTO, KNOWLEDGE, DATA] if df is not None else [KNOWLEDGE], horizontal=True, key="ai_where",
+    model = pick_model(b, found, "ai_model", online=chat_page.models())
+    online = model in chat_page.models()
+    top.caption("The model you have chosen is on the internet. What is sent is listed below." if online else "Everything runs locally on this machine. The documents, the data and your questions are not sent anywhere.")
+    if online:
+        with a:
+            key, share = chat_page.controls(model, df)
+    where = AUTO if online else a.radio("Where should the answer come from?", [AUTO, KNOWLEDGE, DATA] if df is not None else [KNOWLEDGE], horizontal=True, key="ai_where",
                     help=f"Automatic uses the data when the question mentions a column or value in {name or 'the open file'}, otherwise the knowledge base.")
-    model = pick_model(b, found, "ai_model")
 
-    question = st.chat_input("Ask about methods, terms or your numbers", key="ai_question")
+    question = st.chat_input("Ask about methods, terms or your numbers", key="ai_question", disabled=online and not key)
     log = st.session_state.setdefault("ai_log", [])
     for i, turn in enumerate(log):
         _show(turn, i)
-    if question:
+    if question and online:
+        with st.chat_message("user"):
+            st.write(question)
+        with st.chat_message("assistant"):
+            turn = chat_page.answer(df, name, question, model, key, share, search.ask, log)
+    elif question:
         about_data = df is not None and (where == DATA or where == AUTO and ai.is_about_data(question, df))
         about_missing = df is not None and where != KNOWLEDGE and missing.is_asked(question)
         about_data = about_data or about_missing
@@ -74,6 +88,7 @@ def render(df, name):
             st.write(question)
         with st.chat_message("assistant"):
             turn = _missing(df, name, question) if about_missing else _data(df, name, question, ai.sql_model(found, model)) if about_data else _knowledge(search, question, model)
+    if question:
         log.append(turn)
         del log[:-10]
         st.rerun()
@@ -82,6 +97,7 @@ def render(df, name):
                     + (f"- *How many rows are there in the dataset {name}?*\n- *Should I impute or delete the missing values?*" if df is not None else ""))
     if log and st.button("Clear the conversation", key="ai_clear", help=tip("ai_clear")):
         log.clear()
+        chat_page.clear()
         st.rerun()
     _status(search, index)
 
@@ -130,6 +146,16 @@ def _data(df, name, question, model) -> dict:
     return turn
 
 
+def _table(sql: str, t: pd.DataFrame):
+    if t.shape == (1, 1):
+        v = t.iloc[0, 0]
+        st.metric(str(t.columns[0]), f"{v:,.2f}".removesuffix(".00") if isinstance(v, (int, float)) or hasattr(v, "dtype") and v.dtype.kind in "if" else str(v),
+                  help="Calculated with the query below.")
+    else:
+        st.dataframe(t, hide_index=True, width="stretch")
+    st.code(sql, language="sql")
+
+
 def _show(turn, i):
     with st.chat_message("user"):
         st.write(turn["question"])
@@ -137,19 +163,18 @@ def _show(turn, i):
         if turn.get("terms"):
             st.markdown("\n".join(f"- **{t}:** {tip(t)}" for t in turn["terms"]))
         if turn["answer"]:
-            st.write(turn["answer"])
+            st.write(safe(turn["answer"]) if "share" in turn else turn["answer"])
+        if turn.get("error"):
+            st.error(turn["error"])
         if "table" in turn:
-            t = turn["table"]
-            if t.shape == (1, 1):
-                v = t.iloc[0, 0]
-                st.metric(str(t.columns[0]), f"{v:,.2f}".removesuffix(".00") if isinstance(v, (int, float)) or hasattr(v, "dtype") and v.dtype.kind in "if" else str(v),
-                          help="Calculated with the query below.")
-            else:
-                st.dataframe(t, hide_index=True, width="stretch")
-            st.code(turn["sql"], language="sql")
+            _table(turn["sql"], turn["table"])
+        for kind, text, found in turn.get("shown", []):
+            if kind == "table":
+                _table(text, found)
         if turn["note"]:
             st.caption(turn["note"])
-        for n, s in enumerate(turn.get("sources", pd.DataFrame()).itertuples()):
+        sources = [turn["sources"]] if "sources" in turn else [f for kind, _, f in turn.get("shown", []) if kind == "sources"]
+        for n, s in enumerate(s for f in sources for s in f.itertuples()):
             with st.expander(f"[{n + 1}] {s.document}" + (f", page {s.page}" if s.page else "")):
                 if s.page and st.toggle("Show the page", key=f"ai_page_{i}_{n}", help="Shows the page as it looks in the document."):
                     picture = ai.page_image(s.document, s.page)
