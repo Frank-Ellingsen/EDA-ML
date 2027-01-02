@@ -45,3 +45,10 @@ setuptools==84.1.0
 anthropic==2.25.0
 google-genai==3.12.0
 python-dotenv==1.2.5
+
+# Kaggle: the site, boosted trees, tuning and explanations
+kaggle==2.2.6
+xgboost-cpu==3.2.0
+lightgbm==4.7.0
+optuna==5.1.0
+shap==0.51.0; sys_platform != "darwin" or platform_machine != "x86_64"
