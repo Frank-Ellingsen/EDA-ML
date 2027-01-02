@@ -41,7 +41,7 @@ The demo is a light version (`app/index.html`) for CSV files, in English with a 
 | | Power BI specialist | A Power BI project (PBIP with TMDL) from the prepared data: fact table, dimensions, date table, relationships and DAX measures, Parquet files, Python scripts for Power Query, and suggested visuals |
 | | Monitoring | Approve models, score new files, measure drift, and read the audit trail |
 | Learn | Courses | Your own course folder: read the lessons, practise with hints and comments, ask with sources, and open the course data in the app |
-| Help | AI assistant | Answers questions about the open file and about your own PDFs, with page references |
+| Help | AI assistant | Answers questions about the open file and about your own PDFs, with page references. Runs on this machine with Ollama, or as a fast chat with Claude or Gemini when you choose one and have a key. The chat writes SQL and DuckDB calculates, so numbers never come from the model. It gets the names and types of the columns, and no values unless you turn that on |
 | | Glossary | Short explanations of the terms in the app |
 
 Settings you rarely need are under **More options** on each page.
@@ -135,6 +135,7 @@ Exit codes: `0` = OK, `1` = error, `2` = warning about drift or accuracy. That m
 | `src/geo.py`, `src/world.geojson` | Maps: finds places in the values, joins with areas, and draws. Country borders from Natural Earth (public domain) |
 | `src/optimize.py`, `src/optimize_models.py`, `src/optimize_lessons.py`, `src/optimize_store.py`, `src/optimize_export.py`, `src/optimize_risk.py`, `src/optimize_assign.py`, `src/optimize_curve.py`, `src/optimize_solvers.py`, `src/optimize_cases.py`, `src/optimize_uncertain.py`, `src/simulate.py`, `src/viz_optimize.py` | Optimization: the solver, the models for budgets, projects and portfolios, the lessons, uncertain costs, jobs, curves, how solvers work, ready use cases, uncertain numbers, simulation, charts with hover, saving in DuckDB, and the Excel and Power BI files |
 | `src/finmodel.py`, `src/finmodel_excel.py`, `src/finmodel_read.py`, `src/finmodel_review.py`, `src/finmodel_store.py`, `src/viz_finmodel.py` | Financial modeling: the three statements and what-if, the Excel file with formulas, reading assumptions and company statements, the review of a workbook, saving in SQLite, and the charts |
+| `src/chat.py`, `src/keys.py` | The chat with Claude and Gemini, what is sent, and keys from the environment or `.env` |
 | `src/text_models.py`, `src/kaggle.py`, `src/assistant.py` | Text analysis, Kaggle and the assistant |
 | `src/viz_*.py`, `src/chart_finder.py` | Charts |
 | `app/index.html` | The browser demo, published to GitHub Pages on push |
